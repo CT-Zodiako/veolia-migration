@@ -64,8 +64,11 @@ public class SeguridadController(
             return BadRequest(new { message = SobreTechoMessage });
         }
 
-        // RequireAdminAsync already proved the token carries a SISU_ID.
-        AuthTokenContextAccessor.TryRead(Request.Headers["x-access-token"].FirstOrDefault(), out var caller);
+        // The acting admin is recorded with the change: never save without a readable SISU_ID.
+        if (!AuthTokenContextAccessor.TryRead(Request.Headers["x-access-token"].FirstOrDefault(), out var caller))
+        {
+            return Unauthorized(new { message = "No Autorizado!" });
+        }
 
         // RF-F2-9 (audit of the change) is written by the F5 audit (odd/tasks/seguridad.md T4) from the
         // returned previous/new values; the password itself is never part of it.

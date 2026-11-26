@@ -3,9 +3,13 @@ using System.Data;
 using System.Data.Common;
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Oracle.ManagedDataAccess.Client;
+using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Infrastructure.Data;
+using Veolia.Api.Modules.Auth;
+using Veolia.Api.Modules.Auth.SuperAdmin;
 using Veolia.Api.Modules.Auth.Seguridad;
 
 namespace Veolia.Api.Tests;
@@ -55,7 +59,7 @@ public sealed class PoliticaClaveRepositoryTests
     public async Task Get_Ora942TableMissing_ReturnsDocDefaults_AndLogsWarning()
     {
         var logger = new ListLogger();
-        var repository = new PoliticaClaveRepository(new ThrowingFactory(SuperAdminRepositoryFailClosedTests.MakeOra(942)), logger);
+        var repository = new PoliticaClaveRepository(new ThrowingFactory(SuperAdminRepositoryFailClosedTests.MakeOra(942)), logger, new OnceWarningLatch());
 
         var politica = await repository.GetAsync(default);
 
@@ -64,6 +68,39 @@ public sealed class PoliticaClaveRepositoryTests
         Assert.Equal(LogLevel.Warning, warning.Level);
         Assert.Contains("AUGE_POLITICACLAVE", warning.Message);
         Assert.Contains("F2-T2-POLITICACLAVE.sql", warning.Message);
+    }
+
+    // T2b (L9 R4-003): the fallback keeps returning the defaults on every call, but the warning is
+    // logged once per latch; scoped repositories share it, so production logs it once per process.
+    [Fact]
+    public async Task Get_Ora942_WarnsOncePerLatch_AcrossRepositoryInstances()
+    {
+        var latch = new OnceWarningLatch();
+        var first = new ListLogger();
+        var second = new ListLogger();
+        var factory = new ThrowingFactory(SuperAdminRepositoryFailClosedTests.MakeOra(942));
+
+        Assert.Equal(PoliticaClave.PorDefecto, await new PoliticaClaveRepository(factory, first, latch).GetAsync(default));
+        Assert.Equal(PoliticaClave.PorDefecto, await new PoliticaClaveRepository(factory, first, latch).GetAsync(default));
+        Assert.Equal(PoliticaClave.PorDefecto, await new PoliticaClaveRepository(factory, second, latch).GetAsync(default));
+
+        Assert.Single(first.Entries);
+        Assert.Empty(second.Entries);
+    }
+
+    // The DI constructor shares one process-wide latch: once any instance warned, later ones stay silent.
+    [Fact]
+    public async Task Get_Ora942_DefaultConstructor_SharesProcessWideLatch()
+    {
+        var factory = new ThrowingFactory(SuperAdminRepositoryFailClosedTests.MakeOra(942));
+        var first = new ListLogger();
+        var second = new ListLogger();
+
+        await new PoliticaClaveRepository(factory, first).GetAsync(default);
+        await new PoliticaClaveRepository(factory, second).GetAsync(default);
+
+        Assert.True(first.Entries.Count <= 1);
+        Assert.Empty(second.Entries);
     }
 
     [Theory]
@@ -117,6 +154,70 @@ public sealed class PoliticaClaveRepositoryTests
         Assert.Equal(["begin", "commit"], db.TransactionEvents);
     }
 
+    // T2b (L9 R3-002/R4-004): two first saves race on the missing row; the loser's INSERT hits
+    // ORA-00001 and is retried once as a locked UPDATE inside the same transaction.
+    [Fact]
+    public async Task Update_ConcurrentFirstInsert_Ora00001_RetriesAsUpdate()
+    {
+        var db = new PoliticaRecConnection();
+        db.Results.Enqueue(new DataTable());
+        db.Results.Enqueue(Row(12, 1, 0));
+        db.FailWith = sql => sql.StartsWith("INSERT", StringComparison.Ordinal) ? SuperAdminRepositoryFailClosedTests.MakeOra(1) : null;
+
+        var cambio = await Repository(db).UpdateAsync(new PoliticaClave(16, false, true), 101, default);
+
+        Assert.Equal(new PoliticaClave(12, ExigirNumeros: true, ExigirEspecial: false), cambio.Anterior);
+        Assert.Equal(new PoliticaClave(16, false, true), cambio.Nueva);
+        Assert.Equal(
+            new[] { SelectSql + " FOR UPDATE", "INSERT", SelectSql + " FOR UPDATE", "UPDATE" },
+            db.Commands.Select(c => c.Sql.StartsWith("SELECT", StringComparison.Ordinal) ? c.Sql : c.Sql.Split(' ')[0]).ToArray());
+        Assert.Equal(16, Convert.ToInt32(db.Commands[3].Binds["longitudMinima"]));
+        Assert.Equal(101L, Convert.ToInt64(db.Commands[3].Binds["sisuId"]));
+        Assert.Equal(["begin", "commit"], db.TransactionEvents);
+    }
+
+    [Fact]
+    public async Task Update_InsertFailsWithOtherOracleError_Propagates_AndRollsBack()
+    {
+        var db = new PoliticaRecConnection { FailWith = sql => sql.StartsWith("INSERT", StringComparison.Ordinal) ? SuperAdminRepositoryFailClosedTests.MakeOra(1400) : null };
+
+        var ex = await Assert.ThrowsAsync<OracleException>(() => Repository(db).UpdateAsync(new PoliticaClave(12, true, true), 101, default));
+
+        Assert.Equal(1400, ex.Number);
+        Assert.Equal(2, db.Commands.Count);
+        Assert.Equal(["begin", "rollback"], db.TransactionEvents);
+    }
+
+    // Only one retry: if the row is still missing after ORA-00001 the error propagates.
+    [Fact]
+    public async Task Update_Ora00001Twice_Propagates_AndRollsBack()
+    {
+        var db = new PoliticaRecConnection { FailWith = sql => sql.StartsWith("INSERT", StringComparison.Ordinal) ? SuperAdminRepositoryFailClosedTests.MakeOra(1) : null };
+
+        var ex = await Assert.ThrowsAsync<OracleException>(() => Repository(db).UpdateAsync(new PoliticaClave(12, true, true), 101, default));
+
+        Assert.Equal(1, ex.Number);
+        Assert.Equal(4, db.Commands.Count);
+        Assert.Equal(["begin", "rollback"], db.TransactionEvents);
+    }
+
+    // T2b: the latch constructor is for tests; the container must still build both repositories
+    // through their DI constructor (the latch type is not registered).
+    [Fact]
+    public void AuthModule_ResolvesRepositoriesThroughTheirDiConstructor()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
+        services.AddSingleton<IOracleConnectionFactory>(new RecFactory(new PoliticaRecConnection()));
+        services.AddAuthModule();
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        using var scope = provider.CreateScope();
+
+        Assert.IsType<PoliticaClaveRepository>(scope.ServiceProvider.GetRequiredService<IPoliticaClaveRepository>());
+        Assert.IsType<SuperAdminRepository>(scope.ServiceProvider.GetRequiredService<ISuperAdminRepository>());
+    }
+
     private static PoliticaClaveRepository Repository(PoliticaRecConnection db)
         => new(new RecFactory(db), new ListLogger());
 
@@ -160,6 +261,10 @@ public sealed class PoliticaClaveRepositoryTests
         internal List<DbTransaction?> CommandTransactions { get; } = [];
         internal List<string> TransactionEvents { get; } = [];
         internal DataTable Result { get; set; } = new();
+        /// <summary>Per-query results, consumed in order before falling back to <see cref="Result"/>.</summary>
+        internal Queue<DataTable> Results { get; } = new();
+        /// <summary>Exception to throw (after recording) for a non-query whose collapsed SQL matches.</summary>
+        internal Func<string, Exception?>? FailWith { get; set; }
         internal Exception? OpenError { get; init; }
 
         [System.Diagnostics.CodeAnalysis.AllowNull]
@@ -248,6 +353,11 @@ public sealed class PoliticaClaveRepositoryTests
         public override int ExecuteNonQuery()
         {
             owner.Record(this);
+            if (owner.FailWith?.Invoke(owner.Commands[^1].Sql) is { } error)
+            {
+                throw error;
+            }
+
             return 1;
         }
 
@@ -260,7 +370,7 @@ public sealed class PoliticaClaveRepositoryTests
         protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
         {
             owner.Record(this);
-            return owner.Result.CreateDataReader();
+            return (owner.Results.Count > 0 ? owner.Results.Dequeue() : owner.Result).CreateDataReader();
         }
     }
 }

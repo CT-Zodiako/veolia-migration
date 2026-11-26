@@ -46,7 +46,7 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
     public async Task IsSuperAdmin_Ora904MissingColumn_FailsClosed_AndLogsWarning()
     {
         var logger = new CapturingLogger<SuperAdminRepository>();
-        var repository = new SuperAdminRepository(new ThrowingFactory(MakeOra(InvalidIdentifier)), logger);
+        var repository = new SuperAdminRepository(new ThrowingFactory(MakeOra(InvalidIdentifier)), logger, new OnceWarningLatch());
 
         Assert.False(await repository.IsSuperAdminAsync(TestJwt.SuperAdminSisuId, CancellationToken.None));
 
@@ -54,6 +54,38 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
         Assert.Equal(LogLevel.Warning, warning.Level);
         Assert.Contains("SISU_SUPERADMIN", warning.Message);
         Assert.Contains("F6-T1-SISU_SUPERADMIN.sql", warning.Message);
+    }
+
+    // T2b (L7, L9 R4-003): still fails closed on every call, but warns once per latch; the scoped
+    // repositories share a process-wide latch, so the warning is logged once per process.
+    [Fact]
+    public async Task IsSuperAdmin_Ora904_WarnsOncePerLatch_AcrossRepositoryInstances()
+    {
+        var latch = new OnceWarningLatch();
+        var first = new CapturingLogger<SuperAdminRepository>();
+        var second = new CapturingLogger<SuperAdminRepository>();
+        var connectionFactory = new ThrowingFactory(MakeOra(InvalidIdentifier));
+
+        Assert.False(await new SuperAdminRepository(connectionFactory, first, latch).IsSuperAdminAsync(1, CancellationToken.None));
+        Assert.False(await new SuperAdminRepository(connectionFactory, first, latch).IsSuperAdminAsync(2, CancellationToken.None));
+        Assert.False(await new SuperAdminRepository(connectionFactory, second, latch).IsSuperAdminAsync(3, CancellationToken.None));
+
+        Assert.Single(first.Entries);
+        Assert.Empty(second.Entries);
+    }
+
+    [Fact]
+    public async Task IsSuperAdmin_Ora904_DefaultConstructor_SharesProcessWideLatch()
+    {
+        var connectionFactory = new ThrowingFactory(MakeOra(InvalidIdentifier));
+        var first = new CapturingLogger<SuperAdminRepository>();
+        var second = new CapturingLogger<SuperAdminRepository>();
+
+        Assert.False(await new SuperAdminRepository(connectionFactory, first).IsSuperAdminAsync(1, CancellationToken.None));
+        Assert.False(await new SuperAdminRepository(connectionFactory, second).IsSuperAdminAsync(2, CancellationToken.None));
+
+        Assert.True(first.Entries.Count <= 1);
+        Assert.Empty(second.Entries);
     }
 
     [Theory]

@@ -156,16 +156,25 @@ describe('ChangePassComponent (legacy views/Auth/ChangePass.vue)', () => {
     expect(authService.changePass).toHaveBeenCalledWith('vieja', 'a'.repeat(11) + '#', 'a'.repeat(11) + '#');
   });
 
-  it('falls back to the default policy when the policy cannot be read (the server still decides)', () => {
-    const { component, authService } = setup(undefined, () => throwError(() => ({ status: 500 })));
+  // T2b (L9 R4-002/R3-003): if the policy cannot be read the form does not guess with strict defaults:
+  // it sends, the server decides and its 400 message is shown; the checklist keeps the defaults as a hint.
+  it('does not block client-side when the policy cannot be read; shows the server decision', () => {
+    const msg = `${PREFIJO}debe incluir al menos un número; debe incluir al menos un carácter especial (cualquier carácter que no sea letra ni número).`;
+    const { fixture, component, authService, el } = setup(
+      vi.fn(() => throwError(() => ({ status: 400, error: { status: 400, response: msg, msg } }))),
+      () => throwError(() => ({ status: 500 }))
+    );
     component.oldPass = 'vieja';
     component.newPass = 'a'.repeat(12);
     component.confirmPass = 'a'.repeat(12);
+    fixture.detectChanges();
+
+    expect(el.querySelectorAll('.clave-requisitos li')).toHaveLength(3);
 
     component.changePassword();
 
-    expect(authService.changePass).not.toHaveBeenCalled();
-    expect(component.error).toContain('debe incluir al menos un número');
+    expect(authService.changePass).toHaveBeenCalledWith('vieja', 'a'.repeat(12), 'a'.repeat(12));
+    expect(component.error).toBe(msg);
   });
 
   // RF-F2-7: live strength indicator and requirement checklist while typing.

@@ -72,14 +72,56 @@ describe('ModuloSeguridadComponent', () => {
     expect(component.error).toBe('La longitud mínima no puede ser mayor a 72 caracteres');
   });
 
-  it('blocks an empty minimum length before sending', () => {
+  // T2b (L9 R2): an empty or non-numeric length gets the same message as the backend's missing field.
+  it.each([null, Number.NaN, undefined])('blocks an empty or non-numeric minimum length (%s) with the backend message', (valor) => {
     const { component, politicaClave } = setup();
-    component.longitudMinima = null;
+    component.longitudMinima = valor as number | null;
 
     component.guardar();
 
     expect(politicaClave.guardar).not.toHaveBeenCalled();
-    expect(component.error).toBe('La longitud mínima no puede ser menor a 10 caracteres');
+    expect(component.error).toBe('Debe indicar longitudMinima, exigirNumeros y exigirEspecial');
+  });
+
+  // T2b (L9 R3-001/R4-001): after a non-403 load failure the form never saves values the server did not
+  // provide: error state, retry action, Guardar disabled.
+  it.each([
+    ['500', { status: 500, error: { message: 'Error interno del servidor' } }, 'Error interno del servidor'],
+    ['network', { status: 0, error: new ProgressEvent('error') }, 'No se pudo cargar la política de contraseñas']
+  ])('after a %s load failure shows the error with a retry action and disables Guardar', (_caso, falla, mensaje) => {
+    const { component, fixture, politicaClave, el } = setup({ obtenerAdmin: vi.fn(() => throwError(() => falla)) });
+    fixture.detectChanges();
+
+    expect(component.accesoDenegado).toBe(false);
+    expect(component.cargaFallida).toBe(true);
+    expect(el.querySelector('.error-message')?.textContent?.trim()).toBe(mensaje);
+    expect(el.querySelector('.retry-action button')).not.toBeNull();
+    const guardar = el.querySelector('.form-actions button') as HTMLButtonElement | null;
+    expect(guardar?.disabled ?? true).toBe(true);
+
+    component.guardar();
+    expect(politicaClave.guardar).not.toHaveBeenCalled();
+  });
+
+  it('retry reloads the policy and enables Guardar once it arrives', () => {
+    const obtenerAdmin = vi.fn()
+      .mockReturnValueOnce(throwError(() => ({ status: 500, error: { message: 'Error interno del servidor' } })))
+      .mockReturnValueOnce(of({ ...POLITICA }));
+    const { component, fixture, politicaClave, el } = setup({ obtenerAdmin });
+    fixture.detectChanges();
+
+    (el.querySelector('.retry-action button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(obtenerAdmin).toHaveBeenCalledTimes(2);
+    expect(component.cargaFallida).toBe(false);
+    expect(component.error).toBe('');
+    expect(component.longitudMinima).toBe(12);
+    expect(el.querySelector('.retry-action')).toBeNull();
+    expect((el.querySelector('.form-actions button') as HTMLButtonElement).disabled).toBe(false);
+
+    component.guardar();
+    expect(politicaClave.guardar).toHaveBeenCalledWith({ longitudMinima: 12, exigirNumeros: true, exigirEspecial: false });
   });
 
   it('saves the three parameters and shows the server confirmation', () => {

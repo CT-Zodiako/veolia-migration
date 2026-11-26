@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Modules.Auth.Seguridad;
 
 namespace Veolia.Api.Tests;
@@ -377,6 +380,32 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
             new { oldPass = "actual", newPass = TestPasswords.LettersOnly(12), confirmPass = TestPasswords.LettersOnly(12) }, TestJwt.Build(9302));
         Assert.Equal(HttpStatusCode.OK, soloLetras.StatusCode);
         Assert.Contains("SetChangePass:9302", factory.UsuariosRepository.Calls);
+    }
+
+    // T2b (L9 R2-tryread-result-ignored): the controller itself rejects a caller whose token yields no
+    // SISU_ID, even if the admin guard let it through, and never saves with an unknown author.
+    [Fact]
+    public async Task PutPoliticaAdmin_TokenUnreadable_Returns401_AndDoesNotSave()
+    {
+        var repository = new StubPoliticaClaveRepository();
+        var controller = new SeguridadController(repository, new AllowAllAdmin())
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
+
+        var result = await controller.PutPoliticaAdmin(new PoliticaClaveRequest(12, true, true), default);
+
+        var unauthorized = Assert.IsType<UnauthorizedObjectResult>(result);
+        Assert.Equal("No Autorizado!", JsonSerializer.SerializeToElement(unauthorized.Value).GetProperty("message").GetString());
+        Assert.Empty(repository.Calls);
+        Assert.Equal(PoliticaClave.PorDefecto, repository.Politica);
+    }
+
+    private sealed class AllowAllAdmin : IUserAdminAuthorization
+    {
+        public Task<IActionResult?> RequireAdminAsync(HttpRequest request, CancellationToken cancellationToken) => Task.FromResult<IActionResult?>(null);
+        public Task<IActionResult?> RequireSelfOrAdminAsync(HttpRequest request, long targetSisuId, CancellationToken cancellationToken) => Task.FromResult<IActionResult?>(null);
+        public Task<bool> IsAdminAsync(long sisuId, CancellationToken cancellationToken) => Task.FromResult(true);
     }
 
     private string SeedStoredHash(long sisuId)

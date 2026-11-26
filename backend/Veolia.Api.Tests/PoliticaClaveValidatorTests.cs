@@ -120,7 +120,17 @@ public sealed class PoliticaClaveValidatorTests
     {
         var claves = Enumerable.Range(0, 50).Select(_ => PoliticaClaveGenerador.Generar(Defecto)).ToList();
 
-        Assert.All(claves, clave => Assert.Matches("^[A-HJ-NP-Za-km-z2-9#$%*+=?@]+$", clave));
+        Assert.All(claves, clave => Assert.Matches("^[A-HJ-NP-Za-km-np-z2-9#$%*+=?@]+$", clave));
         Assert.Equal(claves.Count, claves.Distinct().Count());
+    }
+
+    // T2b (L9 R2): code and summary agree: no look-alikes I, O, l, o, 0, 1; no quotes, slashes or spaces.
+    [Fact]
+    public void Generador_Alphabet_ExcludesLookAlikesAndUnsafeCharacters()
+    {
+        foreach (var excluido in "IOlo01\"'\\/ ")
+        {
+            Assert.DoesNotContain(excluido, PoliticaClaveGenerador.Alfabeto);
+        }
     }
 }

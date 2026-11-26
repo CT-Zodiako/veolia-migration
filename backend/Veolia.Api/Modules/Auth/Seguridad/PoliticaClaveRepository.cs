@@ -2,6 +2,7 @@ using Dapper;
 using Oracle.ManagedDataAccess.Client;
 using System.Data;
 using System.Data.Common;
+using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Infrastructure.Data;
 
 namespace Veolia.Api.Modules.Auth.Seguridad;
@@ -10,12 +11,20 @@ namespace Veolia.Api.Modules.Auth.Seguridad;
 /// Reads and writes the single-row F2 policy table created by
 /// Database/SeguridadAccesos/F2-T2-POLITICACLAVE.sql (POCL_ID = 1).
 /// </summary>
-public class PoliticaClaveRepository(IOracleConnectionFactory connectionFactory, ILogger<PoliticaClaveRepository> logger) : IPoliticaClaveRepository
+public class PoliticaClaveRepository(IOracleConnectionFactory connectionFactory, ILogger<PoliticaClaveRepository> logger, OnceWarningLatch missingTableWarning) : IPoliticaClaveRepository
 {
-    public const string Tabla = "AUGE_POLITICACLAVE";
+    private static readonly OnceWarningLatch ProcessMissingTableWarning = new();
+
+    public PoliticaClaveRepository(IOracleConnectionFactory connectionFactory, ILogger<PoliticaClaveRepository> logger)
+        : this(connectionFactory, logger, ProcessMissingTableWarning)
+    {
+    }
 
     // ORA-00942 "table or view does not exist": the F2 script has not been applied to this database yet.
     private const int TableOrViewDoesNotExistOraCode = 942;
+
+    // ORA-00001 "unique constraint violated": another first save inserted the single row meanwhile.
+    private const int UniqueConstraintOraCode = 1;
 
     private const string SelectSql = @"
 SELECT POCL_LONGMIN, POCL_NUMEROS, POCL_ESPECIAL
@@ -47,8 +56,13 @@ VALUES (1, :longitudMinima, :exigirNumeros, :exigirEspecial, :sisuId, SYSDATE)";
         catch (OracleException ex) when (ex.Number == TableOrViewDoesNotExistOraCode)
         {
             // The doc defaults are the strictest floor the screen allows, so new passwords stay protected.
-            logger.LogWarning(
-                "La tabla AUGE_POLITICACLAVE no existe (ORA-00942): aplique el script Database/SeguridadAccesos/F2-T2-POLITICACLAVE.sql. Mientras tanto se aplica la política por defecto (10 caracteres, número y carácter especial).");
+            // Logged once per process (L9 R4-003): the condition persists until the script is applied.
+            if (missingTableWarning.TryFire())
+            {
+                logger.LogWarning(
+                    "La tabla AUGE_POLITICACLAVE no existe (ORA-00942): aplique el script Database/SeguridadAccesos/F2-T2-POLITICACLAVE.sql. Mientras tanto se aplica la política por defecto (10 caracteres, número y carácter especial). Este aviso se registra una sola vez por proceso.");
+            }
+
             return PoliticaClave.PorDefecto;
         }
     }
@@ -58,10 +72,6 @@ VALUES (1, :longitudMinima, :exigirNumeros, :exigirEspecial, :sisuId, SYSDATE)";
         using var connection = await OpenConnectionAsync(cancellationToken);
         using var transaction = connection.BeginTransaction();
 
-        var row = await connection.QueryFirstOrDefaultAsync(
-            new CommandDefinition(SelectSql + "\nFOR UPDATE", transaction: transaction, cancellationToken: cancellationToken));
-        var anterior = row is null ? PoliticaClave.PorDefecto : ToPolitica(row);
-
         var parameters = new
         {
             longitudMinima = nueva.LongitudMinima,
@@ -70,11 +80,32 @@ VALUES (1, :longitudMinima, :exigirNumeros, :exigirEspecial, :sisuId, SYSDATE)";
             sisuId
         };
 
-        await connection.ExecuteAsync(
-            new CommandDefinition(row is null ? InsertSql : UpdateSql, parameters, transaction, cancellationToken: cancellationToken));
+        PoliticaClave anterior;
+        try
+        {
+            anterior = await WriteAsync(connection, transaction, parameters, cancellationToken);
+        }
+        catch (OracleException ex) when (ex.Number == UniqueConstraintOraCode)
+        {
+            // Two first saves raced on the missing row (L9 R3-002/R4-004): Oracle rolled back only the
+            // failed INSERT, the row now exists, so retry once and it becomes a locked UPDATE.
+            anterior = await WriteAsync(connection, transaction, parameters, cancellationToken);
+        }
 
         transaction.Commit();
         return new PoliticaClaveCambio(anterior, nueva, sisuId);
+    }
+
+    /// <summary>Locks the row (or finds it missing), then updates or inserts it; returns the previous values.</summary>
+    private static async Task<PoliticaClave> WriteAsync(IDbConnection connection, IDbTransaction transaction, object parameters, CancellationToken cancellationToken)
+    {
+        var row = await connection.QueryFirstOrDefaultAsync(
+            new CommandDefinition(SelectSql + "\nFOR UPDATE", transaction: transaction, cancellationToken: cancellationToken));
+
+        await connection.ExecuteAsync(
+            new CommandDefinition(row is null ? InsertSql : UpdateSql, parameters, transaction, cancellationToken: cancellationToken));
+
+        return row is null ? PoliticaClave.PorDefecto : ToPolitica(row);
     }
 
     private static PoliticaClave ToPolitica(dynamic row)

@@ -21,8 +21,11 @@ export class ChangePassComponent implements OnInit {
   error = '';
   success = '';
   loading = false;
-  // F2 (RF-F2-6): active policy; the doc defaults stay as the hint if it cannot be read.
+  // F2 (RF-F2-6): active policy; the doc defaults stay as a visual hint if it cannot be read.
   politica: PoliticaClave = POLITICA_CLAVE_POR_DEFECTO;
+  // T2b (L9 R4-002/R3-003): the form only blocks client-side with a policy the server actually sent;
+  // without it the request goes out and the server's 400 message is shown (the server is the authority).
+  politicaCargada = false;
 
   constructor(
     private authService: AuthService,
@@ -32,8 +35,14 @@ export class ChangePassComponent implements OnInit {
 
   ngOnInit(): void {
     this.politicaClaveService.obtenerVigente().subscribe({
-      next: (politica) => (this.politica = politica),
-      error: () => (this.politica = POLITICA_CLAVE_POR_DEFECTO)
+      next: (politica) => {
+        this.politica = politica;
+        this.politicaCargada = true;
+      },
+      error: () => {
+        this.politica = POLITICA_CLAVE_POR_DEFECTO;
+        this.politicaCargada = false;
+      }
     });
   }
 
@@ -52,8 +61,8 @@ export class ChangePassComponent implements OnInit {
       return;
     }
 
-    // F2 (RF-F2-6/8): same rules and message as the server, before sending.
-    const rechazo = mensajeRechazoClave(this.newPass, this.politica);
+    // F2 (RF-F2-6/8): same rules and message as the server, before sending (only with the loaded policy).
+    const rechazo = this.politicaCargada ? mensajeRechazoClave(this.newPass, this.politica) : null;
     if (rechazo) {
       this.error = rechazo;
       return;

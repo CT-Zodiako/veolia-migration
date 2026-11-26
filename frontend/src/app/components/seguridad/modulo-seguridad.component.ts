@@ -27,8 +27,17 @@ export class ModuloSeguridadComponent implements OnInit {
   cargando = false;
   guardando = false;
   accesoDenegado = false;
+  // T2b (L9 R3-001/R4-001): true after a non-403 load failure. The form keeps placeholder values the
+  // server never sent, so Guardar stays disabled until a retry loads the real policy.
+  cargaFallida = false;
+  private cargada = false;
   error = '';
   success = '';
+
+  /** Guardar only when the values on screen came from the server. */
+  get puedeGuardar(): boolean {
+    return this.cargada && !this.cargando && !this.guardando && !this.accesoDenegado;
+  }
 
   constructor(
     private politicaClaveService: PoliticaClaveService,
@@ -36,7 +45,16 @@ export class ModuloSeguridadComponent implements OnInit {
   ) {}
 
   ngOnInit(): void {
+    this.cargar();
+  }
+
+  /** Loads the active policy; also the retry action after a failed load. */
+  cargar(): void {
     this.cargando = true;
+    this.cargada = false;
+    this.cargaFallida = false;
+    this.error = '';
+    this.success = '';
     this.politicaClaveService.obtenerAdmin().subscribe({
       next: (politica) => {
         this.longitudMinima = politica.longitudMinima;
@@ -45,23 +63,34 @@ export class ModuloSeguridadComponent implements OnInit {
         this.longitudMinimaPiso = politica.longitudMinimaPiso;
         this.longitudMinimaTecho = politica.longitudMinimaTecho;
         this.cargando = false;
+        this.cargada = true;
         this.cdr.markForCheck();
       },
       error: (err: any) => {
         this.cargando = false;
         this.accesoDenegado = err?.status === 403;
-        this.error = err?.error?.message || 'No se pudo cargar la política de contraseñas';
+        this.cargaFallida = !this.accesoDenegado;
+        this.error = (typeof err?.error?.message === 'string' && err.error.message) || 'No se pudo cargar la política de contraseñas';
         this.cdr.markForCheck();
       }
     });
   }
 
   guardar(): void {
+    if (!this.puedeGuardar) {
+      return;
+    }
+
     this.error = '';
     this.success = '';
 
     const longitud = this.longitudMinima;
-    if (longitud === null || longitud === undefined || !Number.isFinite(Number(longitud)) || Number(longitud) < this.longitudMinimaPiso) {
+    if (longitud === null || longitud === undefined || !Number.isFinite(Number(longitud))) {
+      // Same message as the backend for a missing field (T2b, L9 R2).
+      this.error = 'Debe indicar longitudMinima, exigirNumeros y exigirEspecial';
+      return;
+    }
+    if (Number(longitud) < this.longitudMinimaPiso) {
       this.error = `La longitud mínima no puede ser menor a ${this.longitudMinimaPiso} caracteres`;
       return;
     }

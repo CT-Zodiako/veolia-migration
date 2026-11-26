@@ -1,6 +1,7 @@
 using Dapper;
 using Oracle.ManagedDataAccess.Client;
 using System.Data.Common;
+using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Infrastructure.Data;
 
 namespace Veolia.Api.Modules.Auth.SuperAdmin;
@@ -9,8 +10,15 @@ namespace Veolia.Api.Modules.Auth.SuperAdmin;
 /// Reads the superadmin flag added by Database/SeguridadAccesos/F6-T1-SISU_SUPERADMIN.sql.
 /// The flag is independent of AUGE_USUAMENU/AUGE_MENU: no menu grants it (RF-F6-1).
 /// </summary>
-public class SuperAdminRepository(IOracleConnectionFactory connectionFactory, ILogger<SuperAdminRepository> logger) : ISuperAdminRepository
+public class SuperAdminRepository(IOracleConnectionFactory connectionFactory, ILogger<SuperAdminRepository> logger, OnceWarningLatch missingColumnWarning) : ISuperAdminRepository
 {
+    private static readonly OnceWarningLatch ProcessMissingColumnWarning = new();
+
+    public SuperAdminRepository(IOracleConnectionFactory connectionFactory, ILogger<SuperAdminRepository> logger)
+        : this(connectionFactory, logger, ProcessMissingColumnWarning)
+    {
+    }
+
     public const string FlagColumn = "SISU_SUPERADMIN";
 
     // ORA-00904 "invalid identifier": the F6 column script has not been applied to this database yet.
@@ -35,9 +43,14 @@ WHERE SISU_ID = :sisuId
         catch (OracleException ex) when (ex.Number == InvalidIdentifierOraCode)
         {
             // Fail closed: until the column exists nobody is superadmin, and login keeps working.
-            logger.LogWarning(
-                "La columna AUGE_SISUSUARIO.SISU_SUPERADMIN no existe (ORA-00904): aplique el script Database/SeguridadAccesos/F6-T1-SISU_SUPERADMIN.sql. Mientras tanto ningún usuario es superadministrador (SISU_ID {SisuId}).",
-                sisuId);
+            // Logged once per process (L7): the condition persists until the script is applied.
+            if (missingColumnWarning.TryFire())
+            {
+                logger.LogWarning(
+                    "La columna AUGE_SISUSUARIO.SISU_SUPERADMIN no existe (ORA-00904): aplique el script Database/SeguridadAccesos/F6-T1-SISU_SUPERADMIN.sql. Mientras tanto ningún usuario es superadministrador (SISU_ID {SisuId}). Este aviso se registra una sola vez por proceso.",
+                    sisuId);
+            }
+
             return false;
         }
     }

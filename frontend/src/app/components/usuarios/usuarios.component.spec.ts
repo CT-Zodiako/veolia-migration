@@ -1,7 +1,7 @@
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { Confirmation, ConfirmationService } from 'primeng/api';
 import { Table } from 'primeng/table';
 import { UsuariosComponent } from './usuarios.component';
@@ -17,14 +17,14 @@ const usuarios: Usuario[] = [
   { SISU_ID: 3, SISU_NOMBRE: 'Marta', SISU_APELLIDO: 'Méndez', SISU_CORREO: 'marta@veolia.com', SISU_ESTADO: 0 }
 ];
 
-function render() {
+function render(opts: { registro?: () => unknown; obtenerVigente?: () => unknown } = {}) {
   const auth = {
     getAllUsers: vi.fn(() => of(usuarios.map((u) => ({ ...u })))),
     resetPass: vi.fn(() => of('Nueva123')),
-    registro: vi.fn(() => of({ rowsAffected: 1 }))
+    registro: vi.fn(opts.registro ?? (() => of({ rowsAffected: 1 })))
   };
   const confirmation = { confirm: vi.fn() };
-  const politicaClave = { obtenerVigente: vi.fn(() => of({ ...POLITICA_CLAVE_POR_DEFECTO })) };
+  const politicaClave = { obtenerVigente: vi.fn(opts.obtenerVigente ?? (() => of({ ...POLITICA_CLAVE_POR_DEFECTO }))) };
   TestBed.configureTestingModule({
     imports: [UsuariosComponent],
     providers: [
@@ -156,5 +156,26 @@ describe('UsuariosComponent', () => {
 
     expect(component.nuevaClave).toBe('Nueva123');
     expect(document.body.querySelector('.reset-fortaleza .fortaleza-etiqueta')?.textContent?.trim()).toMatch(/^Fortaleza: /);
+  }, RENDER_TIMEOUT);
+
+  // T2b (L9 R4-002/R3-003): without the policy the form does not block with guessed defaults; the server
+  // decides and its 400 message is shown.
+  it('sends the new user when the policy cannot be read and shows the server rejection', () => {
+    const msg = 'La contraseña no cumple la política de seguridad: debe tener al menos 10 caracteres.';
+    const { component, auth } = render({
+      obtenerVigente: () => throwError(() => ({ status: 0 })),
+      registro: () => throwError(() => ({ status: 400, error: { message: msg, incumplimientos: ['debe tener al menos 10 caracteres'] } }))
+    });
+    component.openNewForm();
+    component.nombre = 'Ada';
+    component.apellido = 'Lovelace';
+    component.correo = 'ada@veolia.com';
+    component.password = 'a'.repeat(4);
+    component.confirmPassword = 'a'.repeat(4);
+
+    component.saveUsuario();
+
+    expect(auth.registro).toHaveBeenCalledWith(expect.objectContaining({ password: 'a'.repeat(4) }));
+    expect(component.error).toBe(msg);
   }, RENDER_TIMEOUT);
 });

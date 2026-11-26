@@ -8,6 +8,7 @@ import { ModuloSeguridadComponent } from '../components/seguridad/modulo-segurid
 // Dropped as duplicates of existing tests: "compliant value gives null under defaults"
 // (politica-clave.service.spec.ts "length: 9 characters rejected, 10 accepted"), "screen saves ..." and
 // "screen shows only the denial on 403" (modulo-seguridad.component.spec.ts).
+// T2b (L9 R2): the empty-length case now expects the backend's missing-field message.
 const PREFIJO = 'La contraseña no cumple la política de seguridad: ';
 const pol = (longitudMinima: number, exigirNumeros: boolean, exigirEspecial: boolean): PoliticaClave =>
   ({ longitudMinima, exigirNumeros, exigirEspecial, longitudMinimaPiso: 10, longitudMinimaTecho: 72 });
@@ -35,7 +36,7 @@ describe('F2 verifier probes', () => {
     return { fixture, c: fixture.componentInstance, svc };
   }
 
-  it.each([[8, 'La longitud mínima no puede ser menor a 10 caracteres'], [9, 'La longitud mínima no puede ser menor a 10 caracteres'], [null, 'La longitud mínima no puede ser menor a 10 caracteres'], [73, 'La longitud mínima no puede ser mayor a 72 caracteres'], [10.5, 'La longitud mínima debe ser un número entero']])(
+  it.each([[8, 'La longitud mínima no puede ser menor a 10 caracteres'], [9, 'La longitud mínima no puede ser menor a 10 caracteres'], [null, 'Debe indicar longitudMinima, exigirNumeros y exigirEspecial'], [73, 'La longitud mínima no puede ser mayor a 72 caracteres'], [10.5, 'La longitud mínima debe ser un número entero']])(
     'screen blocks longitudMinima=%s without calling the API', (v, msg) => {
       const { c, svc } = screen();
       c.longitudMinima = v as number | null;

@@ -9,6 +9,16 @@
     </p>
 
     <div *ngIf="error" class="error-message">{{ error }}</div>
+    <div *ngIf="cargaFallida" class="retry-action">
+      <p-button
+        icon="pi pi-refresh"
+        label="Reintentar"
+        severity="secondary"
+        [outlined]="true"
+        [loading]="cargando"
+        (onClick)="cargar()"
+      ></p-button>
+    </div>
     <div *ngIf="success" class="success-message">{{ success }}</div>
 
     <form (ngSubmit)="guardar()">
@@ -23,7 +33,7 @@
           [min]="longitudMinimaPiso"
           [max]="longitudMinimaTecho"
           step="1"
-          [disabled]="cargando"
+          [disabled]="cargando || cargaFallida"
           class="longitud-input"
         />
         <small class="field-help">
@@ -33,11 +43,11 @@
 
       <div class="checks-grid">
         <div class="check-item">
-          <p-checkbox [(ngModel)]="exigirNumeros" [binary]="true" inputId="seg-numeros" name="exigirNumeros" [disabled]="cargando"></p-checkbox>
+          <p-checkbox [(ngModel)]="exigirNumeros" [binary]="true" inputId="seg-numeros" name="exigirNumeros" [disabled]="cargando || cargaFallida"></p-checkbox>
           <label for="seg-numeros">Exigir al menos un número</label>
         </div>
         <div class="check-item">
-          <p-checkbox [(ngModel)]="exigirEspecial" [binary]="true" inputId="seg-especial" name="exigirEspecial" [disabled]="cargando"></p-checkbox>
+          <p-checkbox [(ngModel)]="exigirEspecial" [binary]="true" inputId="seg-especial" name="exigirEspecial" [disabled]="cargando || cargaFallida"></p-checkbox>
           <label for="seg-especial">Exigir al menos un carácter especial</label>
         </div>
       </div>
@@ -49,7 +59,7 @@
           icon="pi pi-save"
           label="{{ guardando ? 'Guardando...' : 'Guardar' }}"
           [loading]="guardando"
-          [disabled]="cargando"
+          [disabled]="!puedeGuardar"
         ></p-button>
       </div>
     </form>
