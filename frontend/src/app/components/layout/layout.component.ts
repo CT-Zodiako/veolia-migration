@@ -144,9 +144,11 @@ export class LayoutComponent implements OnInit {
   }
 
   // Sections are computed once per menu load (not per change detection) and share the group objects.
+  // F6: the superadmin group comes from the session flag, not from AUGE_MENU, so it is added even when
+  // the menu request fails; the route guard and the server check the flag again.
   private setMenuGroups(groups: MenuGroup[]): void {
-    this.menuGroups = groups;
-    this.menuSections = this.sidebarMenuService.groupIntoSections(groups);
+    this.menuGroups = [...groups, ...this.sidebarMenuService.gruposSuperAdmin(this.authService.isSuperAdmin())];
+    this.menuSections = this.sidebarMenuService.groupIntoSections(this.menuGroups);
   }
 
   lineIcon(group: MenuGroup): string {
@@ -199,6 +201,7 @@ export class LayoutComponent implements OnInit {
       case '/asignacion-sistema': return 'Asignación de Sistemas';
       case '/menu-usuario': return 'Asignación de Menú';
       case '/seguridad': return 'Módulo de Seguridad';
+      case '/logs-acceso': return 'Logs de Acceso';
       case '/cambiar-clave': return 'Cambiar Contraseña';
       case '/documentacion': return 'Documentación';
       case '/sui-reversiones': return 'SUI Reversiones';

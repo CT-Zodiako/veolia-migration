@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { AuthGuard } from './guards/auth.guard';
+import { SuperAdminGuard } from './guards/super-admin.guard';
 import { LoginComponent } from './components/auth/login/login.component';
 import { ChangePassComponent } from './components/auth/change-pass/change-pass.component';
 import { LayoutComponent } from './components/layout/layout.component';
@@ -77,6 +78,8 @@ export const routes: Routes = [
       { path: 'menu-usuario', component: MenuxUsuarioComponent },
       // F2 Módulo de Seguridad (AUGE_MENU 205); the API only answers admins (menu 204).
       { path: 'seguridad', loadComponent: () => import('./components/seguridad/modulo-seguridad.component').then(m => m.ModuloSeguridadComponent) },
+      // F4 Logs de acceso: superadmin only (session flag, not AUGE_MENU); the API also answers 403 to anyone else.
+      { path: 'logs-acceso', canActivate: [SuperAdminGuard], loadComponent: () => import('./components/logs-acceso/logs-acceso.component').then(m => m.LogsAccesoComponent) },
       { path: 'aps', component: ApsConfigComponent },
       { path: 'empresas', component: EmpresasConfigComponent },
       { path: 'formularios', loadComponent: () => import('./components/sui853-configuracion/formularios.component').then(m => m.FormulariosComponent) },

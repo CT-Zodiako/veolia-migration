@@ -12,7 +12,8 @@ import {
 /**
  * F2 (RF-F2-6, RF-F2-7): strength indicator plus the checklist of the active policy requirements,
  * shown by the registro, cambio de contraseña and restablecimiento screens. Display only: the
- * forms block the submit with mensajeRechazoClave and the server stays authoritative.
+ * forms block the submit with mensajeRechazoClave only when the active policy loaded (if the policy
+ * GET fails they do not block client-side), and the server stays authoritative.
  */
 @Component({
   selector: 'app-password-strength',

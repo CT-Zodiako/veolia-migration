@@ -157,6 +157,25 @@ export class SidebarMenuService {
     // quitan las entradas del catálogo en vez de dejarlas con un menuId falso.
   ];
 
+  /**
+   * F6 (RF-F6-1, RF-F6-8; odd/tasks/seguridad.md S1): superadmin options come from the session flag
+   * (AuthService.isSuperAdmin), never from AUGE_MENU, so no menu assignment can show them. The id is
+   * negative so it never collides with an AUGE_MENU id. T4 adds Auditoría and the grant screen here.
+   */
+  gruposSuperAdmin(esSuperAdmin: boolean): MenuGroup[] {
+    if (!esSuperAdmin) {
+      return [];
+    }
+
+    return [{
+      id: -600,
+      label: 'Superadministrador',
+      icon: 'shield',
+      expanded: false,
+      children: [{ label: 'Logs de Acceso', path: '/logs-acceso', icon: 'shield' }]
+    }];
+  }
+
   buildMenuGroups(menuTree: any[], permittedMenuIds: Set<number>): MenuGroup[] {
     if (!Array.isArray(menuTree)) {
       return [];
@@ -217,7 +236,8 @@ export class SidebarMenuService {
     'pgirs': 'INFORMES',
     'proyecciones': 'PLANEACIÓN',
     'informes proyecciones': 'PLANEACIÓN',
-    'configuracion': 'SISTEMA'
+    'configuracion': 'SISTEMA',
+    'superadministrador': 'SISTEMA'
   };
 
   private readonly sectionOrder: Array<string | null> = [null, 'OPERACIÓN', 'INFORMES', 'PLANEACIÓN', 'SISTEMA'];
@@ -236,7 +256,8 @@ export class SidebarMenuService {
     'pgirs': 'pi-sync',
     'proyecciones': 'pi-calendar',
     'informes proyecciones': 'pi-file',
-    'configuracion': 'pi-sliders-h'
+    'configuracion': 'pi-sliders-h',
+    'superadministrador': 'pi-shield'
   };
 
   /** Groups the sidebar groups under the shell sections, keeping each section's groups in their original

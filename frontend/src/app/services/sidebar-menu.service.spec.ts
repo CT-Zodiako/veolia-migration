@@ -1,6 +1,7 @@
 import { Route } from '@angular/router';
 import { routes } from '../app.routes';
 import { SidebarMenuService } from './sidebar-menu.service';
+import { SuperAdminGuard } from '../guards/super-admin.guard';
 
 // Leaf menu options from the legacy AUGE_MENU table (doc migracion/modules/auth/AUGE_MENU_202604272009.md)
 // that have a migrated screen. Each one must resolve to a sidebar path that the router serves.
@@ -170,5 +171,49 @@ describe('SidebarMenuService', () => {
       ['Informe PGIRS', '/pgirs/resumen'],
       ['Resumen variables PGIRS', '/pgirs/informe-variables']
     ]);
+  });
+});
+
+// F6 (RF-F6-1, RF-F6-8; odd/tasks/seguridad.md S1): superadmin entries come from the session flag,
+// never from AUGE_MENU, and point to routes guarded by SuperAdminGuard.
+describe('SidebarMenuService superadmin group', () => {
+  const service = new SidebarMenuService();
+
+  it('gives a superadmin the "Superadministrador" group with Logs de Acceso', () => {
+    expect(service.gruposSuperAdmin(true)).toEqual([
+      {
+        id: -600,
+        label: 'Superadministrador',
+        icon: 'shield',
+        expanded: false,
+        children: [{ label: 'Logs de Acceso', path: '/logs-acceso', icon: 'shield' }]
+      }
+    ]);
+  });
+
+  it('gives nothing to anyone else', () => {
+    expect(service.gruposSuperAdmin(false)).toEqual([]);
+  });
+
+  it('no AUGE_MENU id resolves to a superadmin path', () => {
+    const items = service.getFlatPermittedItems(
+      Array.from({ length: 50 }, (_, i) => ({ id: 600 + i, label: 'Logs de Acceso superadministrador' })),
+      new Set(Array.from({ length: 50 }, (_, i) => 600 + i))
+    );
+    expect(items.map((i) => i.path)).not.toContain('/logs-acceso');
+  });
+
+  it('is shown under SISTEMA with a shield icon', () => {
+    const [seccion] = service.groupIntoSections(service.gruposSuperAdmin(true));
+    expect(seccion.label).toBe('SISTEMA');
+    expect(service.lineIcon('Superadministrador')).toBe('pi-shield');
+  });
+
+  it('every superadmin path is a route protected by SuperAdminGuard', () => {
+    const layoutChildren = routes.find((r) => r.path === '' && r.children)!.children!;
+    for (const item of service.gruposSuperAdmin(true).flatMap((g) => g.children)) {
+      const route = layoutChildren.find((r) => '/' + r.path === item.path);
+      expect(route?.canActivate).toEqual([SuperAdminGuard]);
+    }
   });
 });

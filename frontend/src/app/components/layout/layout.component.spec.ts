@@ -33,6 +33,7 @@ function setup(opts: { url?: string; sistema?: object | null; usuario?: object |
     getGeneralMenuTree: vi.fn(() => of(TREE)),
     getSistemasByCorreo: vi.fn(() => of([{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }, { SIST_ID: 3, SIST_NOMBRE: 'SUI853' }])),
     switchSistema: vi.fn(() => of({})),
+    isSuperAdmin: vi.fn(() => false),
     ...opts.auth
   };
   const router = { url: opts.url ?? '/', navigate: vi.fn(() => Promise.resolve(true)) };
@@ -95,6 +96,8 @@ describe('LayoutComponent (legacy App.vue + MenuService.js)', () => {
     ['/cambiar-clave', 'Cambiar Contraseña'],
     // F2 (odd/tasks/seguridad.md S2): Módulo de Seguridad, admin screen.
     ['/seguridad', 'Módulo de Seguridad'],
+    // F4 (odd/tasks/seguridad.md S3): Logs de Acceso, superadmin screen.
+    ['/logs-acceso', 'Logs de Acceso'],
     ['/cssaprovechamiento', 'SUI 853 - Estimación CSS'],
     ['/cargueResiduos', 'SUI 853 - Cargue Residuos'],
     ['/informesGenerados', 'SUI 853 - Cargue Facturación'],
@@ -174,6 +177,31 @@ describe('LayoutComponent (legacy App.vue + MenuService.js)', () => {
     expect(component.usuarioInicial).toBe('S');
   });
 
+  // F6 (RF-F6-8, odd/tasks/seguridad.md S1): the superadmin group comes from the session flag, not from AUGE_MENU.
+  it('adds the Superadministrador group last, under SISTEMA, only for a superadmin', () => {
+    const { component } = setup({ auth: { isSuperAdmin: vi.fn(() => true) } });
+    expect(component.menuGroups.map((g) => g.label)).toEqual(['Inicio', 'Configuración', 'Superadministrador']);
+    expect(component.menuSections.map((s) => [s.label, s.groups.map((g) => g.label)])).toEqual([
+      [null, ['Inicio']],
+      ['SISTEMA', ['Configuración', 'Superadministrador']]
+    ]);
+    TestBed.resetTestingModule();
+    expect(setup().component.menuGroups.map((g) => g.label)).not.toContain('Superadministrador');
+  });
+
+  it('keeps the superadmin group when the AUGE_MENU request fails', () => {
+    const { component } = setup({
+      auth: { isSuperAdmin: vi.fn(() => true), getUserMenu: vi.fn(() => throwError(() => ({ status: 500 }))) }
+    });
+    expect(component.menuGroups.map((g) => g.label)).toEqual(['Superadministrador']);
+  });
+
+  it('opens the superadmin group on its page', () => {
+    const { component } = setup({ url: '/logs-acceso', auth: { isSuperAdmin: vi.fn(() => true) } });
+    expect(component.getBreadcrumb()).toBe('Superadministrador');
+    expect(component.menuGroups.find((g) => g.label === 'Superadministrador')?.expanded).toBe(true);
+  });
+
   it('falls back to "Usuario" without a session user', () => {
     const { component } = setup({ usuario: null });
     expect(component.usuarioNombre).toBe('Usuario');
@@ -188,7 +216,7 @@ class BlankPageComponent {}
 describe('LayoutComponent shell (rendered)', () => {
   afterEach(() => localStorage.clear());
 
-  async function render(url: string) {
+  async function render(url: string, esSuperAdmin = false) {
     localStorage.clear();
     localStorage.setItem('jwtOken', 'tok');
     localStorage.setItem('usuario', JSON.stringify({ SISU_ID: 9, SISU_NOMBRE: 'Ana', SISU_APELLIDO: 'Pérez', SISU_CORREO: 'ana@veolia.com' }));
@@ -205,7 +233,8 @@ describe('LayoutComponent shell (rendered)', () => {
             getGeneralMenuTree: vi.fn(() => of(TREE)),
             getSistemasByCorreo: vi.fn(() => of([{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }])),
             switchSistema: vi.fn(() => of({})),
-            logout: vi.fn(() => of({}))
+            logout: vi.fn(() => of({})),
+            isSuperAdmin: vi.fn(() => esSuperAdmin)
           }
         }
       ]
@@ -237,6 +266,16 @@ describe('LayoutComponent shell (rendered)', () => {
   it('shows no breadcrumb for a route outside the menu', async () => {
     const { el } = await render('/ruta-fuera-del-menu');
     expect(el.querySelector('.top-bar-breadcrumb')).toBeNull();
+  });
+
+  it('renders the Superadministrador entry only for a superadmin', async () => {
+    const admin = await render('/');
+    expect(admin.texts('.menu-section .nav-label')).not.toContain('Superadministrador');
+    TestBed.resetTestingModule();
+    const superAdmin = await render('/logs-acceso', true);
+    expect(superAdmin.texts('.menu-section .nav-label')).toContain('Superadministrador');
+    expect(superAdmin.texts('.submenu-item.active')).toEqual(['Logs de Acceso']);
+    expect(superAdmin.texts('.top-bar-title')).toEqual(['Logs de Acceso']);
   });
 
   it('has no floating help button', async () => {
