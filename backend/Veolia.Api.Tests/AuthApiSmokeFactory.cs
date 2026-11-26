@@ -26,13 +26,23 @@ namespace Veolia.Api.Tests;
 public sealed class AuthApiSmokeFactory : WebApplicationFactory<Program>
 {
     internal StubSui853ReadmodelsRepository Sui853Repository { get; } = new();
-    internal StubUsuariosRepository UsuariosRepository { get; } = new();
-    internal StubMenuRepository MenuRepository { get; } = new();
-    internal StubAsignacionesRepository AsignacionesRepository { get; } = new();
+    internal StubUsuariosRepository UsuariosRepository { get; }
+    internal StubMenuRepository MenuRepository { get; }
+    internal StubAsignacionesRepository AsignacionesRepository { get; }
     internal StubApsRepository ApsRepository { get; } = new();
     internal StubSuperAdminRepository SuperAdminRepository { get; } = new();
     internal StubPoliticaClaveRepository PoliticaClaveRepository { get; } = new();
     internal StubLogAccesoRepository LogAccesoRepository { get; } = new();
+
+    /// <summary>F5: "{operation}:actor={sisuId}" for every audited change the stubs receive (the audit "quién").</summary>
+    internal ConcurrentQueue<string> Actores { get; } = new();
+
+    public AuthApiSmokeFactory()
+    {
+        UsuariosRepository = new StubUsuariosRepository(Actores);
+        MenuRepository = new StubMenuRepository(Actores);
+        AsignacionesRepository = new StubAsignacionesRepository(Actores);
+    }
 
     /// <summary>Login e-mail the stub login repository maps to <see cref="TestJwt.SuperAdminSisuId"/>.</summary>
     internal const string SuperAdminCorreo = "superadmin@veolia.com";
@@ -207,8 +217,10 @@ internal sealed class StubLoginRepository : ILoginRepository
 /// never reached the repository. <see cref="StoredHashes"/> plays the SISU_PASS column: a
 /// password is only stored (bcrypt, low work factor) when the repository is reached.
 /// </summary>
-internal sealed class StubUsuariosRepository : IUsuariosRepository
+internal sealed class StubUsuariosRepository(ConcurrentQueue<string>? actores = null) : IUsuariosRepository
 {
+    private readonly ConcurrentQueue<string> actores = actores ?? new();
+
     internal ConcurrentQueue<string> Calls { get; } = new();
 
     /// <summary>SISU_PASS by SISU_ID (registered users are keyed by e-mail in <see cref="RegisteredHashes"/>).</summary>
@@ -243,9 +255,10 @@ internal sealed class StubUsuariosRepository : IUsuariosRepository
         ]);
     }
 
-    public Task<Veolia.Api.Modules.Auth.UserMutationRepositoryResult> RegistroAsync(string nombre, string apellido, string correo, string password, int estado, CancellationToken cancellationToken)
+    public Task<Veolia.Api.Modules.Auth.UserMutationRepositoryResult> RegistroAsync(string nombre, string apellido, string correo, string password, int estado, long actorSisuId, CancellationToken cancellationToken)
     {
         Calls.Enqueue($"Registro:{correo}");
+        actores.Enqueue($"Registro:actor={actorSisuId}");
         if (correo.Contains("duplicate", StringComparison.OrdinalIgnoreCase))
         {
             return Task.FromResult(new Veolia.Api.Modules.Auth.UserMutationRepositoryResult(true, null, "El correo ya se encuentra registrado"));
@@ -255,9 +268,16 @@ internal sealed class StubUsuariosRepository : IUsuariosRepository
         return Task.FromResult(new Veolia.Api.Modules.Auth.UserMutationRepositoryResult(false, new { rowsAffected = 1 }));
     }
 
-    public Task<Veolia.Api.Modules.Auth.UserMutationRepositoryResult> UpdateUsuarioAsync(long id, string nombre, string apellido, string correo, int estado, CancellationToken cancellationToken)
+    public Task<Veolia.Api.Modules.Auth.UserMutationRepositoryResult> UpdateUsuarioAsync(long id, string nombre, string apellido, string correo, int estado, long actorSisuId, CancellationToken cancellationToken)
     {
         Calls.Enqueue($"UpdateUsuario:{id}");
+        actores.Enqueue($"UpdateUsuario:actor={actorSisuId}");
+        // F6 RF-F6-5: the superadmin test user is the only active superadmin.
+        if (id == TestJwt.SuperAdminSisuId && estado != 1)
+        {
+            return Task.FromResult(new Veolia.Api.Modules.Auth.UserMutationRepositoryResult(false, null, IsUltimoSuperAdmin: true));
+        }
+
         return Task.FromResult(correo.Contains("duplicate", StringComparison.OrdinalIgnoreCase)
             ? new Veolia.Api.Modules.Auth.UserMutationRepositoryResult(true, null, "El correo ya se encuentra registrado")
             : new Veolia.Api.Modules.Auth.UserMutationRepositoryResult(false, new { rowsAffected = 1 }));
@@ -271,9 +291,10 @@ internal sealed class StubUsuariosRepository : IUsuariosRepository
         ]);
     }
 
-    public Task ResetPassAsync(long id, string newPass, CancellationToken cancellationToken)
+    public Task ResetPassAsync(long id, string newPass, long actorSisuId, CancellationToken cancellationToken)
     {
         Calls.Enqueue($"ResetPass:{id}");
+        actores.Enqueue($"ResetPass:actor={actorSisuId}");
         ResetPasswords[id] = newPass;
         StoredHashes[id] = Hash(newPass);
         return Task.CompletedTask;
@@ -357,8 +378,10 @@ internal sealed class StubLogAccesoRepository : ILogAccesoRepository
     }
 }
 
-internal sealed class StubMenuRepository : IMenuRepository
+internal sealed class StubMenuRepository(ConcurrentQueue<string>? actores = null) : IMenuRepository
 {
+    private readonly ConcurrentQueue<string> actores = actores ?? new();
+
     internal ConcurrentQueue<string> Calls { get; } = new();
 
     // Menu permissions as stored in AUGE_USUAMENU: the admin test user holds menu 204
@@ -391,9 +414,10 @@ internal sealed class StubMenuRepository : IMenuRepository
         return Task.FromResult<IReadOnlyList<long>>([11, 22]);
     }
 
-    public Task<object?> UptUserMenuAsync(long id, IReadOnlyList<long> options, int sistema, CancellationToken cancellationToken)
+    public Task<object?> UptUserMenuAsync(long id, IReadOnlyList<long> options, int sistema, long actorSisuId, CancellationToken cancellationToken)
     {
         Calls.Enqueue($"UptUserMenu:{id}");
+        actores.Enqueue($"UptUserMenu:actor={actorSisuId}");
         return Task.FromResult<object?>(new { rowsAffected = 2 });
     }
 
@@ -421,8 +445,10 @@ internal sealed class StubSuperAdminRepository : ISuperAdminRepository
     }
 }
 
-internal sealed class StubAsignacionesRepository : IAsignacionesRepository
+internal sealed class StubAsignacionesRepository(ConcurrentQueue<string>? actores = null) : IAsignacionesRepository
 {
+    private readonly ConcurrentQueue<string> actores = actores ?? new();
+
     internal ConcurrentQueue<string> Calls { get; } = new();
 
     public Task<(IReadOnlyList<object> Asignadas, IReadOnlyList<object> SinAsignar)> GetApsAsignadasAsync(long id, CancellationToken cancellationToken)
@@ -439,9 +465,10 @@ internal sealed class StubAsignacionesRepository : IAsignacionesRepository
         ));
     }
 
-    public Task<object?> SetApsxUsuarioAsync(long id, IReadOnlyList<long> outAps, IReadOnlyList<long> inAps, CancellationToken cancellationToken)
+    public Task<object?> SetApsxUsuarioAsync(long id, IReadOnlyList<long> outAps, IReadOnlyList<long> inAps, long actorSisuId, CancellationToken cancellationToken)
     {
         Calls.Enqueue($"SetApsxUsuario:{id}");
+        actores.Enqueue($"SetApsxUsuario:actor={actorSisuId}");
         if (id == 500)
         {
             throw new InvalidOperationException("Simulated setApsxUsuario failure");
@@ -460,9 +487,10 @@ internal sealed class StubAsignacionesRepository : IAsignacionesRepository
         ));
     }
 
-    public Task<string> AsignarSistemaAsync(long sisuId, IReadOnlyList<long> asignados, IReadOnlyList<long> noAsignados, CancellationToken cancellationToken)
+    public Task<string> AsignarSistemaAsync(long sisuId, IReadOnlyList<long> asignados, IReadOnlyList<long> noAsignados, long actorSisuId, CancellationToken cancellationToken)
     {
         Calls.Enqueue($"AsignarSistema:{sisuId}");
+        actores.Enqueue($"AsignarSistema:actor={actorSisuId}");
         return Task.FromResult("Sistemas actualizados");
     }
 }

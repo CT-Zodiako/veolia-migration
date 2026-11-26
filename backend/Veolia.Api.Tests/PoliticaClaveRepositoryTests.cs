@@ -126,7 +126,7 @@ public sealed class PoliticaClaveRepositoryTests
         var cambio = await Repository(db).UpdateAsync(new PoliticaClave(16, ExigirNumeros: false, ExigirEspecial: true), 101, default);
 
         Assert.Equal(new PoliticaClaveCambio(PoliticaClave.PorDefecto, new PoliticaClave(16, false, true), 101), cambio);
-        Assert.Equal(2, db.Commands.Count);
+        Assert.Equal(4, db.Commands.Count);
         Assert.Equal(SelectSql + " FOR UPDATE", db.Commands[0].Sql);
         Assert.Equal(
             "UPDATE AUGE_POLITICACLAVE SET POCL_LONGMIN = :longitudMinima, POCL_NUMEROS = :exigirNumeros, POCL_ESPECIAL = :exigirEspecial, POCL_SISU_MOD = :sisuId, POCL_FECHA_MOD = SYSDATE WHERE POCL_ID = 1",
@@ -135,8 +135,29 @@ public sealed class PoliticaClaveRepositoryTests
         Assert.Equal(0, Convert.ToInt32(db.Commands[1].Binds["exigirNumeros"]));
         Assert.Equal(1, Convert.ToInt32(db.Commands[1].Binds["exigirEspecial"]));
         Assert.Equal(101L, Convert.ToInt64(db.Commands[1].Binds["sisuId"]));
+        // RF-F2-9 / RF-F5-9 (odd/tasks/seguridad.md T4): one audit row per changed parameter, same transaction.
+        Assert.Equal(
+            new[] { ("Longitud mínima", "10", "16"), ("Exigir números", "Sí", "No") },
+            db.Commands.Skip(2).Select(c => ((string)c.Binds["campo"]!, (string)c.Binds["anterior"]!, (string)c.Binds["nuevo"]!)).ToArray());
+        Assert.All(db.Commands.Skip(2), c =>
+        {
+            Assert.StartsWith("INSERT INTO AUGE_AUDITORIA", c.Sql);
+            Assert.Equal((Veolia.Api.Modules.Auth.Auditoria.AuditoriaTipos.PoliticaClave, 101L, null),
+                ((string)c.Binds["tipo"]!, Convert.ToInt64(c.Binds["actor"]), c.Binds["objetivo"]));
+        });
         Assert.Equal(["begin", "commit"], db.TransactionEvents);
         Assert.All(db.CommandTransactions, transaction => Assert.NotNull(transaction));
+    }
+
+    // RF-F2-9: saving the same values changes no parameter, so nothing is audited.
+    [Fact]
+    public async Task Update_SameValues_WritesNoAudit()
+    {
+        var db = new PoliticaRecConnection { Result = Row(12, 1, 0) };
+
+        await Repository(db).UpdateAsync(new PoliticaClave(12, true, false), 101, default);
+
+        Assert.Equal(2, db.Commands.Count);
     }
 
     [Fact]
@@ -162,15 +183,16 @@ public sealed class PoliticaClaveRepositoryTests
         var db = new PoliticaRecConnection();
         db.Results.Enqueue(new DataTable());
         db.Results.Enqueue(Row(12, 1, 0));
-        db.FailWith = sql => sql.StartsWith("INSERT", StringComparison.Ordinal) ? SuperAdminRepositoryFailClosedTests.MakeOra(1) : null;
+        db.FailWith = sql => sql.StartsWith("INSERT INTO AUGE_POLITICACLAVE", StringComparison.Ordinal) ? SuperAdminRepositoryFailClosedTests.MakeOra(1) : null;
 
         var cambio = await Repository(db).UpdateAsync(new PoliticaClave(16, false, true), 101, default);
 
         Assert.Equal(new PoliticaClave(12, ExigirNumeros: true, ExigirEspecial: false), cambio.Anterior);
         Assert.Equal(new PoliticaClave(16, false, true), cambio.Nueva);
         Assert.Equal(
-            new[] { SelectSql + " FOR UPDATE", "INSERT", SelectSql + " FOR UPDATE", "UPDATE" },
+            new[] { SelectSql + " FOR UPDATE", "INSERT", SelectSql + " FOR UPDATE", "UPDATE", "INSERT", "INSERT", "INSERT" },
             db.Commands.Select(c => c.Sql.StartsWith("SELECT", StringComparison.Ordinal) ? c.Sql : c.Sql.Split(' ')[0]).ToArray());
+        Assert.Equal(3, db.Commands.Count(c => c.Sql.StartsWith("INSERT INTO AUGE_AUDITORIA", StringComparison.Ordinal)));
         Assert.Equal(16, Convert.ToInt32(db.Commands[3].Binds["longitudMinima"]));
         Assert.Equal(101L, Convert.ToInt64(db.Commands[3].Binds["sisuId"]));
         Assert.Equal(["begin", "commit"], db.TransactionEvents);
