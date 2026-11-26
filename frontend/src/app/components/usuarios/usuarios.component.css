@@ -163,3 +163,8 @@
   font-weight: 700;
   color: var(--color-text-primary);
 }
+
+/* F5 RF-F5-6: user dates on one line. */
+.nowrap {
+  white-space: nowrap;
+}

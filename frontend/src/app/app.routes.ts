@@ -80,6 +80,9 @@ export const routes: Routes = [
       { path: 'seguridad', loadComponent: () => import('./components/seguridad/modulo-seguridad.component').then(m => m.ModuloSeguridadComponent) },
       // F4 Logs de acceso: superadmin only (session flag, not AUGE_MENU); the API also answers 403 to anyone else.
       { path: 'logs-acceso', canActivate: [SuperAdminGuard], loadComponent: () => import('./components/logs-acceso/logs-acceso.component').then(m => m.LogsAccesoComponent) },
+      // F5 Auditoría and F6 grant/revoke screen (RF-F6-3): superadmin only, also checked by the API (403).
+      { path: 'auditoria', canActivate: [SuperAdminGuard], loadComponent: () => import('./components/auditoria/auditoria.component').then(m => m.AuditoriaComponent) },
+      { path: 'superadministradores', canActivate: [SuperAdminGuard], loadComponent: () => import('./components/superadmin-perfil/superadmin-perfil.component').then(m => m.SuperAdminPerfilComponent) },
       { path: 'aps', component: ApsConfigComponent },
       { path: 'empresas', component: EmpresasConfigComponent },
       { path: 'formularios', loadComponent: () => import('./components/sui853-configuracion/formularios.component').then(m => m.FormulariosComponent) },

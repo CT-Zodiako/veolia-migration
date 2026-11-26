@@ -1,0 +1,58 @@
+<div class="superadmin-container">
+  <div *ngIf="accesoDenegado" class="error-message">{{ error }}</div>
+
+  <ng-container *ngIf="!accesoDenegado">
+    <div *ngIf="error" class="error-message">{{ error }}</div>
+    <div *ngIf="exito" class="success-message">{{ exito }}</div>
+
+    <div class="card-section">
+      <small class="field-help">
+        El perfil de superadministrador permite consultar y exportar los logs de acceso y la auditoría. No otorga
+        funciones de administración. Siempre debe quedar al menos un superadministrador activo; cada cambio queda en la auditoría.
+      </small>
+
+      <p-table [value]="filteredUsuarios" [loading]="cargando || procesando" [paginator]="true" [rows]="10" [tableStyle]="{ 'min-width': '100%' }">
+        <ng-template pTemplate="header">
+          <tr>
+            <th>Nombre</th>
+            <th>Correo</th>
+            <th>Estado</th>
+            <th>Superadministrador</th>
+            <th>Acciones</th>
+          </tr>
+          <tr class="filter-row">
+            <th><input pInputText type="text" class="column-filter-input" placeholder="Buscar"
+                (input)="nombreFilter = $any($event.target).value" /></th>
+            <th><input pInputText type="text" class="column-filter-input" placeholder="Buscar"
+                (input)="correoFilter = $any($event.target).value" /></th>
+            <th></th>
+            <th></th>
+            <th></th>
+          </tr>
+        </ng-template>
+        <ng-template pTemplate="body" let-usuario>
+          <tr>
+            <td>{{ usuario.nombre }} {{ usuario.apellido }}</td>
+            <td>{{ usuario.correo }}</td>
+            <td>{{ usuario.activo ? 'Activo' : 'Inactivo' }}</td>
+            <td>
+              <span class="perfil" [class.perfil-activo]="usuario.superAdmin">{{ usuario.superAdmin ? 'Sí' : 'No' }}</span>
+            </td>
+            <td class="actions-cell">
+              <p-button *ngIf="usuario.superAdmin" class="accion-retirar" icon="pi pi-user-minus" severity="danger" size="small"
+                pTooltip="Retirar perfil" [disabled]="procesando" (onClick)="retirar(usuario)"></p-button>
+              <p-button *ngIf="!usuario.superAdmin" class="accion-otorgar" icon="pi pi-user-plus" severity="success" size="small"
+                [pTooltip]="usuario.activo ? 'Otorgar perfil' : 'Solo se otorga a usuarios activos'"
+                [disabled]="procesando || !usuario.activo" (onClick)="otorgar(usuario)"></p-button>
+            </td>
+          </tr>
+        </ng-template>
+        <ng-template pTemplate="emptymessage">
+          <tr>
+            <td colspan="5">No hay usuarios para el filtro seleccionado.</td>
+          </tr>
+        </ng-template>
+      </p-table>
+    </div>
+  </ng-container>
+</div>

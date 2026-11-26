@@ -186,7 +186,11 @@ describe('SidebarMenuService superadmin group', () => {
         label: 'Superadministrador',
         icon: 'shield',
         expanded: false,
-        children: [{ label: 'Logs de Acceso', path: '/logs-acceso', icon: 'shield' }]
+        children: [
+          { label: 'Logs de Acceso', path: '/logs-acceso', icon: 'shield' },
+          { label: 'Auditoría', path: '/auditoria', icon: 'shield' },
+          { label: 'Superadministradores', path: '/superadministradores', icon: 'shield' }
+        ]
       }
     ]);
   });

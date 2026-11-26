@@ -32,6 +32,9 @@
                 <th pSortableColumn="SISU_NOMBRE">Nombre <p-sortIcon field="SISU_NOMBRE"></p-sortIcon></th>
                 <th pSortableColumn="SISU_CORREO">Correo <p-sortIcon field="SISU_CORREO"></p-sortIcon></th>
                 <th pSortableColumn="SISU_ESTADO">Estado <p-sortIcon field="SISU_ESTADO"></p-sortIcon></th>
+                <th>Creación</th>
+                <th>Último cambio</th>
+                <th>Desactivación</th>
                 <th>Acciones</th>
               </tr>
               <tr class="filter-row">
@@ -62,6 +65,9 @@
                 </th>
                 <th></th>
                 <th></th>
+                <th></th>
+                <th></th>
+                <th></th>
               </tr>
             </ng-template>
             <ng-template pTemplate="body" let-usuario>
@@ -78,6 +84,9 @@
                     (onClick)="toggleEstado(usuario)">
                   </p-button>
                 </td>
+                <td class="nowrap">{{ fecha(usuario.SISU_FECHA_CREACION) }}</td>
+                <td class="nowrap">{{ fecha(usuario.SISU_FECHA_MODIFICACION) }}</td>
+                <td class="nowrap">{{ fechaDesactivacion(usuario) }}</td>
                 <td class="actions-cell">
                   <p-button icon="pi pi-pencil" severity="info" size="small" (click)="editUsuario(usuario)"></p-button>
                   <p-button icon="pi pi-key" severity="warn" size="small" (click)="resetPassword(usuario)"></p-button>

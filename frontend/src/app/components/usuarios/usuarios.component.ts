@@ -1,6 +1,6 @@
 import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { CommonModule } from '@angular/common';
+import { CommonModule, formatDate } from '@angular/common';
 import { ConfirmationService } from 'primeng/api';
 import { DialogModule } from 'primeng/dialog';
 import { CommonPrimeNgModules } from '../../shared/primeng-imports';
@@ -224,6 +224,16 @@ export class UsuariosComponent implements OnInit {
     }
   }
 
+  /** F5 RF-F5-6 / D10: a date the system never recorded is shown as "No disponible". */
+  fecha(valor: string | null | undefined): string {
+    return valor ? formatDate(valor, 'dd/MM/yyyy HH:mm', 'en-US') : 'No disponible';
+  }
+
+  /** An active user has no deactivation date (D11 clears it on reactivation). */
+  fechaDesactivacion(usuario: Usuario): string {
+    return usuario.SISU_FECHA_DESACTIVACION || usuario.SISU_ESTADO !== 1 ? this.fecha(usuario.SISU_FECHA_DESACTIVACION) : '—';
+  }
+
   resetPassword(usuario: Usuario): void {
     if (!usuario.SISU_ID) return;
     
@@ -277,6 +287,8 @@ export class UsuariosComponent implements OnInit {
       next: () => {
         usuario.SISU_ESTADO = nuevoEstado;
         this.cdr.detectChanges();
+        // F5: the server updated the last-change/deactivation dates; reload to show them.
+        this.loadUsuarios();
       },
       error: (err: any) => {
         this.error = err.error?.message || 'Error al cambiar estado';

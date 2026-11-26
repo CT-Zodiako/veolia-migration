@@ -29,6 +29,10 @@ export interface Usuario {
   SISU_APELLIDO?: string;
   SISU_CORREO?: string;
   SISU_ESTADO?: number;
+  // F5 RF-F5-6 (odd/tasks/seguridad.md T4): AAAA-MM-DDTHH:mm:ss; null when never recorded (users created before F5, D10).
+  SISU_FECHA_CREACION?: string | null;
+  SISU_FECHA_MODIFICACION?: string | null;
+  SISU_FECHA_DESACTIVACION?: string | null;
 }
 
 // Usuario de sesión devuelto por /login: los campos de Usuario más las banderas que agrega el servidor.

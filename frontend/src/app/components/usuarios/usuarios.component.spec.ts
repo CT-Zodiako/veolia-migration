@@ -17,9 +17,10 @@ const usuarios: Usuario[] = [
   { SISU_ID: 3, SISU_NOMBRE: 'Marta', SISU_APELLIDO: 'Méndez', SISU_CORREO: 'marta@veolia.com', SISU_ESTADO: 0 }
 ];
 
-function render(opts: { registro?: () => unknown; obtenerVigente?: () => unknown } = {}) {
+function render(opts: { registro?: () => unknown; obtenerVigente?: () => unknown; getAllUsers?: () => unknown; updateUsuario?: () => unknown } = {}) {
   const auth = {
-    getAllUsers: vi.fn(() => of(usuarios.map((u) => ({ ...u })))),
+    getAllUsers: vi.fn(opts.getAllUsers ?? (() => of(usuarios.map((u) => ({ ...u }))))),
+    updateUsuario: vi.fn(opts.updateUsuario ?? (() => of({ rowsAffected: 1 }))),
     resetPass: vi.fn(() => of('Nueva123')),
     registro: vi.fn(opts.registro ?? (() => of({ rowsAffected: 1 })))
   };
@@ -177,5 +178,46 @@ describe('UsuariosComponent', () => {
 
     expect(auth.registro).toHaveBeenCalledWith(expect.objectContaining({ password: 'a'.repeat(4) }));
     expect(component.error).toBe(msg);
+  }, RENDER_TIMEOUT);
+
+  // F5 RF-F5-6 + criterios D10/D11 (odd/tasks/seguridad.md T4): creation, last change and deactivation dates;
+  // a user created before F5 shows "No disponible"; an active user has no deactivation date.
+  it('shows the user dates, with "No disponible" for dates the system never recorded', () => {
+    const { fixture } = render({
+      getAllUsers: () => of([
+        { ...usuarios[1], SISU_FECHA_CREACION: '2026-11-20T08:15:00', SISU_FECHA_MODIFICACION: '2026-11-25T10:30:00', SISU_FECHA_DESACTIVACION: null },
+        { ...usuarios[0], SISU_FECHA_CREACION: null, SISU_FECHA_MODIFICACION: null, SISU_FECHA_DESACTIVACION: null },
+        { ...usuarios[2], SISU_FECHA_CREACION: null, SISU_FECHA_MODIFICACION: '2026-11-24T17:00:00', SISU_FECHA_DESACTIVACION: '2026-11-24T17:00:00' }
+      ])
+    });
+    const headers = Array.from(fixture.nativeElement.querySelectorAll('thead tr:first-child th') as NodeListOf<HTMLElement>).map((th) => th.textContent?.trim());
+    const filas = Array.from(fixture.nativeElement.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>)
+      .map((tr) => Array.from(tr.cells).slice(5, 8).map((td) => td.textContent?.trim()));
+
+    expect(headers.slice(5, 8)).toEqual(['Creación', 'Último cambio', 'Desactivación']);
+    // Sorted by surname: Arango, Méndez (inactive, deactivated after F5), Zuluaga (created before F5).
+    expect(filas).toEqual([
+      ['20/11/2026 08:15', '25/11/2026 10:30', '—'],
+      ['No disponible', '24/11/2026 17:00', '24/11/2026 17:00'],
+      ['No disponible', 'No disponible', '—']
+    ]);
+  }, RENDER_TIMEOUT);
+
+  // F6 RF-F6-5: deactivating the last active superadmin is refused by the server with a clear message;
+  // the screen shows it and keeps the user active; a successful toggle reloads the list (fresh dates).
+  it('shows the last-superadmin refusal when toggling, and reloads the dates after a successful toggle', () => {
+    const msg = 'No se puede desactivar al último superadministrador activo: otorgue el perfil a otro usuario antes de desactivarlo.';
+    const rechazo = render({ updateUsuario: () => throwError(() => ({ status: 409, error: { message: msg } })) });
+    const ana = rechazo.component.usuarios.find((u) => u.SISU_ID === 1)!;
+
+    rechazo.component.toggleEstado(ana);
+
+    expect(rechazo.component.error).toBe(msg);
+    expect(ana.SISU_ESTADO).toBe(1);
+
+    TestBed.resetTestingModule();
+    const exito = render();
+    exito.component.toggleEstado(exito.component.usuarios.find((u) => u.SISU_ID === 1)!);
+    expect(exito.auth.getAllUsers).toHaveBeenCalledTimes(2);
   }, RENDER_TIMEOUT);
 });

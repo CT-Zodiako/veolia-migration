@@ -202,6 +202,8 @@ export class LayoutComponent implements OnInit {
       case '/menu-usuario': return 'Asignación de Menú';
       case '/seguridad': return 'Módulo de Seguridad';
       case '/logs-acceso': return 'Logs de Acceso';
+      case '/auditoria': return 'Auditoría';
+      case '/superadministradores': return 'Superadministradores';
       case '/cambiar-clave': return 'Cambiar Contraseña';
       case '/documentacion': return 'Documentación';
       case '/sui-reversiones': return 'SUI Reversiones';

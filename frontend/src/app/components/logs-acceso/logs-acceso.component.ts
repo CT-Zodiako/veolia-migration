@@ -4,6 +4,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { CommonPrimeNgModules } from '../../shared/primeng-imports';
 import { LogAccesoFila, LogsAccesoFiltro, LogsAccesoService } from '../../services/logs-acceso.service';
+import { descargarArchivo, mensajeDeErrorBlob } from '../../services/descarga-archivo';
 
 const SIN_FILTROS: LogsAccesoFiltro = { desde: '', hasta: '', usuario: '', resultado: '' };
 
@@ -97,7 +98,7 @@ export class LogsAccesoComponent implements OnInit, OnDestroy {
     this.logsAccesoService.exportar(this.aplicado).subscribe({
       next: ({ archivo, truncado }) => {
         this.exportando = false;
-        this.descargar(archivo, 'logs-acceso.csv');
+        descargarArchivo(archivo, 'logs-acceso.csv');
         if (truncado) {
           // The cap lives on the server (LogAccesoController.MaxFilasExportacion): not repeated here.
           this.aviso = 'La exportación se limitó al máximo de registros permitido. Acote el filtro para exportar el resto.';
@@ -106,7 +107,7 @@ export class LogsAccesoComponent implements OnInit, OnDestroy {
       },
       error: (err: any) => {
         // responseType 'blob': the server's JSON message arrives as a Blob body (T3b, L12).
-        void this.mensajeDeBlob(err).then((mensaje) => {
+        void mensajeDeErrorBlob(err).then((mensaje) => {
           this.exportando = false;
           this.mostrarError({ status: err?.status, error: { message: mensaje } }, 'No se pudieron exportar los logs de acceso');
         });
@@ -148,46 +149,9 @@ export class LogsAccesoComponent implements OnInit, OnDestroy {
     });
   }
 
-  /** Blob text via FileReader (available in every browser and in the jsdom test environment). */
-  private leerTexto(cuerpo: Blob): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const lector = new FileReader();
-      lector.onload = () => resolve(String(lector.result ?? ''));
-      lector.onerror = () => reject(lector.error);
-      lector.readAsText(cuerpo);
-    });
-  }
-
-  /** JSON "message" of a Blob error body, or undefined when it is not readable JSON. */
-  private async mensajeDeBlob(err: any): Promise<string | undefined> {
-    const cuerpo = err?.error;
-    if (!(cuerpo instanceof Blob)) {
-      return typeof cuerpo?.message === 'string' ? cuerpo.message : undefined;
-    }
-
-    try {
-      const mensaje = JSON.parse(await this.leerTexto(cuerpo))?.message;
-      return typeof mensaje === 'string' && mensaje ? mensaje : undefined;
-    } catch {
-      return undefined;
-    }
-  }
-
   private mostrarError(err: any, porDefecto: string): void {
     this.accesoDenegado = err?.status === 403;
     this.error = (typeof err?.error?.message === 'string' && err.error.message) || porDefecto;
     this.cdr.markForCheck();
-  }
-
-  private descargar(archivo: Blob, nombre: string): void {
-    const url = URL.createObjectURL(archivo);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = nombre;
-    link.style.display = 'none';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
   }
 }
