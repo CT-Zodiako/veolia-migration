@@ -7,8 +7,10 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Oracle.ManagedDataAccess.Client;
 using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Infrastructure.Data;
@@ -19,26 +21,39 @@ using Veolia.Api.Modules.Auth.SuperAdmin;
 namespace Veolia.Api.Tests;
 
 /// <summary>
-/// F6 Perfil Superadmin (odd/tasks/seguridad.md T1, S1, S5) regression tests ported from the
-/// independent verifier's probes:
-/// - the flag lookup fails closed only on ORA-00904 (column script not applied yet); every other
-///   Oracle or non-Oracle error propagates, so login fails instead of hiding a broken database;
-/// - login adds usuario.esSuperAdmin for every SISU_ID shape Oracle/Dapper can return, and skips
-///   the lookup when there is no SISU_ID;
+/// F6 Perfil Superadmin (odd/tasks/seguridad.md T1, T1b, S1, S5) regression tests, started from
+/// the independent verifier's probes:
+/// - the flag lookup fails closed only on ORA-00904 (column script not applied yet), with a
+///   warning log; every other Oracle or non-Oracle error propagates from the repository and the
+///   server-side guard, so a superadmin endpoint never opens on a broken database;
+/// - login treats esSuperAdmin as UI-only: when the lookup fails it logs a warning and logs the
+///   user in with esSuperAdmin = false (T1b, review advisory R3-001), unless the request itself
+///   was cancelled;
+/// - login reads every numeric SISU_ID shape without overflow, skips the lookup when there is no
+///   SISU_ID, and logs unknown shapes (R3-002);
+/// - the connection is disposed when opening it fails (R3-003);
 /// - the guard decides on the flag alone, whatever system the caller is logged into.
 /// </summary>
 public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory factory) : IClassFixture<AuthApiSmokeFactory>
 {
     private const string NotSuperAdminMessage = "Acceso denegado: esta opción es exclusiva del superadministrador";
+    private const string LoginCorreo = "probe@veolia.com";
+    private const string LoginCategory = "Veolia.Api.Modules.Auth.Login.LoginController";
     private const int InvalidIdentifier = 904;
     private const int TableOrViewDoesNotExist = 942;
 
     [Fact]
-    public async Task IsSuperAdmin_Ora904MissingColumn_FailsClosed()
+    public async Task IsSuperAdmin_Ora904MissingColumn_FailsClosed_AndLogsWarning()
     {
-        var repository = new SuperAdminRepository(new ThrowingFactory(MakeOra(InvalidIdentifier)));
+        var logger = new CapturingLogger<SuperAdminRepository>();
+        var repository = new SuperAdminRepository(new ThrowingFactory(MakeOra(InvalidIdentifier)), logger);
 
         Assert.False(await repository.IsSuperAdminAsync(TestJwt.SuperAdminSisuId, CancellationToken.None));
+
+        var warning = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.Contains("SISU_SUPERADMIN", warning.Message);
+        Assert.Contains("F6-T1-SISU_SUPERADMIN.sql", warning.Message);
     }
 
     [Theory]
@@ -47,61 +62,165 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
     [InlineData(3135)]
     public async Task IsSuperAdmin_OtherOracleErrors_Propagate(int number)
     {
-        var repository = new SuperAdminRepository(new ThrowingFactory(MakeOra(number)));
+        var logger = new CapturingLogger<SuperAdminRepository>();
+        var repository = new SuperAdminRepository(new ThrowingFactory(MakeOra(number)), logger);
 
         var ex = await Assert.ThrowsAsync<OracleException>(() => repository.IsSuperAdminAsync(TestJwt.SuperAdminSisuId, CancellationToken.None));
         Assert.Equal(number, ex.Number);
+        Assert.Empty(logger.Entries);
     }
 
     [Fact]
     public async Task IsSuperAdmin_NonOracleError_Propagates()
     {
-        var repository = new SuperAdminRepository(new ThrowingFactory(new InvalidOperationException("boom")));
+        var repository = new SuperAdminRepository(new ThrowingFactory(new InvalidOperationException("boom")), new CapturingLogger<SuperAdminRepository>());
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => repository.IsSuperAdminAsync(TestJwt.SuperAdminSisuId, CancellationToken.None));
+    }
+
+    // R3-003: a connection whose Open() throws is disposed, not leaked.
+    [Theory]
+    [InlineData(InvalidIdentifier)]
+    [InlineData(TableOrViewDoesNotExist)]
+    public async Task IsSuperAdmin_OpenFails_DisposesConnection(int number)
+    {
+        var connectionFactory = new ThrowingFactory(MakeOra(number));
+        var repository = new SuperAdminRepository(connectionFactory, new CapturingLogger<SuperAdminRepository>());
+
+        try
+        {
+            await repository.IsSuperAdminAsync(TestJwt.SuperAdminSisuId, CancellationToken.None);
+        }
+        catch (OracleException)
+        {
+            // ORA-942 propagates; ORA-904 fails closed. Either way the connection must be disposed.
+        }
+
+        var connection = Assert.Single(connectionFactory.Connections);
+        Assert.True(connection.Disposed);
+    }
+
+    // The server-side guard keeps propagating non-ORA-00904 errors (only login degrades).
+    [Fact]
+    public async Task Guard_FlagLookupError_Propagates()
+    {
+        var guard = new SuperAdminAuthorization(
+            new SuperAdminRepository(new ThrowingFactory(MakeOra(TableOrViewDoesNotExist)), new CapturingLogger<SuperAdminRepository>()));
+        var context = new DefaultHttpContext();
+        context.Request.Headers["x-access-token"] = TestJwt.Build(TestJwt.SuperAdminSisuId);
+
+        var ex = await Assert.ThrowsAsync<OracleException>(() => guard.RequireSuperAdminAsync(context.Request, CancellationToken.None));
+        Assert.Equal(TableOrViewDoesNotExist, ex.Number);
     }
 
     [Fact]
     public async Task Login_Ora904MissingColumn_SucceedsWithEsSuperAdminFalse()
     {
-        var response = await PostLoginAsync(
+        var (response, _) = await PostLoginAsync(
             new FixedLoginRepository(TestJwt.SuperAdminSisuId, includeSisuId: true),
-            new SuperAdminRepository(new ThrowingFactory(MakeOra(InvalidIdentifier))));
+            new SuperAdminRepository(new ThrowingFactory(MakeOra(InvalidIdentifier)), new CapturingLogger<SuperAdminRepository>()));
         var json = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.False(json.GetProperty("usuario").GetProperty("esSuperAdmin").GetBoolean());
     }
 
+    // T1b / R3-001: a failing UI-only flag lookup no longer blocks login; it logs a warning with
+    // the SISU_ID only (no e-mail) and returns the normal login with esSuperAdmin = false.
     [Fact]
-    public async Task Login_OtherOracleError_Returns500()
+    public async Task Login_OtherOracleError_SucceedsWithEsSuperAdminFalse_AndLogsWarning()
     {
-        var response = await PostLoginAsync(
+        var (response, logs) = await PostLoginAsync(
             new FixedLoginRepository(TestJwt.SuperAdminSisuId, includeSisuId: true),
-            new SuperAdminRepository(new ThrowingFactory(MakeOra(TableOrViewDoesNotExist))));
+            new SuperAdminRepository(new ThrowingFactory(MakeOra(TableOrViewDoesNotExist)), new CapturingLogger<SuperAdminRepository>()));
+        var json = await ReadJsonAsync(response);
 
-        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-        Assert.DoesNotContain("auth_token", await response.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(200, json.GetProperty("status").GetInt32());
+        Assert.Equal("h.p.s", json.GetProperty("auth_token").GetString());
+        Assert.False(json.GetProperty("usuario").GetProperty("esSuperAdmin").GetBoolean());
+        var warning = Assert.Single(LoginWarnings(logs));
+        Assert.Contains(TestJwt.SuperAdminSisuId.ToString(), warning.Message);
+        Assert.DoesNotContain(LoginCorreo, warning.Message);
+        Assert.Equal(TableOrViewDoesNotExist, Assert.IsType<OracleException>(warning.Exception).Number);
     }
 
-    // Oracle NUMBER reaches the controller as decimal via Dapper; the other shapes keep it robust.
+    [Fact]
+    public async Task Login_NonOracleLookupError_SucceedsWithEsSuperAdminFalse_AndLogsWarning()
+    {
+        var (response, logs) = await PostLoginAsync(
+            new FixedLoginRepository(TestJwt.SuperAdminSisuId, includeSisuId: true),
+            new RecordingSuperAdminRepository(_ => throw new TimeoutException("pool exhausted")));
+        var json = await ReadJsonAsync(response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("h.p.s", json.GetProperty("auth_token").GetString());
+        Assert.False(json.GetProperty("usuario").GetProperty("esSuperAdmin").GetBoolean());
+        Assert.IsType<TimeoutException>(Assert.Single(LoginWarnings(logs)).Exception);
+    }
+
+    // A cancelled request is not degraded: the cancellation propagates.
+    [Fact]
+    public async Task Login_LookupCancelledByRequestToken_Propagates()
+    {
+        using var cts = new CancellationTokenSource();
+        var controller = BuildController(new RecordingSuperAdminRepository(_ =>
+        {
+            cts.Cancel();
+            throw new OperationCanceledException(cts.Token);
+        }), out var logger);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => controller.Login(new LoginRequest(LoginCorreo, "p", 1), cts.Token));
+        Assert.Empty(logger.Entries);
+    }
+
+    // A cancellation that does not come from the request (e.g. a driver timeout) degrades like any error.
+    [Fact]
+    public async Task Login_LookupCancelledNotByRequest_SucceedsWithEsSuperAdminFalse()
+    {
+        var controller = BuildController(new RecordingSuperAdminRepository(_ => throw new OperationCanceledException()), out var logger);
+
+        var result = await controller.Login(new LoginRequest(LoginCorreo, "p", 1), CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        var usuario = JsonSerializer.SerializeToElement(ok.Value).GetProperty("usuario");
+        Assert.False(usuario.GetProperty("esSuperAdmin").GetBoolean());
+        Assert.Equal(LogLevel.Warning, Assert.Single(logger.Entries).Level);
+    }
+
+    // Oracle NUMBER reaches the controller as decimal via Dapper; every integral numeric shape works (R3-002).
     [Theory]
     [InlineData("decimal")]
+    [InlineData("decimal-scaled")]
     [InlineData("long")]
     [InlineData("int")]
+    [InlineData("short")]
+    [InlineData("ushort")]
+    [InlineData("uint")]
+    [InlineData("ulong")]
+    [InlineData("double")]
+    [InlineData("float")]
     [InlineData("string")]
     public async Task Login_SisuIdShapes_ReturnEsSuperAdminTrue_AndKeepExistingFields(string kind)
     {
         object sisuId = kind switch
         {
             "decimal" => (decimal)TestJwt.SuperAdminSisuId,
+            "decimal-scaled" => 303.00m,
             "long" => TestJwt.SuperAdminSisuId,
             "int" => (int)TestJwt.SuperAdminSisuId,
+            "short" => (short)TestJwt.SuperAdminSisuId,
+            "ushort" => (ushort)TestJwt.SuperAdminSisuId,
+            "uint" => (uint)TestJwt.SuperAdminSisuId,
+            "ulong" => (ulong)TestJwt.SuperAdminSisuId,
+            "double" => (double)TestJwt.SuperAdminSisuId,
+            "float" => (float)TestJwt.SuperAdminSisuId,
             _ => TestJwt.SuperAdminSisuId.ToString()
         };
         var superAdmin = new RecordingSuperAdminRepository(id => id == TestJwt.SuperAdminSisuId);
 
-        var response = await PostLoginAsync(new FixedLoginRepository(sisuId, includeSisuId: true), superAdmin);
+        var (response, logs) = await PostLoginAsync(new FixedLoginRepository(sisuId, includeSisuId: true), superAdmin);
         var json = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -110,6 +229,64 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
         Assert.Equal(["SISU_NOMBRE", "SISU_CORREO", "SISU_ID", "esSoporte", "esSuperAdmin"],
             json.GetProperty("usuario").EnumerateObject().Select(p => p.Name).ToArray());
         Assert.Equal([TestJwt.SuperAdminSisuId], superAdmin.Calls.ToArray());
+        Assert.Empty(LoginWarnings(logs));
+    }
+
+    // Unknown, fractional, non-positive or out-of-range SISU_ID shapes never throw (no
+    // OverflowException): login succeeds with esSuperAdmin = false, no lookup, and a warning.
+    [Theory]
+    [InlineData("double-fraction")]
+    [InlineData("double-huge")]
+    [InlineData("decimal-fraction")]
+    [InlineData("ulong-max")]
+    [InlineData("zero")]
+    [InlineData("negative")]
+    [InlineData("bool")]
+    [InlineData("guid")]
+    [InlineData("text")]
+    public async Task Login_UnknownSisuIdShapes_ReturnEsSuperAdminFalse_WithoutLookup_AndLogWarning(string kind)
+    {
+        object sisuId = kind switch
+        {
+            "double-fraction" => 303.5d,
+            "double-huge" => 1e30d,
+            "decimal-fraction" => 303.25m,
+            "ulong-max" => ulong.MaxValue,
+            "zero" => 0L,
+            "negative" => -303L,
+            "bool" => true,
+            "guid" => Guid.NewGuid(),
+            _ => "trescientos"
+        };
+        var superAdmin = new RecordingSuperAdminRepository(_ => true);
+
+        var (response, logs) = await PostLoginAsync(new FixedLoginRepository(sisuId, includeSisuId: true), superAdmin);
+        var json = await ReadJsonAsync(response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False(json.GetProperty("usuario").GetProperty("esSuperAdmin").GetBoolean());
+        Assert.Empty(superAdmin.Calls);
+        var warning = Assert.Single(LoginWarnings(logs));
+        Assert.Contains(sisuId.GetType().Name, warning.Message);
+        Assert.DoesNotContain(LoginCorreo, warning.Message);
+    }
+
+    // NaN cannot be serialized in the JSON response, so the controller is exercised directly.
+    [Fact]
+    public async Task Login_NaNSisuId_ReturnsEsSuperAdminFalse_WithoutLookup_AndLogsWarning()
+    {
+        var superAdmin = new RecordingSuperAdminRepository(_ => true);
+        var controller = BuildController(superAdmin, out var logger, sisuId: double.NaN);
+
+        var result = await controller.Login(new LoginRequest(LoginCorreo, "p", 1), CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        var usuario = Assert.IsType<Dictionary<string, object?>>(ok.Value!.GetType().GetProperty("usuario")!.GetValue(ok.Value));
+        Assert.Equal(false, usuario["esSuperAdmin"]);
+        Assert.Empty(superAdmin.Calls);
+        var warning = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.Contains(nameof(Double), warning.Message);
     }
 
     [Fact]
@@ -117,7 +294,7 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
     {
         var superAdmin = new RecordingSuperAdminRepository(_ => true);
 
-        var response = await PostLoginAsync(new FixedLoginRepository(null, includeSisuId: false), superAdmin);
+        var (response, _) = await PostLoginAsync(new FixedLoginRepository(null, includeSisuId: false), superAdmin);
         var json = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -192,17 +369,40 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
             constructors.Select(c => string.Join(",", c.GetParameters().Select(p => p.ParameterType.Name)))));
     }
 
-    private async Task<HttpResponseMessage> PostLoginAsync(ILoginRepository login, ISuperAdminRepository superAdmin)
+    private async Task<(HttpResponseMessage Response, CapturingLoggerProvider Logs)> PostLoginAsync(ILoginRepository login, ISuperAdminRepository superAdmin)
     {
-        var client = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        var logs = new CapturingLoggerProvider();
+        var client = factory.WithWebHostBuilder(builder =>
         {
-            services.RemoveAll<ILoginRepository>();
-            services.AddSingleton(login);
-            services.RemoveAll<ISuperAdminRepository>();
-            services.AddSingleton(superAdmin);
-        })).CreateClient();
+            builder.ConfigureLogging(logging => logging.AddProvider(logs));
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<ILoginRepository>();
+                services.AddSingleton(login);
+                services.RemoveAll<ISuperAdminRepository>();
+                services.AddSingleton(superAdmin);
+            });
+        }).CreateClient();
 
-        return await client.PostAsJsonAsync("/api/v1/auth/login", new { correo = "probe@veolia.com", pass = "p", idSistema = 1 });
+        var response = await client.PostAsJsonAsync("/api/v1/auth/login", new { correo = LoginCorreo, pass = "p", idSistema = 1 });
+        return (response, logs);
+    }
+
+    private static IReadOnlyList<LogEntry> LoginWarnings(CapturingLoggerProvider logs)
+        => logs.Entries.Where(entry => entry.Category == LoginCategory && entry.Level >= LogLevel.Warning).ToList();
+
+    private static LoginController BuildController(ISuperAdminRepository superAdmin, out CapturingLogger<LoginController> logger, object? sisuId = null)
+    {
+        logger = new CapturingLogger<LoginController>();
+        return new LoginController(
+            new FixedLoginRepository(sisuId ?? TestJwt.SuperAdminSisuId, includeSisuId: true),
+            new AuthContractMapper(),
+            new ConfigurationBuilder().Build(),
+            new SuperAdminAuthorization(superAdmin),
+            logger)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
     }
 
     private static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage response)
@@ -211,13 +411,57 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
         return doc.RootElement.Clone();
     }
 
+    internal sealed record LogEntry(string Category, LogLevel Level, string Message, Exception? Exception);
+
+    private sealed class CapturingLoggerProvider : ILoggerProvider
+    {
+        public ConcurrentQueue<LogEntry> Entries { get; } = new();
+
+        public ILogger CreateLogger(string categoryName) => new CategoryLogger(categoryName, Entries);
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class CategoryLogger(string category, ConcurrentQueue<LogEntry> entries) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+                => entries.Enqueue(new LogEntry(category, logLevel, formatter(state, exception), exception));
+        }
+    }
+
+    private sealed class CapturingLogger<T> : ILogger<T>
+    {
+        public ConcurrentQueue<LogEntry> Entries { get; } = new();
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Entries.Enqueue(new LogEntry(typeof(T).FullName!, logLevel, formatter(state, exception), exception));
+    }
+
     private sealed class ThrowingFactory(Exception ex) : IOracleConnectionFactory
     {
-        public IDbConnection CreateConnection() => new ThrowingConnection(ex);
+        public ConcurrentQueue<ThrowingConnection> Connections { get; } = new();
+
+        public IDbConnection CreateConnection()
+        {
+            var connection = new ThrowingConnection(ex);
+            Connections.Enqueue(connection);
+            return connection;
+        }
     }
 
     private sealed class ThrowingConnection(Exception ex) : IDbConnection
     {
+        public bool Disposed { get; private set; }
+
         [System.Diagnostics.CodeAnalysis.AllowNull]
         public string ConnectionString { get; set; } = "";
         public int ConnectionTimeout => 0;
@@ -229,7 +473,7 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
         public void Close() { }
         public IDbCommand CreateCommand() => throw ex;
         public void Open() => throw ex;
-        public void Dispose() { }
+        public void Dispose() => Disposed = true;
     }
 
     private sealed class FixedLoginRepository(object? sisuId, bool includeSisuId) : ILoginRepository

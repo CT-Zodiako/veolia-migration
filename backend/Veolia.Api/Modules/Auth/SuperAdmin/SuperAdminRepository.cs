@@ -9,7 +9,7 @@ namespace Veolia.Api.Modules.Auth.SuperAdmin;
 /// Reads the superadmin flag added by Database/SeguridadAccesos/F6-T1-SISU_SUPERADMIN.sql.
 /// The flag is independent of AUGE_USUAMENU/AUGE_MENU: no menu grants it (RF-F6-1).
 /// </summary>
-public class SuperAdminRepository(IOracleConnectionFactory connectionFactory) : ISuperAdminRepository
+public class SuperAdminRepository(IOracleConnectionFactory connectionFactory, ILogger<SuperAdminRepository> logger) : ISuperAdminRepository
 {
     public const string FlagColumn = "SISU_SUPERADMIN";
 
@@ -35,6 +35,9 @@ WHERE SISU_ID = :sisuId
         catch (OracleException ex) when (ex.Number == InvalidIdentifierOraCode)
         {
             // Fail closed: until the column exists nobody is superadmin, and login keeps working.
+            logger.LogWarning(
+                "La columna AUGE_SISUSUARIO.SISU_SUPERADMIN no existe (ORA-00904): aplique el script Database/SeguridadAccesos/F6-T1-SISU_SUPERADMIN.sql. Mientras tanto ningún usuario es superadministrador (SISU_ID {SisuId}).",
+                sisuId);
             return false;
         }
     }
@@ -43,13 +46,22 @@ WHERE SISU_ID = :sisuId
     {
         var connection = connectionFactory.CreateConnection();
 
-        if (connection is DbConnection dbConnection)
+        try
         {
-            await dbConnection.OpenAsync(cancellationToken);
+            if (connection is DbConnection dbConnection)
+            {
+                await dbConnection.OpenAsync(cancellationToken);
+            }
+            else
+            {
+                connection.Open();
+            }
         }
-        else
+        catch
         {
-            connection.Open();
+            // The caller's using never sees a connection that failed to open.
+            connection.Dispose();
+            throw;
         }
 
         return connection;

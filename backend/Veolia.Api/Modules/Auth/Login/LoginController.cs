@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Veolia.Api.Infrastructure.Auth;
 
@@ -9,7 +10,8 @@ public class LoginController(
     ILoginRepository loginRepository,
     AuthContractMapper contractMapper,
     IConfiguration configuration,
-    ISuperAdminAuthorization superAdminAuthorization) : ControllerBase
+    ISuperAdminAuthorization superAdminAuthorization,
+    ILogger<LoginController> logger) : ControllerBase
 {
     [HttpPost("validate-credentials")]
     public async Task<IActionResult> ValidateCredentials([FromBody] ValidateCredentialsRequest request, CancellationToken cancellationToken)
@@ -39,8 +41,7 @@ public class LoginController(
 
             // F6: additive flag so the frontend can show superadmin-only menus. It only drives the UI;
             // every superadmin endpoint still checks the flag server-side (ISuperAdminAuthorization).
-            usuario["esSuperAdmin"] = TryReadSisuId(usuario, out var sisuId)
-                && await superAdminAuthorization.IsSuperAdminAsync(sisuId, cancellationToken);
+            usuario["esSuperAdmin"] = await ReadEsSuperAdminAsync(usuario, cancellationToken);
         }
 
         return loginResult.Kind switch
@@ -107,18 +108,97 @@ public class LoginController(
         return Ok(response);
     }
 
-    private static bool TryReadSisuId(Dictionary<string, object?> usuario, out long sisuId)
+    // T1b (review advisory R3-001): the flag is UI-only, so a failing lookup must not block login.
+    // It degrades to false with a warning (SISU_ID only, no e-mail); a cancelled request still
+    // propagates. The server-side guard stays fail-closed and keeps propagating errors.
+    private async Task<bool> ReadEsSuperAdminAsync(Dictionary<string, object?> usuario, CancellationToken cancellationToken)
     {
-        sisuId = usuario.TryGetValue("SISU_ID", out var value) ? value switch
+        if (!TryReadSisuId(usuario, out var sisuId))
         {
-            long v => v,
-            int v => v,
-            decimal v => (long)v,
-            string v when long.TryParse(v, out var parsed) => parsed,
-            _ => 0
-        } : 0;
-        return sisuId > 0;
+            return false;
+        }
+
+        try
+        {
+            return await superAdminAuthorization.IsSuperAdminAsync(sisuId, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex,
+                "No se pudo leer el perfil superadministrador de SISU_ID {SisuId}; el login continúa con esSuperAdmin = false.",
+                sisuId);
+            return false;
+        }
     }
+
+    // T1b (R3-002): any integral numeric SISU_ID shape is read without OverflowException. Missing
+    // values yield false; unknown, fractional, non-positive or out-of-range shapes yield false and
+    // log a warning with the type only.
+    private bool TryReadSisuId(Dictionary<string, object?> usuario, out long sisuId)
+    {
+        sisuId = 0;
+        if (!usuario.TryGetValue("SISU_ID", out var value) || value is null)
+        {
+            return false;
+        }
+
+        if (TryConvertToLong(value, out var parsed) && parsed > 0)
+        {
+            sisuId = parsed;
+            return true;
+        }
+
+        logger.LogWarning(
+            "SISU_ID de login con forma no reconocida ({SisuIdType}); el login continúa con esSuperAdmin = false.",
+            value.GetType().Name);
+        return false;
+    }
+
+    private static bool TryConvertToLong(object value, out long result)
+    {
+        result = 0;
+        switch (value)
+        {
+            case long v:
+                result = v;
+                return true;
+            case int v:
+                result = v;
+                return true;
+            case string v:
+                return long.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out result);
+        }
+
+        if (value is not IConvertible convertible || !IsNumeric(convertible.GetTypeCode()))
+        {
+            return false;
+        }
+
+        decimal number;
+        try
+        {
+            number = convertible.ToDecimal(CultureInfo.InvariantCulture);
+        }
+        catch (Exception ex) when (ex is OverflowException or FormatException or InvalidCastException)
+        {
+            return false;
+        }
+
+        if (number != decimal.Truncate(number) || number < long.MinValue || number > long.MaxValue)
+        {
+            return false;
+        }
+
+        result = (long)number;
+        return true;
+    }
+
+    private static bool IsNumeric(TypeCode typeCode)
+        => typeCode is >= TypeCode.SByte and <= TypeCode.Decimal;
 
     private bool TryReadTokenContext(out AuthTokenContext tokenContext)
     {
