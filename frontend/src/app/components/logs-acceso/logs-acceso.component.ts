@@ -1,4 +1,5 @@
-import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
+import { Subscription } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { CommonPrimeNgModules } from '../../shared/primeng-imports';
@@ -20,7 +21,7 @@ const SIN_FILTROS: LogsAccesoFiltro = { desde: '', hasta: '', usuario: '', resul
   templateUrl: './logs-acceso.component.html',
   styleUrls: ['./logs-acceso.component.css']
 })
-export class LogsAccesoComponent implements OnInit {
+export class LogsAccesoComponent implements OnInit, OnDestroy {
   readonly tamanoPagina = 10;
   readonly resultados = [
     { label: 'Todos', value: '' },
@@ -43,6 +44,9 @@ export class LogsAccesoComponent implements OnInit {
   error = '';
   aviso = '';
 
+  /** Load in flight: a new load cancels it, so only the latest response is applied (T3b, L12). */
+  private consulta?: Subscription;
+
   constructor(
     private logsAccesoService: LogsAccesoService,
     private cdr: ChangeDetectorRef
@@ -50,6 +54,10 @@ export class LogsAccesoComponent implements OnInit {
 
   ngOnInit(): void {
     this.buscar();
+  }
+
+  ngOnDestroy(): void {
+    this.consulta?.unsubscribe();
   }
 
   buscar(): void {
@@ -72,6 +80,7 @@ export class LogsAccesoComponent implements OnInit {
 
   /** p-table lazy paging (onLazyLoad). */
   cambiarPagina(event: { first?: number | null; rows?: number | null }): void {
+    this.error = '';
     const filas = event.rows || this.tamanoPagina;
     this.primero = event.first ?? 0;
     this.cargar(Math.floor(this.primero / filas) + 1);
@@ -90,13 +99,17 @@ export class LogsAccesoComponent implements OnInit {
         this.exportando = false;
         this.descargar(archivo, 'logs-acceso.csv');
         if (truncado) {
-          this.aviso = 'Se exportaron los primeros 10.000 registros. Acote el filtro para exportar el resto.';
+          // The cap lives on the server (LogAccesoController.MaxFilasExportacion): not repeated here.
+          this.aviso = 'La exportación se limitó al máximo de registros permitido. Acote el filtro para exportar el resto.';
         }
         this.cdr.markForCheck();
       },
       error: (err: any) => {
-        this.exportando = false;
-        this.mostrarError(err, 'No se pudieron exportar los logs de acceso');
+        // responseType 'blob': the server's JSON message arrives as a Blob body (T3b, L12).
+        void this.mensajeDeBlob(err).then((mensaje) => {
+          this.exportando = false;
+          this.mostrarError({ status: err?.status, error: { message: mensaje } }, 'No se pudieron exportar los logs de acceso');
+        });
       }
     });
   }
@@ -106,7 +119,7 @@ export class LogsAccesoComponent implements OnInit {
   }
 
   etiquetaResultado(resultado: string): string {
-    return resultado === 'EXITOSO' ? 'Exitoso' : resultado === 'FALLIDO' ? 'Fallido' : resultado;
+    return this.resultados.find((opcion) => opcion.value && opcion.value === resultado)?.label ?? resultado;
   }
 
   etiquetaEvento(evento: string): string {
@@ -114,8 +127,10 @@ export class LogsAccesoComponent implements OnInit {
   }
 
   private cargar(pagina: number): void {
+    // Cancels the previous request (and its HTTP call): only the latest load is applied.
+    this.consulta?.unsubscribe();
     this.cargando = true;
-    this.logsAccesoService.consultar(this.aplicado, pagina, this.tamanoPagina).subscribe({
+    this.consulta = this.logsAccesoService.consultar(this.aplicado, pagina, this.tamanoPagina).subscribe({
       next: (resultado) => {
         this.cargando = false;
         this.filas = resultado.filas ?? [];
@@ -123,12 +138,39 @@ export class LogsAccesoComponent implements OnInit {
         this.cdr.markForCheck();
       },
       error: (err: any) => {
+        // Table and paginator agree after a failure: no rows, first page.
         this.cargando = false;
         this.filas = [];
         this.total = 0;
+        this.primero = 0;
         this.mostrarError(err, 'No se pudieron cargar los logs de acceso');
       }
     });
+  }
+
+  /** Blob text via FileReader (available in every browser and in the jsdom test environment). */
+  private leerTexto(cuerpo: Blob): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const lector = new FileReader();
+      lector.onload = () => resolve(String(lector.result ?? ''));
+      lector.onerror = () => reject(lector.error);
+      lector.readAsText(cuerpo);
+    });
+  }
+
+  /** JSON "message" of a Blob error body, or undefined when it is not readable JSON. */
+  private async mensajeDeBlob(err: any): Promise<string | undefined> {
+    const cuerpo = err?.error;
+    if (!(cuerpo instanceof Blob)) {
+      return typeof cuerpo?.message === 'string' ? cuerpo.message : undefined;
+    }
+
+    try {
+      const mensaje = JSON.parse(await this.leerTexto(cuerpo))?.message;
+      return typeof mensaje === 'string' && mensaje ? mensaje : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   private mostrarError(err: any, porDefecto: string): void {

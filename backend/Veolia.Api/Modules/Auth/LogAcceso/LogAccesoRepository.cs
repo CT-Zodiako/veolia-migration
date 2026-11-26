@@ -106,7 +106,11 @@ VALUES (SAUGE_LOGACCESO.NEXTVAL, SYSTIMESTAMP, :evento, :resultado, :motivo, :si
         }
     }
 
-    /// <summary>Only the filters present become conditions, so the date and user indexes stay usable.</summary>
+    /// <summary>
+    /// Only the filters present become conditions. The date range can use IX_LOAC_FECHA; the user filter
+    /// is a "contains" search (leading wildcard), which cannot range-scan IX_LOAC_CORREO_FECHA, so on a
+    /// large table the date range is what keeps it fast.
+    /// </summary>
     private static (string Where, DynamicParameters Parameters) BuildWhere(LogAccesoFiltro filtro)
     {
         var conditions = new List<string>();

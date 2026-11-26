@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { LogsAccesoComponent } from './logs-acceso.component';
-import { LogAccesoFila, LogsAccesoService } from '../../services/logs-acceso.service';
+import { LogAccesoFila, LogsAccesoPagina, LogsAccesoService } from '../../services/logs-acceso.service';
 
 // F4 Logs de acceso screen (docs/requerimientos-seguridad-accesos.md §6 RF-F4-7..9, §8 RF-F6-8;
 // odd/tasks/seguridad.md S1, S3). Superadmin only: the route guard hides it and the server answers
@@ -151,7 +151,90 @@ describe('LogsAccesoComponent', () => {
 
     component.exportar();
 
-    expect(component.aviso).toBe('Se exportaron los primeros 10.000 registros. Acote el filtro para exportar el resto.');
+    // T3b (L12): the notice does not hardcode the server cap.
+    expect(component.aviso).toBe('La exportación se limitó al máximo de registros permitido. Acote el filtro para exportar el resto.');
+    expect(component.aviso).not.toMatch(/\d/);
     vi.restoreAllMocks();
+  });
+
+  // T3b (L12): a page change clears the previous error.
+  it('clears a previous error when the page changes', () => {
+    const { component, logs } = setup();
+    component.error = 'No se pudieron cargar los logs de acceso';
+
+    component.cambiarPagina({ first: 10, rows: 10 });
+
+    expect(logs.consultar).toHaveBeenLastCalledWith(SIN_FILTROS, 2, 10);
+    expect(component.error).toBe('');
+  });
+
+  // T3b (L12): after a failed page load the paginator goes back to an empty first page, matching the table.
+  it('resets the paginator to an empty first page when a page load fails', () => {
+    const consultar = vi.fn()
+      .mockReturnValueOnce(of({ filas: FILAS, total: 25, pagina: 1, tamanoPagina: 10 }))
+      .mockReturnValueOnce(throwError(() => ({ status: 500 })));
+    const { component } = setup({ consultar });
+
+    component.cambiarPagina({ first: 20, rows: 10 });
+
+    expect(component.error).toBe('No se pudieron cargar los logs de acceso');
+    expect(component.filas).toEqual([]);
+    expect(component.total).toBe(0);
+    expect(component.primero).toBe(0);
+  });
+
+  // T3b (L12): overlapping loads; only the latest response is applied.
+  it('applies only the latest of overlapping loads', () => {
+    const respuestas: Subject<LogsAccesoPagina>[] = [];
+    const consultar = vi.fn(() => {
+      const respuesta = new Subject<LogsAccesoPagina>();
+      respuestas.push(respuesta);
+      return respuesta.asObservable();
+    });
+    const { component } = setup({ consultar });
+
+    component.cambiarPagina({ first: 10, rows: 10 });
+    component.cambiarPagina({ first: 20, rows: 10 });
+    respuestas[2].next({ filas: [FILAS[1]], total: 25, pagina: 3, tamanoPagina: 10 });
+    respuestas[2].complete();
+    respuestas[1].next({ filas: FILAS, total: 99, pagina: 2, tamanoPagina: 10 });
+    respuestas[0].next({ filas: FILAS, total: 98, pagina: 1, tamanoPagina: 10 });
+
+    expect(respuestas[0].observed).toBe(false);
+    expect(respuestas[1].observed).toBe(false);
+    expect(component.filas).toEqual([FILAS[1]]);
+    expect(component.total).toBe(25);
+    expect(component.primero).toBe(20);
+    expect(component.cargando).toBe(false);
+  });
+
+  // T3b (L12): the export error body is a Blob; its JSON message is shown, and 403 hides the table like consultar.
+  it('shows the server denial from the Blob body when the export answers 403', async () => {
+    const cuerpo = new Blob([JSON.stringify({ message: 'Acceso denegado: esta opción es exclusiva del superadministrador' })], { type: 'application/json' });
+    const { component, fixture, el } = setup({ exportar: vi.fn(() => throwError(() => ({ status: 403, error: cuerpo }))) });
+
+    component.exportar();
+
+    await vi.waitFor(() => expect(component.accesoDenegado).toBe(true));
+    fixture.detectChanges();
+    expect(component.error).toBe('Acceso denegado: esta opción es exclusiva del superadministrador');
+    expect(component.exportando).toBe(false);
+    expect(el.querySelector('p-table')).toBeNull();
+  });
+
+  it('falls back to a generic export error when the Blob body is not JSON', async () => {
+    const { component } = setup({ exportar: vi.fn(() => throwError(() => ({ status: 500, error: new Blob(['<html>'], { type: 'text/html' }) }))) });
+
+    component.exportar();
+
+    await vi.waitFor(() => expect(component.error).toBe('No se pudieron exportar los logs de acceso'));
+    expect(component.accesoDenegado).toBe(false);
+  });
+
+  it('labels results from the same options the filter offers', () => {
+    const { component } = setup();
+
+    expect(component.resultados.filter((o) => o.value).map((o) => component.etiquetaResultado(o.value))).toEqual(['Exitoso', 'Fallido']);
+    expect(component.etiquetaResultado('OTRO')).toBe('OTRO');
   });
 });

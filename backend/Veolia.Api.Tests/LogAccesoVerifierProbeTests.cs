@@ -73,7 +73,7 @@ public sealed class LogAccesoVerifierProbeTests(AuthApiSmokeFactory factory) : I
 
         Assert.Equal(status, actual.StatusCode);
         Assert.Equal(await expected.Content.ReadAsStringAsync(), await actual.Content.ReadAsStringAsync());
-        Assert.InRange(sw.ElapsedMilliseconds, 0, 4000);
+        Assert.InRange(sw.ElapsedMilliseconds, 0, 1500);
     }
 
     // P3 (no reveal): the 401 body of every failure reason equals the baseline body (repository without reasons).
@@ -130,6 +130,10 @@ public sealed class LogAccesoVerifierProbeTests(AuthApiSmokeFactory factory) : I
         {
             s.RemoveAll<ILogAccesoRepository>();
             s.AddSingleton(log);
+            // T3b: small injected budget keeps P2 fast and deterministic.
+            s.RemoveAll<ILogAccesoRegistrador>();
+            s.AddScoped<ILogAccesoRegistrador>(sp => new LogAccesoRegistrador(sp.GetRequiredService<ILogAccesoRepository>(),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<LogAccesoRegistrador>.Instance, TimeSpan.FromMilliseconds(100)));
             if (login is not null) { s.RemoveAll<ILoginRepository>(); s.AddSingleton(login); }
             else { s.RemoveAll<ILoginRepository>(); s.AddSingleton<ILoginRepository>(new FailLogin(LoginMotivoFallo.ClaveIncorrecta, okCorreo: "ok@veolia.com", inner: null)); }
         })).CreateClient();

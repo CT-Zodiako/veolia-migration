@@ -328,6 +328,8 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
     [InlineData("desde=2026-13-01", "Las fechas deben tener el formato AAAA-MM-DD")]
     [InlineData("hasta=20-11-2026", "Las fechas deben tener el formato AAAA-MM-DD")]
     [InlineData("desde=2026-11-21&hasta=2026-11-20", "La fecha desde no puede ser posterior a la fecha hasta")]
+    [InlineData("hasta=9999-12-31", "La fecha hasta está fuera del rango permitido")]
+    [InlineData("desde=2026-01-01&hasta=9999-12-31", "La fecha hasta está fuera del rango permitido")]
     [InlineData("resultado=OTRO", "El resultado debe ser EXITOSO o FALLIDO")]
     [InlineData("pagina=0", "La página debe ser un número mayor o igual a 1")]
     [InlineData("pagina=abc", "La página debe ser un número mayor o igual a 1")]
@@ -400,6 +402,45 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         Assert.Empty(log.Calls);
     }
 
+    [Fact]
+    public async Task Export_HastaAtTheCalendarEnd_Returns400()
+    {
+        var log = new StubLogAccesoRepository();
+        var (client, _, _) = Build(log);
+
+        var response = await GetAsync(client, "/api/v1/auth/logsAcceso/exportar?hasta=9999-12-31", TestJwt.Build(TestJwt.SuperAdminSisuId));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("La fecha hasta está fuera del rango permitido", (await ReadJsonAsync(response)).GetProperty("message").GetString());
+        Assert.Empty(log.Calls);
+    }
+
+    // T3b (L12): a write that blocks synchronously cannot hold the login past the budget; same response.
+    [Fact]
+    public async Task Login_LogWriteBlocksSynchronously_ReturnsWithinBudget_ResponseUnchanged()
+    {
+        using var liberar = new ManualResetEventSlim(false);
+        try
+        {
+            var (normal, _, _) = Build();
+            var (blocking, _, logs) = Build(new BlockingLogAccesoRepository(liberar), budget: TimeSpan.FromMilliseconds(100));
+
+            var expected = await PostAsync(normal, "/api/v1/auth/login", new { correo = "ok@veolia.com", pass = Pass, idSistema = 1 });
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var actual = await PostAsync(blocking, "/api/v1/auth/login", new { correo = "ok@veolia.com", pass = Pass, idSistema = 1 });
+            watch.Stop();
+
+            Assert.Equal(HttpStatusCode.OK, actual.StatusCode);
+            Assert.Equal(await expected.Content.ReadAsStringAsync(), await actual.Content.ReadAsStringAsync());
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"took {watch.Elapsed}");
+            Assert.Single(RegistradorWarnings(logs));
+        }
+        finally
+        {
+            liberar.Set();
+        }
+    }
+
     // ---------- Insert-only: no update or delete ----------
 
     [Fact]
@@ -447,7 +488,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
     // ---------- helpers ----------
 
     private (HttpClient Client, StubLogAccesoRepository Log, CapturingLoggerProvider Logs) Build(
-        ILogAccesoRepository? logRepository = null, string ip = ClientIp, ILoginRepository? loginRepository = null)
+        ILogAccesoRepository? logRepository = null, string ip = ClientIp, ILoginRepository? loginRepository = null, TimeSpan? budget = null)
     {
         var stub = logRepository as StubLogAccesoRepository ?? new StubLogAccesoRepository();
         var repository = logRepository ?? stub;
@@ -462,6 +503,12 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
                 services.AddSingleton(loginRepository ?? new ScriptedLoginRepository());
                 services.RemoveAll<ILogAccesoRepository>();
                 services.AddSingleton(repository);
+                if (budget is { } tiempo)
+                {
+                    services.RemoveAll<ILogAccesoRegistrador>();
+                    services.AddScoped<ILogAccesoRegistrador>(sp => new LogAccesoRegistrador(
+                        sp.GetRequiredService<ILogAccesoRepository>(), sp.GetRequiredService<ILogger<LogAccesoRegistrador>>(), tiempo));
+                }
             });
         }).CreateClient();
 
@@ -534,6 +581,22 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
             });
             next(app);
         };
+    }
+
+    /// <summary>Blocks the calling thread (a synchronous driver prefix) until released, then completes.</summary>
+    private sealed class BlockingLogAccesoRepository(ManualResetEventSlim liberar) : ILogAccesoRepository
+    {
+        public Task InsertarAsync(RegistroAcceso registro, CancellationToken cancellationToken)
+        {
+            liberar.Wait(TimeSpan.FromSeconds(10));
+            return Task.CompletedTask;
+        }
+
+        public Task<LogAccesoPagina> ConsultarAsync(LogAccesoFiltro filtro, int pagina, int tamanoPagina, CancellationToken cancellationToken)
+            => throw new InvalidOperationException("unused");
+
+        public Task<IReadOnlyList<LogAccesoFila>> ExportarAsync(LogAccesoFiltro filtro, int maxFilas, CancellationToken cancellationToken)
+            => throw new InvalidOperationException("unused");
     }
 
     private sealed class ThrowingLogAccesoRepository : ILogAccesoRepository

@@ -24,6 +24,7 @@ public class LogAccesoController(
 
     public const string FechaInvalidaMessage = "Las fechas deben tener el formato AAAA-MM-DD";
     public const string RangoInvalidoMessage = "La fecha desde no puede ser posterior a la fecha hasta";
+    public const string HastaFueraDeRangoMessage = "La fecha hasta está fuera del rango permitido";
     public const string ResultadoInvalidoMessage = "El resultado debe ser EXITOSO o FALLIDO";
     public const string PaginaInvalidaMessage = "La página debe ser un número mayor o igual a 1";
     public static readonly string TamanoInvalidoMessage = $"El tamaño de página debe estar entre 1 y {TamanoPaginaMaximo}";
@@ -110,6 +111,13 @@ public class LogAccesoController(
         if (!TryReadFecha(desde, out var fechaDesde) || !TryReadFecha(hasta, out var fechaHasta))
         {
             error = FechaInvalidaMessage;
+            return false;
+        }
+
+        // T3b (L12): "hasta" is turned into the next day (exclusive bound); the last calendar day has none.
+        if (fechaHasta is { } ultimoDia && ultimoDia >= DateTime.MaxValue.Date)
+        {
+            error = HastaFueraDeRangoMessage;
             return false;
         }
 

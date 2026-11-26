@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Veolia.Api.Modules.Auth.LogAcceso;
 
 /// <summary>
@@ -10,7 +12,7 @@ public sealed class LogAccesoRegistrador(ILogAccesoRepository repository, ILogge
 {
     public static readonly TimeSpan TiempoMaximoPorDefecto = TimeSpan.FromSeconds(2);
 
-    // Column sizes of AUGE_LOGACCESO (F4-T3-LOGACCESO.sql).
+    // Column sizes of AUGE_LOGACCESO in bytes (F4-T3-LOGACCESO.sql).
     internal const int CorreoMax = 254;
     internal const int IpMax = 45;
     internal const int UserAgentMax = 512;
@@ -29,7 +31,9 @@ public sealed class LogAccesoRegistrador(ILogAccesoRepository repository, ILogge
 
         try
         {
-            escritura = repository.InsertarAsync(normalizado, limite.Token);
+            // T3b (L12): offloaded so a driver that blocks synchronously before returning its Task is
+            // bounded by the budget too (the request thread never runs the write itself).
+            escritura = Task.Run(() => repository.InsertarAsync(normalizado, limite.Token), CancellationToken.None);
             // WaitAsync bounds the wait even when the write ignores the cancellation token.
             await escritura.WaitAsync(tiempoMaximo, CancellationToken.None);
         }
@@ -53,19 +57,45 @@ public sealed class LogAccesoRegistrador(ILogAccesoRepository repository, ILogge
         }
     }
 
-    /// <summary>Trims the typed e-mail (blank becomes null) and cuts every text to its column size.</summary>
+    /// <summary>
+    /// Trims the typed e-mail (blank becomes null) and cuts every text to its column size. The columns
+    /// are VARCHAR2 with BYTE semantics, so the limit is UTF-8 bytes (T3b, L12): a multi-byte value is
+    /// cut at a character boundary instead of failing the insert with ORA-12899.
+    /// </summary>
     internal static RegistroAcceso Normalizar(RegistroAcceso registro)
     {
         var correo = registro.Correo?.Trim();
         return registro with
         {
-            Correo = string.IsNullOrEmpty(correo) ? null : Cortar(correo, CorreoMax),
-            Ip = string.IsNullOrWhiteSpace(registro.Ip) ? null : Cortar(registro.Ip.Trim(), IpMax),
-            UserAgent = string.IsNullOrWhiteSpace(registro.UserAgent) ? null : Cortar(registro.UserAgent, UserAgentMax)
+            Correo = string.IsNullOrEmpty(correo) ? null : CortarBytes(correo, CorreoMax),
+            Ip = string.IsNullOrWhiteSpace(registro.Ip) ? null : CortarBytes(registro.Ip.Trim(), IpMax),
+            UserAgent = string.IsNullOrWhiteSpace(registro.UserAgent) ? null : CortarBytes(registro.UserAgent, UserAgentMax)
         };
     }
 
-    private static string Cortar(string value, int max) => value.Length <= max ? value : value[..max];
+    /// <summary>Longest prefix of whole characters (runes) whose UTF-8 encoding fits in <paramref name="maxBytes"/>.</summary>
+    internal static string CortarBytes(string value, int maxBytes)
+    {
+        if (Encoding.UTF8.GetByteCount(value) <= maxBytes)
+        {
+            return value;
+        }
+
+        var bytes = 0;
+        var largo = 0;
+        foreach (var rune in value.EnumerateRunes())
+        {
+            if (bytes + rune.Utf8SequenceLength > maxBytes)
+            {
+                break;
+            }
+
+            bytes += rune.Utf8SequenceLength;
+            largo += rune.Utf16SequenceLength;
+        }
+
+        return value[..largo];
+    }
 
     private static void ObservarAlTerminar(Task escritura)
         => _ = escritura.ContinueWith(t => _ = t.Exception, CancellationToken.None,

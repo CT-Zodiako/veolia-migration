@@ -30,9 +30,16 @@
 -- DELETE de registros con menos de 12 meses (D9); la depuracion de
 -- los vencidos se hace con F4-T3-LOGACCESO_PURGA.sql.
 --
--- Indices por fecha y por usuario (RNF de rendimiento): IX_LOAC_FECHA,
--- IX_LOAC_SISU_FECHA e IX_LOAC_CORREO_FECHA (correo en minusculas,
--- como lo filtra la API).
+-- Indices por fecha y por usuario (RNF de rendimiento): IX_LOAC_FECHA
+-- (rango de fechas de la consulta), IX_LOAC_SISU_FECHA (eventos de un
+-- usuario) e IX_LOAC_CORREO_FECHA (correo en minusculas: busquedas por
+-- correo exacto o por prefijo). La pantalla filtra el usuario con
+-- "contiene" (LIKE '%texto%'), que no puede recorrer ese indice por
+-- rango: en tablas grandes lo que acota la consulta es el rango de
+-- fechas.
+--
+-- Columnas VARCHAR2 con semantica BYTE: la API corta correo, IP y
+-- user-agent por bytes UTF-8 (254, 45 y 512).
 --
 -- Mientras la tabla no exista la API sigue permitiendo login y logout
 -- (RF-F4-10): la escritura fallida queda como aviso en el log tecnico
@@ -54,8 +61,13 @@ DECLARE
 BEGIN
     SELECT COUNT(*) INTO v_existe FROM USER_SEQUENCES WHERE SEQUENCE_NAME = 'SAUGE_LOGACCESO';
     IF v_existe = 0 THEN
-        EXECUTE IMMEDIATE 'CREATE SEQUENCE SAUGE_LOGACCESO START WITH 1 INCREMENT BY 1 NOCACHE NOCYCLE';
+        -- CACHE 20: un login no espera un acceso al diccionario por cada NEXTVAL. Los huecos que
+        -- deja el cache (reinicio de la instancia) no importan: LOAC_ID solo identifica la fila.
+        EXECUTE IMMEDIATE 'CREATE SEQUENCE SAUGE_LOGACCESO START WITH 1 INCREMENT BY 1 CACHE 20 NOCYCLE';
         DBMS_OUTPUT.PUT_LINE('Secuencia SAUGE_LOGACCESO creada.');
+    ELSE
+        -- Instalaciones creadas con una version anterior de este script (sin cache).
+        EXECUTE IMMEDIATE 'ALTER SEQUENCE SAUGE_LOGACCESO CACHE 20';
     END IF;
 
     SELECT COUNT(*) INTO v_existe FROM USER_TABLES WHERE TABLE_NAME = 'AUGE_LOGACCESO';

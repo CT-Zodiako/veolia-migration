@@ -6,8 +6,22 @@ using Veolia.Api.Infrastructure.Data;
 
 namespace Veolia.Api.Modules.Auth.Login;
 
-public class LoginRepository(IOracleConnectionFactory connectionFactory, IConfiguration configuration) : ILoginRepository, ILoginMotivoRepository
+public class LoginRepository(IOracleConnectionFactory connectionFactory, IConfiguration configuration, IVerificadorClave verificador) : ILoginRepository, ILoginMotivoRepository
 {
+    // T3b (L12): bcrypt hash of a random value with the production work factor (10, UsuariosRepository).
+    // Unknown and blank e-mails are verified against it so every rejection costs one bcrypt check and
+    // "inexistente" cannot be told from an existing or inactive account by response time.
+    private static readonly Lazy<string> DummyHash = new(
+        () => BCrypt.Net.BCrypt.HashPassword(Guid.NewGuid().ToString("N"), workFactor: 10),
+        LazyThreadSafetyMode.ExecutionAndPublication);
+
+    public static string HashFicticio => DummyHash.Value;
+
+    public LoginRepository(IOracleConnectionFactory connectionFactory, IConfiguration configuration)
+        : this(connectionFactory, configuration, new BcryptVerificadorClave())
+    {
+    }
+
     public async Task<IReadOnlyList<object>> GetSistemasByCorreoAsync(string correo, CancellationToken cancellationToken)
     {
         const string sql = @"
@@ -33,9 +47,13 @@ ORDER BY s.SIST_NOMBRE";
     /// <summary>User after a password check plus, when rejected, why (F4 RF-F4-2, only for the access log).</summary>
     private sealed record UserValidation(Dictionary<string, object?>? User, LoginMotivoFallo? Motivo, long? SisuIdIntento);
 
-    private static async Task<UserValidation> ValidateUserAsync(System.Data.IDbConnection connection, string correo, string pass, CancellationToken cancellationToken)
+    private async Task<UserValidation> ValidateUserAsync(System.Data.IDbConnection connection, string correo, string pass, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(correo)) return new(null, LoginMotivoFallo.UsuarioInexistente, null);
+        if (string.IsNullOrWhiteSpace(correo))
+        {
+            VerificarFicticio(pass);
+            return new(null, LoginMotivoFallo.UsuarioInexistente, null);
+        }
 
         // F4: inactive users are read too so the access log can tell "usuario inactivo" from
         // "usuario inexistente"; they are still rejected below. The active row wins when an e-mail is
@@ -53,15 +71,20 @@ WHERE LOWER(SISU_CORREO) = LOWER(:correo)
 ORDER BY CASE WHEN SISU_ESTADO = 1 THEN 0 ELSE 1 END";
 
         var userRow = await connection.QueryFirstOrDefaultAsync(new CommandDefinition(userSql, new { correo }, cancellationToken: cancellationToken));
-        if (userRow is null) return new(null, LoginMotivoFallo.UsuarioInexistente, null);
+        var user = userRow is null ? null : ToDictionary(userRow);
+        var sisuId = user is null ? 0 : ReadLong(user, "SISU_ID");
+        if (user is null || sisuId <= 0)
+        {
+            VerificarFicticio(pass);
+            return new(null, LoginMotivoFallo.UsuarioInexistente, null);
+        }
 
-        var user = ToDictionary(userRow);
-        var sisuId = ReadLong(user, "SISU_ID");
-        if (sisuId <= 0) return new(null, LoginMotivoFallo.UsuarioInexistente, null);
-
+        // Exactly one bcrypt check whatever the stored hash or the typed password look like.
         user.TryGetValue("SISU_PASS", out object? storedHashObj);
         var storedHash = storedHashObj as string;
-        if (string.IsNullOrEmpty(pass) || string.IsNullOrWhiteSpace(storedHash) || !PasswordMatches(pass, storedHash))
+        var hashUsable = !string.IsNullOrWhiteSpace(storedHash);
+        var coincide = verificador.Verificar(pass ?? string.Empty, hashUsable ? storedHash! : HashFicticio);
+        if (!hashUsable || string.IsNullOrEmpty(pass) || !coincide)
         {
             return new(null, LoginMotivoFallo.ClaveIncorrecta, sisuId);
         }
@@ -75,17 +98,7 @@ ORDER BY CASE WHEN SISU_ESTADO = 1 THEN 0 ELSE 1 END";
         return new(user, null, sisuId);
     }
 
-    private static bool PasswordMatches(string pass, string storedHash)
-    {
-        try
-        {
-            return BCrypt.Net.BCrypt.Verify(pass, storedHash);
-        }
-        catch (BCrypt.Net.SaltParseException)
-        {
-            return false;
-        }
-    }
+    private void VerificarFicticio(string? pass) => _ = verificador.Verificar(pass ?? string.Empty, HashFicticio);
 
     public async Task<ValidacionCredencialesResult> ValidarCredencialesAsync(string correo, string pass, CancellationToken cancellationToken)
     {

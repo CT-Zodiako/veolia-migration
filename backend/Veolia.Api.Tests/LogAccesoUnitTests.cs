@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Common;
 using System.Diagnostics;
+using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
@@ -280,6 +281,67 @@ public sealed class LogAccesoRegistradorTests
         Assert.Null(Assert.Single(repository.Received).Correo);
     }
 
+    // T3b (L12): a repository that blocks synchronously before returning its Task (a synchronous driver
+    // prefix) is also bounded by the budget, because the write is offloaded.
+    [Fact]
+    public async Task Registrar_RepositoryBlockingSynchronously_ReturnsWithinTheBudget_AndWarns()
+    {
+        var logger = new F4ListLogger<LogAccesoRegistrador>();
+        using var liberar = new ManualResetEventSlim(false);
+        var repository = new FuncRepository((_, _) =>
+        {
+            liberar.Wait(TimeSpan.FromSeconds(10));
+            return Task.CompletedTask;
+        });
+        var watch = Stopwatch.StartNew();
+
+        try
+        {
+            await new LogAccesoRegistrador(repository, logger, TimeSpan.FromMilliseconds(100)).RegistrarAsync(Registro, default);
+            watch.Stop();
+        }
+        finally
+        {
+            liberar.Set();
+        }
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), $"took {watch.Elapsed}");
+        Assert.Equal(LogLevel.Warning, Assert.Single(logger.Entries).Level);
+    }
+
+    // T3b (L12): AUGE_LOGACCESO columns are VARCHAR2 with BYTE semantics, so a multi-byte e-mail or user
+    // agent is cut by UTF-8 bytes (never splitting a character) instead of failing with ORA-12899.
+    [Fact]
+    public async Task Registrar_TruncatesMultiByteTextByUtf8Bytes_WithoutSplittingCharacters()
+    {
+        var repository = new FuncRepository((_, _) => Task.CompletedTask);
+        var registro = Registro with
+        {
+            Correo = new string('a', 253) + "ñ" + "zz",
+            UserAgent = string.Concat(Enumerable.Repeat("😀", 200)),
+            Ip = new string('ñ', 40)
+        };
+
+        await new LogAccesoRegistrador(repository, new F4ListLogger<LogAccesoRegistrador>(), TimeSpan.FromSeconds(5)).RegistrarAsync(registro, default);
+
+        var escrito = Assert.Single(repository.Received);
+        Assert.Equal(new string('a', 253), escrito.Correo);
+        Assert.Equal(string.Concat(Enumerable.Repeat("😀", 128)), escrito.UserAgent);
+        Assert.Equal(512, Encoding.UTF8.GetByteCount(escrito.UserAgent!));
+        Assert.Equal(new string('ñ', 22), escrito.Ip);
+    }
+
+    [Fact]
+    public async Task Registrar_MultiByteEmailOf200Enes_FitsIn254Bytes()
+    {
+        var repository = new FuncRepository((_, _) => Task.CompletedTask);
+
+        await new LogAccesoRegistrador(repository, new F4ListLogger<LogAccesoRegistrador>(), TimeSpan.FromSeconds(5))
+            .RegistrarAsync(Registro with { Correo = new string('ñ', 200) }, default);
+
+        Assert.Equal(new string('ñ', 127), Assert.Single(repository.Received).Correo);
+    }
+
     private sealed class FuncRepository(Func<RegistroAcceso, CancellationToken, Task> insert) : ILogAccesoRepository
     {
         public ConcurrentQueue<RegistroAcceso> Received { get; } = new();
@@ -498,6 +560,133 @@ public sealed class LoginRepositoryMotivoTests
     }
 }
 
+/// <summary>
+/// T3b (L12): every rejected credential costs exactly one bcrypt verification, so an unknown or blank
+/// e-mail cannot be told apart from an existing (or inactive) account by response time. Checked by
+/// counting the verifications, not by timing. Responses and reasons are unchanged.
+/// </summary>
+public sealed class LoginRepositoryTimingTests
+{
+    private static readonly string Pass = TestPasswords.Compliant();
+    private static readonly string Hash = BCrypt.Net.BCrypt.HashPassword(Pass, workFactor: 4);
+
+    [Theory]
+    [InlineData("nadie@veolia.com", false)]
+    [InlineData("", false)]
+    [InlineData("   ", false)]
+    public async Task UnknownOrBlankEmail_RunsOneDummyVerification(string correo, bool _)
+    {
+        var verificador = new CountingVerificador();
+
+        var result = Assert.IsType<LoginRepositoryResult>(await Repository(new F4RecConnection(), verificador).LoginAsync(correo, Pass, 1, default));
+
+        Assert.Equal(LoginMotivoFallo.UsuarioInexistente, result.Motivo);
+        var (clave, hash) = Assert.Single(verificador.Calls);
+        Assert.Equal(Pass, clave);
+        Assert.Equal(LoginRepository.HashFicticio, hash);
+        Assert.StartsWith("$2", hash);
+        Assert.Contains("$10$", hash);
+    }
+
+    [Fact]
+    public async Task ValidarCredenciales_UnknownEmail_RunsOneDummyVerification()
+    {
+        var verificador = new CountingVerificador();
+
+        var result = await Repository(new F4RecConnection(), verificador).ValidarCredencialesAsync("nadie@veolia.com", Pass, default);
+
+        Assert.Equal(LoginMotivoFallo.UsuarioInexistente, result.Motivo);
+        Assert.Equal(LoginRepository.HashFicticio, Assert.Single(verificador.Calls).Hash);
+    }
+
+    [Theory]
+    [InlineData(1, "wrong", LoginMotivoFallo.ClaveIncorrecta)]
+    [InlineData(0, "right", LoginMotivoFallo.UsuarioInactivo)]
+    [InlineData(1, "empty", LoginMotivoFallo.ClaveIncorrecta)]
+    public async Task ExistingUserRejected_RunsOneVerificationWithTheStoredHash(int estado, string clave, LoginMotivoFallo motivo)
+    {
+        var verificador = new CountingVerificador();
+        var db = new F4RecConnection();
+        db.Results.Enqueue(User(Hash, estado));
+        var pass = clave switch { "right" => Pass, "empty" => "", _ => TestPasswords.Compliant(14) };
+
+        var result = Assert.IsType<LoginRepositoryResult>(await Repository(db, verificador).LoginAsync("ana@veolia.com", pass, 1, default));
+
+        Assert.Equal(motivo, result.Motivo);
+        Assert.Equal(Hash, Assert.Single(verificador.Calls).Hash);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not-a-bcrypt-hash")]
+    public async Task UnusableStoredHash_RunsOneVerification_AndRejects(string stored)
+    {
+        var verificador = new CountingVerificador();
+        var db = new F4RecConnection();
+        db.Results.Enqueue(User(stored, 1));
+
+        var result = Assert.IsType<LoginRepositoryResult>(await Repository(db, verificador).LoginAsync("ana@veolia.com", Pass, 1, default));
+
+        Assert.Equal(LoginMotivoFallo.ClaveIncorrecta, result.Motivo);
+        Assert.Single(verificador.Calls);
+    }
+
+    [Fact]
+    public async Task ValidLogin_RunsExactlyOneVerification()
+    {
+        var verificador = new CountingVerificador();
+        var db = new F4RecConnection();
+        db.Results.Enqueue(User(Hash, 1));
+        var sistema = new DataTable();
+        sistema.Columns.Add("SIST_ID", typeof(decimal));
+        sistema.Columns.Add("SIST_NOMBRE", typeof(string));
+        sistema.Rows.Add(1m, "Regulator");
+        db.Results.Enqueue(sistema);
+
+        var result = Assert.IsType<LoginRepositoryResult>(await Repository(db, verificador).LoginAsync("ana@veolia.com", Pass, 1, default));
+
+        Assert.Equal(LoginOutcomeKind.Success, result.Kind);
+        Assert.Single(verificador.Calls);
+    }
+
+    // The dummy hash has the production work factor (10) and never matches a real password check.
+    [Fact]
+    public void DummyHash_IsAValidBcryptHashOfWorkFactor10()
+    {
+        Assert.Matches(@"^\$2[abxy]?\$10\$.{53}$", LoginRepository.HashFicticio);
+        Assert.False(new BcryptVerificadorClave().Verificar(Pass, LoginRepository.HashFicticio));
+    }
+
+    private static LoginRepository Repository(F4RecConnection db, IVerificadorClave verificador)
+        => new(new F4RecFactory(db), new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Auth:JwtSecret"] = TestJwt.Secret })
+            .Build(), verificador);
+
+    private static DataTable User(string hash, int estado)
+    {
+        var table = new DataTable();
+        table.Columns.Add("SISU_ID", typeof(decimal));
+        table.Columns.Add("SISU_CORREO", typeof(string));
+        table.Columns.Add("SISU_PASS", typeof(string));
+        table.Columns.Add("SISU_ESTADO", typeof(decimal));
+        table.Rows.Add(55m, "ana@veolia.com", hash, (decimal)estado);
+        return table;
+    }
+
+    private sealed class CountingVerificador : IVerificadorClave
+    {
+        private readonly BcryptVerificadorClave real = new();
+
+        public ConcurrentQueue<(string Clave, string Hash)> Calls { get; } = new();
+
+        public bool Verificar(string clave, string hash)
+        {
+            Calls.Enqueue((clave, hash));
+            return real.Verificar(clave, hash);
+        }
+    }
+}
+
 /// <summary>Versioned F4 scripts (never executed by the tests).</summary>
 public sealed class SeguridadAccesosF4ScriptTests
 {
@@ -520,7 +709,9 @@ public sealed class SeguridadAccesosF4ScriptTests
         var create = script[script.IndexOf("CREATE TABLE AUGE_LOGACCESO", StringComparison.Ordinal)..script.IndexOf("COMMENT ON TABLE", StringComparison.Ordinal)];
         Assert.DoesNotContain("PASS", create);
         Assert.DoesNotContain("CODIGO", create);
-        Assert.Contains("CREATE SEQUENCE SAUGE_LOGACCESO", script);
+        Assert.Contains("CREATE SEQUENCE SAUGE_LOGACCESO START WITH 1 INCREMENT BY 1 CACHE 20 NOCYCLE", script);
+        Assert.Contains("ALTER SEQUENCE SAUGE_LOGACCESO CACHE 20", script);
+        Assert.DoesNotContain("NOCACHE", script);
     }
 
     [Fact]
