@@ -112,6 +112,7 @@ public sealed class AuditoriaEscrituraTests
         Assert.True(result.IsUltimoSuperAdmin);
         Assert.Equal(LockSuperAdmins, db.Commands[1].Sql); // first statement of the transaction, after the e-mail check
         Assert.Null(db.CommandTransactions[0]);
+        Assert.NotNull(db.CommandTransactions[1]);
         Assert.DoesNotContain(db.Sqls, sql => sql.StartsWith("UPDATE", StringComparison.Ordinal));
         Assert.Empty(db.Auditorias);
         Assert.Equal(["begin", "rollback"], db.TransactionEvents);
@@ -196,8 +197,9 @@ public sealed class AuditoriaEscrituraTests
 
         await new AsignacionesRepository(new AudRecFactory(db)).AsignarSistemaAsync(44, [20], [10], Actor, default);
 
-        Assert.Equal(activos, db.Commands[0].Sql);
-        Assert.Equal(activos, db.Commands[3].Sql);
+        // [0] is the T4b superadmin-target check, then the snapshot, two writes and the snapshot again.
+        Assert.Equal(activos, db.Commands[1].Sql);
+        Assert.Equal(activos, db.Commands[4].Sql);
         Assert.Contains(db.Sqls, sql => sql == "UPDATE AUGE_SISUSUARIO SET SISU_FECHA_MODIFICACION = SYSDATE WHERE SISU_ID = :sisuId");
         Assert.Equal(new RegistroAuditoria(AuditoriaTipos.AsignacionSistemas, Actor, 44, "Sistemas", "1, 10", "1, 20"), Assert.Single(db.Auditorias));
         Assert.Equal(["begin", "commit"], db.TransactionEvents);
@@ -250,6 +252,7 @@ public sealed class AuditoriaEscrituraTests
 
         Assert.Equal(CambioPerfilResultado.Aplicado, resultado);
         Assert.Equal(LockSuperAdmins, db.Commands[0].Sql);
+        Assert.NotNull(db.CommandTransactions[0]);
         var update = Assert.Single(db.Commands, c => c.Sql.StartsWith("UPDATE", StringComparison.Ordinal));
         Assert.Equal("UPDATE AUGE_SISUSUARIO SET SISU_SUPERADMIN = :valor, SISU_FECHA_MODIFICACION = SYSDATE WHERE SISU_ID = :id", update.Sql);
         Assert.Equal((1, 44L), (Convert.ToInt32(update.Binds["valor"]), Convert.ToInt64(update.Binds["id"])));

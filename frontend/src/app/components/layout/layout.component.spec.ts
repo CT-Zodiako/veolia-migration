@@ -1,7 +1,7 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { MessageService } from 'primeng/api';
 import { LayoutComponent } from './layout.component';
 import { AuthService } from '../../services/auth.service';
@@ -34,6 +34,7 @@ function setup(opts: { url?: string; sistema?: object | null; usuario?: object |
     getSistemasByCorreo: vi.fn(() => of([{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }, { SIST_ID: 3, SIST_NOMBRE: 'SUI853' }])),
     switchSistema: vi.fn(() => of({})),
     isSuperAdmin: vi.fn(() => false),
+    perfilSesionCambiado$: new Subject<void>(),
     ...opts.auth
   };
   const router = { url: opts.url ?? '/', navigate: vi.fn(() => Promise.resolve(true)) };
@@ -189,6 +190,18 @@ describe('LayoutComponent (legacy App.vue + MenuService.js)', () => {
     expect(setup().component.menuGroups.map((g) => g.label)).not.toContain('Superadministrador');
   });
 
+  // T4b (L16): a superadmin who revokes their own profile loses the group without reloading the page.
+  it('removes the superadmin group when the session flag changes', () => {
+    const esSuperAdmin = vi.fn(() => true);
+    const { component, authService } = setup({ auth: { isSuperAdmin: esSuperAdmin } });
+    esSuperAdmin.mockReturnValue(false);
+
+    (authService.perfilSesionCambiado$ as Subject<void>).next();
+
+    expect(component.menuGroups.map((g) => g.label)).toEqual(['Inicio', 'Configuración']);
+    expect(component.menuSections.flatMap((s) => s.groups.map((g) => g.label))).not.toContain('Superadministrador');
+  });
+
   it('keeps the superadmin group when the AUGE_MENU request fails', () => {
     const { component } = setup({
       auth: { isSuperAdmin: vi.fn(() => true), getUserMenu: vi.fn(() => throwError(() => ({ status: 500 }))) }
@@ -234,7 +247,8 @@ describe('LayoutComponent shell (rendered)', () => {
             getSistemasByCorreo: vi.fn(() => of([{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }])),
             switchSistema: vi.fn(() => of({})),
             logout: vi.fn(() => of({})),
-            isSuperAdmin: vi.fn(() => esSuperAdmin)
+            isSuperAdmin: vi.fn(() => esSuperAdmin),
+            perfilSesionCambiado$: new Subject<void>()
           }
         }
       ]

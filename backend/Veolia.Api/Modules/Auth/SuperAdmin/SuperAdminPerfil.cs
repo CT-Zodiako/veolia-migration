@@ -37,6 +37,9 @@ public static class SuperAdminMensajes
     public const string UsuarioInactivo = "No se puede otorgar el perfil a un usuario inactivo";
     public const string UsuarioObligatorio = "Debe indicar el usuario (sisuId)";
 
+    // T4b, L17: an admin's write on a superadmin account.
+    public const string ObjetivoProtegido = "Solo un superadministrador puede modificar, restablecer la contraseña o cambiar las asignaciones de otro superadministrador.";
+
     // RF-F6-5: "siempre debe existir al menos un superadministrador activo ... con un mensaje claro".
     public const string UltimoRetiro = "No se puede retirar el perfil al último superadministrador activo: otorgue el perfil a otro usuario antes de retirarlo.";
     public const string UltimaDesactivacion = "No se puede desactivar al último superadministrador activo: otorgue el perfil a otro usuario antes de desactivarlo.";

@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using Dapper;
+using Microsoft.Extensions.Logging.Abstractions;
 using Veolia.Api.Infrastructure.Data;
 using Veolia.Api.Modules.Auth.Auditoria;
 
@@ -12,8 +13,13 @@ namespace Veolia.Api.Modules.Auth.SuperAdmin;
 /// target, decide, update the flag and last-change date, write the audit row (RF-F6-6), commit. Any
 /// rejection rolls back without writing.
 /// </summary>
-public class SuperAdminPerfilRepository(IOracleConnectionFactory connectionFactory) : ISuperAdminPerfilRepository
+public class SuperAdminPerfilRepository(IOracleConnectionFactory connectionFactory, ILogger<SuperAdminPerfilRepository> logger) : ISuperAdminPerfilRepository
 {
+    public SuperAdminPerfilRepository(IOracleConnectionFactory connectionFactory)
+        : this(connectionFactory, NullLogger<SuperAdminPerfilRepository>.Instance)
+    {
+    }
+
     private const string ListarSql = @"
 SELECT SISU_ID, SISU_NOMBRES, SISU_APELLIDOS, SISU_CORREO, SISU_ESTADO, SISU_SUPERADMIN
 FROM AUGE_SISUSUARIO
@@ -85,7 +91,7 @@ ORDER BY SISU_APELLIDOS, SISU_NOMBRES, SISU_ID";
             objetivoSisuId,
             "Superadministrador",
             AuditoriaEscritura.SiNo(esSuperAdmin),
-            AuditoriaEscritura.SiNo(superAdmin)), cancellationToken);
+            AuditoriaEscritura.SiNo(superAdmin)), logger, cancellationToken);
 
         transaction.Commit();
         return CambioPerfilResultado.Aplicado;

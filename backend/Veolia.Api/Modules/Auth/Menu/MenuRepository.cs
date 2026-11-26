@@ -1,12 +1,19 @@
 using Dapper;
 using System.Data.Common;
 using Veolia.Api.Infrastructure.Data;
+using Microsoft.Extensions.Logging.Abstractions;
 using Veolia.Api.Modules.Auth.Auditoria;
+using Veolia.Api.Modules.Auth.SuperAdmin;
 
 namespace Veolia.Api.Modules.Auth.Menu;
 
-public class MenuRepository(IOracleConnectionFactory connectionFactory) : IMenuRepository
+public class MenuRepository(IOracleConnectionFactory connectionFactory, ILogger<MenuRepository> logger) : IMenuRepository
 {
+    public MenuRepository(IOracleConnectionFactory connectionFactory)
+        : this(connectionFactory, NullLogger<MenuRepository>.Instance)
+    {
+    }
+
     public async Task<IReadOnlyList<long>> GetUserMenuAsync(long sisuId, int idSistema, CancellationToken cancellationToken)
     {
         const string sql = @"
@@ -116,11 +123,15 @@ WHERE SISU_ID = :id
       WHERE MENU_SISTEMA = :sistema
   )";
 
+        // T4b (R3-menu-audit-scope): only options of the request's system are activated, so the before/after
+        // snapshot of that system audits every change (an option of another system is ignored).
         const string mergeSelectedSql = @"
 MERGE INTO AUGE_USUAMENU t
 USING (
-    SELECT :id AS SISU_ID, :menuId AS MENU_ID
-    FROM DUAL
+    SELECT :id AS SISU_ID, m.MENU_ID
+    FROM AUGE_MENU m
+    WHERE m.MENU_ID = :menuId
+      AND m.MENU_SISTEMA = :sistema
 ) src
 ON (t.SISU_ID = src.SISU_ID AND t.MENU_ID = src.MENU_ID)
 WHEN MATCHED THEN
@@ -131,6 +142,7 @@ WHEN NOT MATCHED THEN
 
         using var connection = await OpenConnectionAsync(cancellationToken);
         using var transaction = connection.BeginTransaction();
+        await SuperAdminProteccion.ExigirPermisoSobreObjetivoAsync(connection, transaction, id, actorSisuId, cancellationToken);
         var antes = await AuditoriaEscritura.LeerIdsAsync(connection, transaction, MenusActivosSql, new { id, sistema }, cancellationToken);
 
         var rowsAffected = await connection.ExecuteAsync(
@@ -139,12 +151,12 @@ WHEN NOT MATCHED THEN
         foreach (var menuId in options.Distinct())
         {
             rowsAffected += await connection.ExecuteAsync(
-                new CommandDefinition(mergeSelectedSql, new { id, menuId }, transaction, cancellationToken: cancellationToken));
+                new CommandDefinition(mergeSelectedSql, new { id, menuId, sistema }, transaction, cancellationToken: cancellationToken));
         }
 
         var despues = await AuditoriaEscritura.LeerIdsAsync(connection, transaction, MenusActivosSql, new { id, sistema }, cancellationToken);
         await AuditoriaEscritura.AuditarAsignacionAsync(connection, transaction, AuditoriaTipos.AsignacionMenus, actorSisuId, id,
-            $"Menús del sistema {sistema}", antes, despues, cancellationToken);
+            $"Menús del sistema {sistema}", antes, despues, logger, cancellationToken);
         transaction.Commit();
 
         return new { rowsAffected };

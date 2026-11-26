@@ -30,6 +30,8 @@ import { AyudaFlotanteComponent } from '../shared/ayuda-flotante.component';
 export class LayoutComponent implements OnInit {
   menuGroups: MenuGroup[] = [];
   menuSections: MenuSection[] = [];
+  /** AUGE_MENU groups of the last load; the superadmin group is added on top from the session flag. */
+  private gruposMenu: MenuGroup[] = [];
   usuario: any = null;
   sidebarCollapsed = false;
   sistemasDisponibles: Sistema[] = [];
@@ -59,6 +61,11 @@ export class LayoutComponent implements OnInit {
     // Navigation from outside the sidebar (dashboard cards, links) also opens the new page's parent.
     this.router.events?.subscribe((event) => {
       if (event instanceof NavigationEnd) this.expandirGrupoActivo();
+    });
+    // T4b (L16): own superadmin revocation drops the group without a new login.
+    this.authService.perfilSesionCambiado$.subscribe(() => {
+      this.setMenuGroups(this.gruposMenu);
+      this.cdr.detectChanges();
     });
   }
 
@@ -147,6 +154,7 @@ export class LayoutComponent implements OnInit {
   // F6: the superadmin group comes from the session flag, not from AUGE_MENU, so it is added even when
   // the menu request fails; the route guard and the server check the flag again.
   private setMenuGroups(groups: MenuGroup[]): void {
+    this.gruposMenu = groups;
     this.menuGroups = [...groups, ...this.sidebarMenuService.gruposSuperAdmin(this.authService.isSuperAdmin())];
     this.menuSections = this.sidebarMenuService.groupIntoSections(this.menuGroups);
   }

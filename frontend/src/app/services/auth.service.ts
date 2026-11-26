@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { environment } from '../../environments/environment';
-import { Observable, tap, catchError, throwError, map } from 'rxjs';
+import { Observable, Subject, tap, catchError, throwError, map } from 'rxjs';
 import { AuthState } from '../state';
 
 export interface LoginRequest {
@@ -33,6 +33,8 @@ export interface Usuario {
   SISU_FECHA_CREACION?: string | null;
   SISU_FECHA_MODIFICACION?: string | null;
   SISU_FECHA_DESACTIVACION?: string | null;
+  // T4b (L17): 1 when the row is a superadmin and the caller is not (only a superadmin may change it).
+  SISU_PROTEGIDO?: number;
 }
 
 // Usuario de sesión devuelto por /login: los campos de Usuario más las banderas que agrega el servidor.
@@ -89,6 +91,27 @@ export class AuthService {
     } catch {
       return false;
     }
+  }
+
+  /** T4b (L16): emits when the session profile changes without a new login (own superadmin revocation). */
+  readonly perfilSesionCambiado$ = new Subject<void>();
+
+  sisuIdSesion(): number | null {
+    return this.authState.user()?.SISU_ID ?? null;
+  }
+
+  /**
+   * T4b (L16): after revoking their own profile the session drops the flag (state and stored usuario), so
+   * the superadmin menu disappears (layout listens to perfilSesionCambiado$) and SuperAdminGuard redirects.
+   */
+  quitarSuperAdminDeSesion(): void {
+    const usuario = this.authState.user();
+    if (usuario) {
+      const actualizado = { ...usuario, esSuperAdmin: false };
+      this.authState.setUser(actualizado);
+      localStorage.setItem('usuario', JSON.stringify(actualizado));
+    }
+    this.perfilSesionCambiado$.next();
   }
 
   constructor() {

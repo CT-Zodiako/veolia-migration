@@ -168,3 +168,9 @@
 .nowrap {
   white-space: nowrap;
 }
+
+/* T4b (L17): row only a superadmin may change. */
+.protegido {
+  color: var(--color-text-muted);
+  padding: 6px;
+}

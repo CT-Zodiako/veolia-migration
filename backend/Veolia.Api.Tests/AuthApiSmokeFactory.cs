@@ -221,6 +221,21 @@ internal sealed class StubUsuariosRepository(ConcurrentQueue<string>? actores = 
 {
     private readonly ConcurrentQueue<string> actores = actores ?? new();
 
+    /// <summary>T4b: value the controller passed on the last list request.</summary>
+    internal bool? UltimoMarcarProtegidos { get; private set; }
+
+    /// <summary>
+    /// T4b (L17): emulates the repositories' in-transaction rule — a superadmin target only accepts writes
+    /// from a superadmin caller.
+    /// </summary>
+    internal static void ExigirPermiso(long objetivo, long actor)
+    {
+        if (StubSuperAdminRepository.EsSuperAdmin(objetivo) && !StubSuperAdminRepository.EsSuperAdmin(actor))
+        {
+            throw new SuperAdminProtegidoException();
+        }
+    }
+
     internal ConcurrentQueue<string> Calls { get; } = new();
 
     /// <summary>SISU_PASS by SISU_ID (registered users are keyed by e-mail in <see cref="RegisteredHashes"/>).</summary>
@@ -240,9 +255,10 @@ internal sealed class StubUsuariosRepository(ConcurrentQueue<string>? actores = 
         return Task.FromResult((200, "OK", "Contraseña actualizada"));
     }
 
-    public Task<IReadOnlyList<object>> GetAllUsersAsync(CancellationToken cancellationToken)
+    public Task<IReadOnlyList<object>> GetAllUsersAsync(bool marcarProtegidos, CancellationToken cancellationToken)
     {
         Calls.Enqueue("GetAllUsers");
+        UltimoMarcarProtegidos = marcarProtegidos;
         return Task.FromResult<IReadOnlyList<object>>([
             new Dictionary<string, object>
             {
@@ -270,6 +286,7 @@ internal sealed class StubUsuariosRepository(ConcurrentQueue<string>? actores = 
 
     public Task<Veolia.Api.Modules.Auth.UserMutationRepositoryResult> UpdateUsuarioAsync(long id, string nombre, string apellido, string correo, int estado, long actorSisuId, CancellationToken cancellationToken)
     {
+        ExigirPermiso(id, actorSisuId);
         Calls.Enqueue($"UpdateUsuario:{id}");
         actores.Enqueue($"UpdateUsuario:actor={actorSisuId}");
         // F6 RF-F6-5: the superadmin test user is the only active superadmin.
@@ -293,6 +310,7 @@ internal sealed class StubUsuariosRepository(ConcurrentQueue<string>? actores = 
 
     public Task ResetPassAsync(long id, string newPass, long actorSisuId, CancellationToken cancellationToken)
     {
+        ExigirPermiso(id, actorSisuId);
         Calls.Enqueue($"ResetPass:{id}");
         actores.Enqueue($"ResetPass:actor={actorSisuId}");
         ResetPasswords[id] = newPass;
@@ -389,7 +407,7 @@ internal sealed class StubMenuRepository(ConcurrentQueue<string>? actores = null
     public Task<IReadOnlyList<long>> GetUserMenuAsync(long sisuId, int idSistema, CancellationToken cancellationToken)
     {
         Calls.Enqueue($"GetUserMenu:{sisuId}:{idSistema}");
-        return Task.FromResult<IReadOnlyList<long>>(sisuId == TestJwt.AdminSisuId && idSistema == 1
+        return Task.FromResult<IReadOnlyList<long>>(sisuId is TestJwt.AdminSisuId or TestJwt.AdminSuperAdminSisuId && idSistema == 1
             ? [100, 204]
             : [11, 22]);
     }
@@ -416,6 +434,7 @@ internal sealed class StubMenuRepository(ConcurrentQueue<string>? actores = null
 
     public Task<object?> UptUserMenuAsync(long id, IReadOnlyList<long> options, int sistema, long actorSisuId, CancellationToken cancellationToken)
     {
+        StubUsuariosRepository.ExigirPermiso(id, actorSisuId);
         Calls.Enqueue($"UptUserMenu:{id}");
         actores.Enqueue($"UptUserMenu:actor={actorSisuId}");
         return Task.FromResult<object?>(new { rowsAffected = 2 });
@@ -441,8 +460,10 @@ internal sealed class StubSuperAdminRepository : ISuperAdminRepository
     public Task<bool> IsSuperAdminAsync(long sisuId, CancellationToken cancellationToken)
     {
         Calls.Enqueue($"IsSuperAdmin:{sisuId}");
-        return Task.FromResult(sisuId == TestJwt.SuperAdminSisuId);
+        return Task.FromResult(EsSuperAdmin(sisuId));
     }
+
+    internal static bool EsSuperAdmin(long sisuId) => sisuId is TestJwt.SuperAdminSisuId or TestJwt.AdminSuperAdminSisuId;
 }
 
 internal sealed class StubAsignacionesRepository(ConcurrentQueue<string>? actores = null) : IAsignacionesRepository
@@ -467,6 +488,7 @@ internal sealed class StubAsignacionesRepository(ConcurrentQueue<string>? actore
 
     public Task<object?> SetApsxUsuarioAsync(long id, IReadOnlyList<long> outAps, IReadOnlyList<long> inAps, long actorSisuId, CancellationToken cancellationToken)
     {
+        StubUsuariosRepository.ExigirPermiso(id, actorSisuId);
         Calls.Enqueue($"SetApsxUsuario:{id}");
         actores.Enqueue($"SetApsxUsuario:actor={actorSisuId}");
         if (id == 500)
@@ -489,6 +511,7 @@ internal sealed class StubAsignacionesRepository(ConcurrentQueue<string>? actore
 
     public Task<string> AsignarSistemaAsync(long sisuId, IReadOnlyList<long> asignados, IReadOnlyList<long> noAsignados, long actorSisuId, CancellationToken cancellationToken)
     {
+        StubUsuariosRepository.ExigirPermiso(sisuId, actorSisuId);
         Calls.Enqueue($"AsignarSistema:{sisuId}");
         actores.Enqueue($"AsignarSistema:actor={actorSisuId}");
         return Task.FromResult("Sistemas actualizados");

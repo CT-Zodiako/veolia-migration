@@ -1,8 +1,11 @@
 import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
 import { ConfirmationService } from 'primeng/api';
 import { Observable } from 'rxjs';
+import { AuthService } from '../../services/auth.service';
+import { NotificationService } from '../../services/notification.service';
 import { CommonPrimeNgModules } from '../../shared/primeng-imports';
 import { SuperAdminPerfilService, UsuarioPerfil } from '../../services/superadmin-perfil.service';
 
@@ -17,7 +20,7 @@ import { SuperAdminPerfilService, UsuarioPerfil } from '../../services/superadmi
   standalone: true,
   imports: [CommonModule, FormsModule, ...CommonPrimeNgModules],
   templateUrl: './superadmin-perfil.component.html',
-  styleUrls: ['./superadmin-perfil.component.css']
+  styleUrls: ['../shared/superadmin-pantalla.css', './superadmin-perfil.component.css']
 })
 export class SuperAdminPerfilComponent implements OnInit {
   usuarios: UsuarioPerfil[] = [];
@@ -32,7 +35,10 @@ export class SuperAdminPerfilComponent implements OnInit {
   constructor(
     private perfilService: SuperAdminPerfilService,
     private confirmationService: ConfirmationService,
-    private cdr: ChangeDetectorRef
+    private cdr: ChangeDetectorRef,
+    private authService: AuthService,
+    private notificationService: NotificationService,
+    private router: Router
   ) {}
 
   get filteredUsuarios(): UsuarioPerfil[] {
@@ -49,7 +55,7 @@ export class SuperAdminPerfilComponent implements OnInit {
   otorgar(usuario: UsuarioPerfil): void {
     this.confirmationService.confirm({
       header: 'Otorgar perfil de superadministrador',
-      message: `¿Seguro que querés otorgar el perfil de superadministrador a ${this.describir(usuario)}? Podrá consultar los logs de acceso y la auditoría.`,
+      message: `¿Seguro que desea otorgar el perfil de superadministrador a ${this.describir(usuario)}? Podrá consultar los logs de acceso y la auditoría.`,
       icon: 'pi pi-exclamation-triangle',
       acceptLabel: 'Otorgar',
       rejectLabel: 'Cancelar',
@@ -62,13 +68,13 @@ export class SuperAdminPerfilComponent implements OnInit {
   retirar(usuario: UsuarioPerfil): void {
     this.confirmationService.confirm({
       header: 'Retirar perfil de superadministrador',
-      message: `¿Seguro que querés retirar el perfil de superadministrador a ${this.describir(usuario)}?`,
+      message: `¿Seguro que desea retirar el perfil de superadministrador a ${this.describir(usuario)}?`,
       icon: 'pi pi-exclamation-triangle',
       acceptLabel: 'Retirar',
       rejectLabel: 'Cancelar',
       acceptButtonStyleClass: 'p-button-danger',
       rejectButtonStyleClass: 'p-button-secondary p-button-text',
-      accept: () => this.aplicar(this.perfilService.retirar(usuario.sisuId))
+      accept: () => this.aplicar(this.perfilService.retirar(usuario.sisuId), usuario.sisuId === this.authService.sisuIdSesion())
     });
   }
 
@@ -76,13 +82,22 @@ export class SuperAdminPerfilComponent implements OnInit {
     return `${usuario.nombre} ${usuario.apellido} (${usuario.correo})`;
   }
 
-  private aplicar(cambio: Observable<{ message: string }>): void {
+  /** <paramref name="propioRetiro"/>: the superadmin revoked their own profile (T4b, L16). */
+  private aplicar(cambio: Observable<{ message: string }>, propioRetiro = false): void {
     this.procesando = true;
     this.error = '';
     this.exito = '';
     cambio.subscribe({
       next: (respuesta) => {
         this.procesando = false;
+        if (propioRetiro) {
+          // The screen is no longer theirs: drop the session flag (menu and guard follow) and leave it
+          // with the success message, instead of reloading into an access denial.
+          this.authService.quitarSuperAdminDeSesion();
+          this.notificationService.success(respuesta?.message ?? '');
+          void this.router.navigate(['/']);
+          return;
+        }
         this.exito = respuesta?.message ?? '';
         this.cargar();
       },

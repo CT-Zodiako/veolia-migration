@@ -17,11 +17,11 @@ const usuarios: Usuario[] = [
   { SISU_ID: 3, SISU_NOMBRE: 'Marta', SISU_APELLIDO: 'Méndez', SISU_CORREO: 'marta@veolia.com', SISU_ESTADO: 0 }
 ];
 
-function render(opts: { registro?: () => unknown; obtenerVigente?: () => unknown; getAllUsers?: () => unknown; updateUsuario?: () => unknown } = {}) {
+function render(opts: { registro?: () => unknown; obtenerVigente?: () => unknown; getAllUsers?: () => unknown; updateUsuario?: () => unknown; resetPass?: () => unknown } = {}) {
   const auth = {
     getAllUsers: vi.fn(opts.getAllUsers ?? (() => of(usuarios.map((u) => ({ ...u }))))),
     updateUsuario: vi.fn(opts.updateUsuario ?? (() => of({ rowsAffected: 1 }))),
-    resetPass: vi.fn(() => of('Nueva123')),
+    resetPass: vi.fn(opts.resetPass ?? (() => of('Nueva123'))),
     registro: vi.fn(opts.registro ?? (() => of({ rowsAffected: 1 })))
   };
   const confirmation = { confirm: vi.fn() };
@@ -219,5 +219,35 @@ describe('UsuariosComponent', () => {
     const exito = render();
     exito.component.toggleEstado(exito.component.usuarios.find((u) => u.SISU_ID === 1)!);
     expect(exito.auth.getAllUsers).toHaveBeenCalledTimes(2);
+  }, RENDER_TIMEOUT);
+
+  // T4b (L17): only a superadmin edits or resets a superadmin. The server marks those rows (SISU_PROTEGIDO)
+  // for a caller who is not superadmin: no edit/reset, the state button is disabled, and a 403 shows its message.
+  it('hides edit/reset and disables the state on protected rows, and shows the server 403 message', () => {
+    const msg = 'Solo un superadministrador puede modificar, restablecer la contraseña o cambiar las asignaciones de otro superadministrador.';
+    const { fixture, component } = render({
+      getAllUsers: () => of([{ ...usuarios[1], SISU_PROTEGIDO: 1 }, { ...usuarios[0], SISU_PROTEGIDO: 0 }]),
+      resetPass: () => throwError(() => ({ status: 403, error: { message: msg } }))
+    });
+    const filas = Array.from(fixture.nativeElement.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>);
+    const estado = (tr: HTMLTableRowElement) => tr.cells[4].querySelector('button') as HTMLButtonElement;
+
+    expect(filas[0].querySelector('.pi-pencil, .pi-key')).toBeNull();
+    expect(filas[0].querySelector('.pi-lock')).not.toBeNull();
+    expect(estado(filas[0]).disabled).toBe(true);
+    expect(filas[1].querySelectorAll('.pi-pencil, .pi-key')).toHaveLength(2);
+    expect(estado(filas[1]).disabled).toBe(false);
+
+    (component as any).confirmarResetPassword(2);
+    expect(component.error).toBe(msg);
+  }, RENDER_TIMEOUT);
+
+  // Usted register in the confirmation (T4b, L16).
+  it('asks for the reset confirmation in the usted register', () => {
+    const { component, confirmation } = render();
+
+    component.resetPassword(component.usuarios[0]);
+
+    expect((confirmation.confirm.mock.calls[0][0] as Confirmation).message).toMatch(/^¿Seguro que desea reiniciar la contraseña de /);
   }, RENDER_TIMEOUT);
 });

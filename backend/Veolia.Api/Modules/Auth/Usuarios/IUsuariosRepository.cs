@@ -7,7 +7,8 @@ public interface IUsuariosRepository
 
     // F-AUTH-05 CRUD usuarios + reset. F5 (odd/tasks/seguridad.md T4): every change records the user
     // dates and writes its audit rows, with the acting user, in the same transaction.
-    Task<IReadOnlyList<object>> GetAllUsersAsync(CancellationToken cancellationToken);
+    // T4b (L17): marcarProtegidos adds SISU_PROTEGIDO = 1 on superadmin rows (caller is not superadmin).
+    Task<IReadOnlyList<object>> GetAllUsersAsync(bool marcarProtegidos, CancellationToken cancellationToken);
     Task<UserMutationRepositoryResult> RegistroAsync(string nombre, string apellido, string correo, string password, int estado, long actorSisuId, CancellationToken cancellationToken);
     // F6 RF-F6-5: refuses (IsUltimoSuperAdmin) to deactivate the last active superadmin.
     Task<UserMutationRepositoryResult> UpdateUsuarioAsync(long id, string nombre, string apellido, string correo, int estado, long actorSisuId, CancellationToken cancellationToken);

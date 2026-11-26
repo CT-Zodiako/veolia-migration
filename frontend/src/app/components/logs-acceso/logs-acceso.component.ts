@@ -20,7 +20,7 @@ const SIN_FILTROS: LogsAccesoFiltro = { desde: '', hasta: '', usuario: '', resul
   standalone: true,
   imports: [CommonModule, FormsModule, ...CommonPrimeNgModules],
   templateUrl: './logs-acceso.component.html',
-  styleUrls: ['./logs-acceso.component.css']
+  styleUrls: ['../shared/superadmin-pantalla.css', './logs-acceso.component.css']
 })
 export class LogsAccesoComponent implements OnInit, OnDestroy {
   readonly tamanoPagina = 10;

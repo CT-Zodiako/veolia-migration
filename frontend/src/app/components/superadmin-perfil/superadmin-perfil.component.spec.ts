@@ -1,6 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
 import { Confirmation, ConfirmationService } from 'primeng/api';
+import { Router } from '@angular/router';
+import { AuthService } from '../../services/auth.service';
+import { NotificationService } from '../../services/notification.service';
 import { SuperAdminPerfilComponent } from './superadmin-perfil.component';
 import { SuperAdminPerfilService, UsuarioPerfil } from '../../services/superadmin-perfil.service';
 
@@ -22,15 +25,24 @@ function setup(servicio: Partial<Record<keyof SuperAdminPerfilService, unknown>>
     ...servicio
   };
   const confirmation = { confirm: vi.fn((c: Confirmation) => c.accept?.()) };
+  const auth = { sisuIdSesion: vi.fn(() => 999), quitarSuperAdminDeSesion: vi.fn() };
+  const notificaciones = { success: vi.fn() };
+  const router = { navigate: vi.fn(() => Promise.resolve(true)) };
   TestBed.configureTestingModule({
     imports: [SuperAdminPerfilComponent],
-    providers: [{ provide: SuperAdminPerfilService, useValue: perfil }, { provide: ConfirmationService, useValue: confirmation }]
+    providers: [
+      { provide: SuperAdminPerfilService, useValue: perfil },
+      { provide: ConfirmationService, useValue: confirmation },
+      { provide: AuthService, useValue: auth },
+      { provide: NotificationService, useValue: notificaciones },
+      { provide: Router, useValue: router }
+    ]
   });
   const fixture = TestBed.createComponent(SuperAdminPerfilComponent);
   fixture.detectChanges();
   const el = fixture.nativeElement as HTMLElement;
   const filas = () => Array.from(el.querySelectorAll('tbody tr')).map((n) => n.textContent?.replace(/\s+/g, ' ').trim() ?? '');
-  return { fixture, component: fixture.componentInstance, perfil, confirmation, el, filas };
+  return { fixture, component: fixture.componentInstance, perfil, confirmation, el, filas, auth, notificaciones, router };
 }
 
 describe('SuperAdminPerfilComponent', () => {
@@ -54,7 +66,7 @@ describe('SuperAdminPerfilComponent', () => {
     component.otorgar(USUARIOS[1]);
 
     expect(confirmation.confirm).toHaveBeenCalledWith(expect.objectContaining({ header: 'Otorgar perfil de superadministrador' }));
-    expect(confirmation.confirm.mock.calls[0][0].message).toContain('Ada Lovelace (ada@veolia.com)');
+    expect(confirmation.confirm.mock.calls[0][0].message).toMatch(/^¿Seguro que desea otorgar el perfil de superadministrador a Ada Lovelace \(ada@veolia\.com\)\?/);
     expect(perfil.otorgar).toHaveBeenCalledWith(44);
     expect(component.exito).toBe('Perfil de superadministrador otorgado');
     expect(perfil.listar).toHaveBeenCalledTimes(2);
@@ -71,6 +83,22 @@ describe('SuperAdminPerfilComponent', () => {
     expect(perfil.retirar).toHaveBeenCalledWith(303);
     expect(el.querySelector('.error-message')?.textContent?.trim()).toBe(mensaje);
     expect(component.usuarios[0].superAdmin).toBe(true);
+  });
+
+  // T4b (L16): revoking one's own profile shows the success, drops the session flag (menu and guard follow)
+  // and leaves the screen, instead of reloading into an access denial.
+  it('after revoking its own profile, updates the session flag and leaves the screen with the success message', () => {
+    const { component, perfil, auth, notificaciones, router, confirmation } = setup();
+    auth.sisuIdSesion.mockReturnValue(303);
+
+    component.retirar(USUARIOS[0]);
+
+    expect(confirmation.confirm.mock.calls[0][0].message).toMatch(/^¿Seguro que desea retirar /);
+    expect(perfil.retirar).toHaveBeenCalledWith(303);
+    expect(auth.quitarSuperAdminDeSesion).toHaveBeenCalledTimes(1);
+    expect(notificaciones.success).toHaveBeenCalledWith('Perfil de superadministrador retirado');
+    expect(router.navigate).toHaveBeenCalledWith(['/']);
+    expect(perfil.listar).toHaveBeenCalledTimes(1);
   });
 
   it('does nothing when the confirmation is rejected', () => {

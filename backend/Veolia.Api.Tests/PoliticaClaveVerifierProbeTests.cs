@@ -123,7 +123,8 @@ public sealed class PoliticaClaveVerifierProbeTests : IClassFixture<AuthApiSmoke
     {
         var repo = new StubUsuariosRepository();
         var ctl = new UsuariosController(repo, new AuthContractMapper(), new AllowAll(),
-            new PoliticaClaveRepository(new Throwing(SuperAdminRepositoryFailClosedTests.MakeOra(3135)), NullLogger<PoliticaClaveRepository>.Instance));
+            new PoliticaClaveRepository(new Throwing(SuperAdminRepositoryFailClosedTests.MakeOra(3135)), NullLogger<PoliticaClaveRepository>.Instance),
+            new Veolia.Api.Infrastructure.Auth.SuperAdminAuthorization(new StubSuperAdminRepository()));
         ctl.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
         ctl.ControllerContext.HttpContext.Request.Headers["x-access-token"] = TestJwt.Build(TestJwt.AdminSisuId);
         await Assert.ThrowsAsync<OracleException>(() => ctl.ResetPass(new IdRequest(5), default));

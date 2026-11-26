@@ -1,5 +1,7 @@
 using System.Data;
 using Dapper;
+using Oracle.ManagedDataAccess.Client;
+using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Modules.Auth.LogAcceso;
 
 namespace Veolia.Api.Modules.Auth.Auditoria;
@@ -17,6 +19,9 @@ public static class AuditoriaEscritura
 
     public const string Ninguno = "Ninguno";
 
+    /// <summary>T4b (L16): "apply the F5 scripts" warning, once per process; tests replace it.</summary>
+    public static OnceWarningLatch AvisoScriptsFaltantes { get; set; } = new();
+
     // The e-mails are snapshots read in the same statement (no extra round trip); the target's is the
     // value after the change because the insert runs after it in the transaction.
     public const string InsertSql = @"
@@ -30,16 +35,40 @@ VALUES (SAUGE_AUDITORIA.NEXTVAL, SYSTIMESTAMP, :tipo, :actor,
     /// <summary>RF-F5-3: last-change date of a user whose assignments or profile changed.</summary>
     public const string UltimoCambioSql = "UPDATE AUGE_SISUSUARIO SET SISU_FECHA_MODIFICACION = SYSDATE WHERE SISU_ID = :sisuId";
 
-    public static Task InsertarAsync(IDbConnection connection, IDbTransaction transaction, RegistroAuditoria registro, CancellationToken cancellationToken)
-        => connection.ExecuteAsync(new CommandDefinition(InsertSql, new
+    // ORA-00942 table / ORA-02289 sequence missing: the F5 scripts have not been applied.
+    private const int TablaInexistenteOraCode = 942;
+    private const int SecuenciaInexistenteOraCode = 2289;
+
+    /// <summary>
+    /// Inserts one audit row in the caller's transaction. A missing table or sequence still fails the change
+    /// (no change without its audit), but the technical log names the scripts once per process (T4b, L16).
+    /// </summary>
+    public static async Task InsertarAsync(IDbConnection connection, IDbTransaction transaction, RegistroAuditoria registro, ILogger logger, CancellationToken cancellationToken)
+    {
+        try
         {
-            tipo = registro.Tipo,
-            actor = registro.ActorSisuId,
-            objetivo = registro.ObjetivoSisuId,
-            campo = LogAccesoRegistrador.CortarBytes(registro.Campo, CampoMax),
-            anterior = Cortar(registro.ValorAnterior),
-            nuevo = Cortar(registro.ValorNuevo)
-        }, transaction, cancellationToken: cancellationToken));
+            await connection.ExecuteAsync(new CommandDefinition(InsertSql, new
+            {
+                tipo = registro.Tipo,
+                actor = registro.ActorSisuId,
+                objetivo = registro.ObjetivoSisuId,
+                campo = LogAccesoRegistrador.CortarBytes(registro.Campo, CampoMax),
+                anterior = Cortar(registro.ValorAnterior),
+                nuevo = Cortar(registro.ValorNuevo)
+            }, transaction, cancellationToken: cancellationToken));
+        }
+        catch (OracleException ex) when (ex.Number is TablaInexistenteOraCode or SecuenciaInexistenteOraCode)
+        {
+            if (AvisoScriptsFaltantes.TryFire())
+            {
+                logger.LogWarning(ex,
+                    "La auditoría AUGE_AUDITORIA no está instalada (ORA-{Codigo:00000}): aplique los scripts Database/SeguridadAccesos/F5-T4-AUDITORIA.sql y F5-T4-SISU_FECHAS.sql. Mientras tanto los cambios de usuarios, asignaciones, política de contraseñas y perfil de superadministrador fallan sin aplicarse. Este aviso se registra una sola vez por proceso.",
+                    ex.Number);
+            }
+
+            throw;
+        }
+    }
 
     /// <summary>Active ids of an assignment (one id column), read inside the transaction.</summary>
     public static async Task<IReadOnlyList<long>> LeerIdsAsync(IDbConnection connection, IDbTransaction transaction, string sql, object parameters, CancellationToken cancellationToken)
@@ -50,7 +79,7 @@ VALUES (SAUGE_AUDITORIA.NEXTVAL, SYSTIMESTAMP, :tipo, :actor,
     /// last-change date; an assignment that ends where it started writes nothing.
     /// </summary>
     public static async Task AuditarAsignacionAsync(IDbConnection connection, IDbTransaction transaction, string tipo, long actorSisuId,
-        long objetivoSisuId, string campo, IReadOnlyList<long> antes, IReadOnlyList<long> despues, CancellationToken cancellationToken)
+        long objetivoSisuId, string campo, IReadOnlyList<long> antes, IReadOnlyList<long> despues, ILogger logger, CancellationToken cancellationToken)
     {
         var anterior = Lista(antes);
         var nuevo = Lista(despues);
@@ -60,7 +89,7 @@ VALUES (SAUGE_AUDITORIA.NEXTVAL, SYSTIMESTAMP, :tipo, :actor,
         }
 
         await connection.ExecuteAsync(new CommandDefinition(UltimoCambioSql, new { sisuId = objetivoSisuId }, transaction, cancellationToken: cancellationToken));
-        await InsertarAsync(connection, transaction, new RegistroAuditoria(tipo, actorSisuId, objetivoSisuId, campo, anterior, nuevo), cancellationToken);
+        await InsertarAsync(connection, transaction, new RegistroAuditoria(tipo, actorSisuId, objetivoSisuId, campo, anterior, nuevo), logger, cancellationToken);
     }
 
     /// <summary>Sorted distinct ids ("1, 10"); an empty set is "Ninguno".</summary>

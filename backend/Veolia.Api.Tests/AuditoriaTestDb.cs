@@ -22,7 +22,7 @@ internal sealed class AudRecConnection : DbConnection
     internal List<DbTransaction?> CommandTransactions { get; } = [];
     internal List<string> TransactionEvents { get; } = [];
 
-    /// <summary>Exception to throw (after recording) for a non-query whose collapsed SQL matches.</summary>
+    /// <summary>Exception to throw (after recording) for any command whose collapsed SQL matches.</summary>
     internal Func<string, Exception?>? FailWith { get; set; }
 
     internal AudRecConnection Responder(string fragmento, params DataTable[] tablas)
@@ -154,17 +154,22 @@ internal sealed class AudRecConnection : DbConnection
         public override int ExecuteNonQuery()
         {
             owner.Record(this);
+            Fallar();
+            return 1;
+        }
+
+        private void Fallar()
+        {
             if (owner.FailWith?.Invoke(owner.Commands[^1].Sql) is { } error)
             {
                 throw error;
             }
-
-            return 1;
         }
 
         public override object? ExecuteScalar()
         {
             owner.Record(this);
+            Fallar();
             var table = owner.Respuesta(owner.Commands[^1].Sql);
             return table.Rows.Count > 0 ? table.Rows[0][0] : null;
         }
@@ -172,6 +177,7 @@ internal sealed class AudRecConnection : DbConnection
         protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
         {
             owner.Record(this);
+            Fallar();
             return owner.Respuesta(owner.Commands[^1].Sql).CreateDataReader();
         }
     }

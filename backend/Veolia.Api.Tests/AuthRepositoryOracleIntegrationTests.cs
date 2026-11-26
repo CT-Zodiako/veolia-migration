@@ -51,7 +51,7 @@ public sealed class AuthRepositoryOracleIntegrationTests
         Assert.Equal(before, after);
     }
 
-    [OracleFact]
+    [OracleAuditoriaDesechableFact]
     public async Task R_AUTH_06_Repository_SetApsxUsuario_ReactivatesWithoutDuplicates()
     {
         await AssertOracleReadyAsync();
@@ -92,7 +92,7 @@ public sealed class AuthRepositoryOracleIntegrationTests
         }
     }
 
-    [OracleFact]
+    [OracleAuditoriaDesechableFact]
     public async Task R_AUTH_06_Repository_SetApsxUsuario_MixedOutAndIn_UpdatesFinalState()
     {
         await AssertOracleReadyAsync();

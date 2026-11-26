@@ -56,6 +56,22 @@ describe('AuthService superadmin flag', () => {
     expect(login({ SISU_ID: 9 }).service.isSuperAdmin()).toBe(false);
   });
 
+  // T4b (L16): after revoking their own profile the session drops the flag (state and storage) and tells
+  // the layout, so the superadmin menu disappears and SuperAdminGuard redirects.
+  it('drops the superadmin flag from the session and notifies the change', () => {
+    const { service, state } = login({ SISU_ID: 9, SISU_CORREO: 'ana@veolia.com', esSuperAdmin: true });
+    const avisos: unknown[] = [];
+    service.perfilSesionCambiado$.subscribe((v) => avisos.push(v));
+
+    service.quitarSuperAdminDeSesion();
+
+    expect(service.isSuperAdmin()).toBe(false);
+    expect((state.user() as { esSuperAdmin?: boolean }).esSuperAdmin).toBe(false);
+    expect(JSON.parse(localStorage.getItem('usuario')!)).toEqual({ SISU_ID: 9, SISU_CORREO: 'ana@veolia.com', esSuperAdmin: false });
+    expect(service.sisuIdSesion()).toBe(9);
+    expect(avisos).toHaveLength(1);
+  });
+
   it('reads the flag from the stored session after a reload', () => {
     localStorage.setItem('usuario', JSON.stringify({ SISU_ID: 9, esSuperAdmin: true }));
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });

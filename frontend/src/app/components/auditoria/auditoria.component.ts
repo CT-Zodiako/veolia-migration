@@ -19,8 +19,7 @@ const SIN_FILTROS: AuditoriaFiltro = { desde: '', hasta: '', usuario: '', tipo: 
   standalone: true,
   imports: [CommonModule, FormsModule, ...CommonPrimeNgModules],
   templateUrl: './auditoria.component.html',
-  // Same filters/table layout as the access logs screen; only the value cells are specific.
-  styleUrls: ['../logs-acceso/logs-acceso.component.css', './auditoria.component.css']
+  styleUrls: ['../shared/superadmin-pantalla.css', './auditoria.component.css']
 })
 export class AuditoriaComponent implements OnInit, OnDestroy {
   readonly tamanoPagina = 10;

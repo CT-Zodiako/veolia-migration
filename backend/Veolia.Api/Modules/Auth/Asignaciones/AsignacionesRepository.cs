@@ -1,12 +1,19 @@
 using Dapper;
 using System.Data.Common;
 using Veolia.Api.Infrastructure.Data;
+using Microsoft.Extensions.Logging.Abstractions;
 using Veolia.Api.Modules.Auth.Auditoria;
+using Veolia.Api.Modules.Auth.SuperAdmin;
 
 namespace Veolia.Api.Modules.Auth.Asignaciones;
 
-public class AsignacionesRepository(IOracleConnectionFactory connectionFactory) : IAsignacionesRepository
+public class AsignacionesRepository(IOracleConnectionFactory connectionFactory, ILogger<AsignacionesRepository> logger) : IAsignacionesRepository
 {
+    public AsignacionesRepository(IOracleConnectionFactory connectionFactory)
+        : this(connectionFactory, NullLogger<AsignacionesRepository>.Instance)
+    {
+    }
+
     public async Task<(IReadOnlyList<object> Asignadas, IReadOnlyList<object> SinAsignar)> GetApsAsignadasAsync(long id, CancellationToken cancellationToken)
     {
         const string asignadasSql = @"
@@ -73,6 +80,7 @@ WHEN NOT MATCHED THEN
 
         using var connection = await OpenConnectionAsync(cancellationToken);
         using var transaction = connection.BeginTransaction();
+        await SuperAdminProteccion.ExigirPermisoSobreObjetivoAsync(connection, transaction, id, actorSisuId, cancellationToken);
         var antes = await AuditoriaEscritura.LeerIdsAsync(connection, transaction, ApsActivasSql, new { id }, cancellationToken);
 
         foreach (var apsaId in outAps.Distinct())
@@ -88,7 +96,7 @@ WHEN NOT MATCHED THEN
         }
 
         var despues = await AuditoriaEscritura.LeerIdsAsync(connection, transaction, ApsActivasSql, new { id }, cancellationToken);
-        await AuditoriaEscritura.AuditarAsignacionAsync(connection, transaction, AuditoriaTipos.AsignacionAps, actorSisuId, id, "APS", antes, despues, cancellationToken);
+        await AuditoriaEscritura.AuditarAsignacionAsync(connection, transaction, AuditoriaTipos.AsignacionAps, actorSisuId, id, "APS", antes, despues, logger, cancellationToken);
         transaction.Commit();
 
         // Legacy quirk: route may return empty body on success.
@@ -170,6 +178,7 @@ WHERE USUA_ID = :sisuId
 
         using var connection = await OpenConnectionAsync(cancellationToken);
         using var transaction = connection.BeginTransaction();
+        await SuperAdminProteccion.ExigirPermisoSobreObjetivoAsync(connection, transaction, sisuId, actorSisuId, cancellationToken);
         var antes = await AuditoriaEscritura.LeerIdsAsync(connection, transaction, SistemasActivosSql, new { sisuId }, cancellationToken);
 
         foreach (var sistemaId in asignados.Distinct())
@@ -185,7 +194,7 @@ WHERE USUA_ID = :sisuId
         }
 
         var despues = await AuditoriaEscritura.LeerIdsAsync(connection, transaction, SistemasActivosSql, new { sisuId }, cancellationToken);
-        await AuditoriaEscritura.AuditarAsignacionAsync(connection, transaction, AuditoriaTipos.AsignacionSistemas, actorSisuId, sisuId, "Sistemas", antes, despues, cancellationToken);
+        await AuditoriaEscritura.AuditarAsignacionAsync(connection, transaction, AuditoriaTipos.AsignacionSistemas, actorSisuId, sisuId, "Sistemas", antes, despues, logger, cancellationToken);
         transaction.Commit();
 
         return "Sistemas asignados correctamente";

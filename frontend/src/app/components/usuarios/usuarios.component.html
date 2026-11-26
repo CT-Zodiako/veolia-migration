@@ -81,6 +81,7 @@
                     [label]="usuario.SISU_ESTADO === 1 ? 'Activo' : 'Inactivo'"
                     [severity]="usuario.SISU_ESTADO === 1 ? 'success' : 'secondary'"
                     size="small"
+                    [disabled]="protegido(usuario)"
                     (onClick)="toggleEstado(usuario)">
                   </p-button>
                 </td>
@@ -88,8 +89,13 @@
                 <td class="nowrap">{{ fecha(usuario.SISU_FECHA_MODIFICACION) }}</td>
                 <td class="nowrap">{{ fechaDesactivacion(usuario) }}</td>
                 <td class="actions-cell">
-                  <p-button icon="pi pi-pencil" severity="info" size="small" (click)="editUsuario(usuario)"></p-button>
-                  <p-button icon="pi pi-key" severity="warn" size="small" (click)="resetPassword(usuario)"></p-button>
+                  <ng-container *ngIf="!protegido(usuario); else soloSuperAdmin">
+                    <p-button icon="pi pi-pencil" severity="info" size="small" (click)="editUsuario(usuario)"></p-button>
+                    <p-button icon="pi pi-key" severity="warn" size="small" (click)="resetPassword(usuario)"></p-button>
+                  </ng-container>
+                  <ng-template #soloSuperAdmin>
+                    <i class="pi pi-lock protegido" pTooltip="Solo un superadministrador puede modificar este usuario"></i>
+                  </ng-template>
                 </td>
               </tr>
             </ng-template>

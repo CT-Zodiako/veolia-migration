@@ -234,6 +234,11 @@ export class UsuariosComponent implements OnInit {
     return usuario.SISU_FECHA_DESACTIVACION || usuario.SISU_ESTADO !== 1 ? this.fecha(usuario.SISU_FECHA_DESACTIVACION) : '—';
   }
 
+  /** T4b (L17): a superadmin row the caller may not change (marked by the server); the server refuses it anyway. */
+  protegido(usuario: Usuario): boolean {
+    return usuario.SISU_PROTEGIDO === 1;
+  }
+
   resetPassword(usuario: Usuario): void {
     if (!usuario.SISU_ID) return;
     
@@ -241,7 +246,7 @@ export class UsuariosComponent implements OnInit {
 
     this.confirmationService.confirm({
       header: 'Reiniciar contraseña',
-      message: `¿Seguro que querés reiniciar la contraseña de ${usuario.SISU_NOMBRE} ${usuario.SISU_APELLIDO}?`,
+      message: `¿Seguro que desea reiniciar la contraseña de ${usuario.SISU_NOMBRE} ${usuario.SISU_APELLIDO}?`,
       icon: 'pi pi-exclamation-triangle',
       acceptLabel: 'Reiniciar',
       rejectLabel: 'Cancelar',

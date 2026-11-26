@@ -97,7 +97,7 @@ VALUES (1, :longitudMinima, :exigirNumeros, :exigirEspecial, :sisuId, SYSDATE)";
         foreach (var (campo, valorAnterior, valorNuevo) in CambiosAuditables(anterior, nueva))
         {
             await AuditoriaEscritura.InsertarAsync(connection, transaction,
-                new RegistroAuditoria(AuditoriaTipos.PoliticaClave, sisuId, null, campo, valorAnterior, valorNuevo), cancellationToken);
+                new RegistroAuditoria(AuditoriaTipos.PoliticaClave, sisuId, null, campo, valorAnterior, valorNuevo), logger, cancellationToken);
         }
 
         transaction.Commit();

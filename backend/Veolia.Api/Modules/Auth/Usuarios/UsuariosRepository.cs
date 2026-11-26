@@ -1,14 +1,29 @@
 using Dapper;
 using System.Data;
 using System.Data.Common;
+using Microsoft.Extensions.Logging.Abstractions;
+using Oracle.ManagedDataAccess.Client;
+using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Infrastructure.Data;
 using Veolia.Api.Modules.Auth.Auditoria;
 using Veolia.Api.Modules.Auth.SuperAdmin;
 
 namespace Veolia.Api.Modules.Auth.Usuarios;
 
-public class UsuariosRepository(IOracleConnectionFactory connectionFactory) : IUsuariosRepository
+public class UsuariosRepository(IOracleConnectionFactory connectionFactory, ILogger<UsuariosRepository> logger, OnceWarningLatch missingColumnsWarning) : IUsuariosRepository
 {
+    private static readonly OnceWarningLatch ProcessMissingColumnsWarning = new();
+
+    public UsuariosRepository(IOracleConnectionFactory connectionFactory, ILogger<UsuariosRepository> logger)
+        : this(connectionFactory, logger, ProcessMissingColumnsWarning)
+    {
+    }
+
+    public UsuariosRepository(IOracleConnectionFactory connectionFactory)
+        : this(connectionFactory, NullLogger<UsuariosRepository>.Instance)
+    {
+    }
+
     // The six columns of the legacy positional INSERT (auth/controller.js) plus the F5 dates
     // (RF-F5-2, Database/SeguridadAccesos/F5-T4-SISU_FECHAS.sql): creation and last change, and the
     // deactivation date when the user is created inactive (T4 verifier A2). The id is read from
@@ -45,6 +60,33 @@ FOR UPDATE";
     SISU_FECHA_CREACION,
     SISU_FECHA_MODIFICACION,
     SISU_FECHA_DESACTIVACION";
+
+    // T4b (L16): same response shape before the F5 scripts (ORA-00904), with the dates NULL.
+    private const string UsuarioColumnasSinF5 = @"
+    SISU_ID,
+    SISU_NOMBRES AS SISU_NOMBRE,
+    SISU_APELLIDOS AS SISU_APELLIDO,
+    SISU_CORREO,
+    SISU_ESTADO,
+    NULL AS SISU_FECHA_CREACION,
+    NULL AS SISU_FECHA_MODIFICACION,
+    NULL AS SISU_FECHA_DESACTIVACION";
+
+    // T4b (L17): rows the caller may not change (superadmins, for a caller who is not superadmin), so the
+    // screen can hide the actions the server refuses anyway.
+    private const string ProtegidoColumna = ",\n    CASE WHEN SISU_SUPERADMIN = 1 THEN 1 ELSE 0 END AS SISU_PROTEGIDO";
+    private const string NoProtegidoColumna = ",\n    0 AS SISU_PROTEGIDO";
+
+    private const string ListaOrden = @"
+FROM AUGE_SISUSUARIO
+ORDER BY SISU_APELLIDOS, SISU_NOMBRES, SISU_ID";
+
+    private const string DetalleFiltro = @"
+FROM AUGE_SISUSUARIO
+WHERE SISU_ID = :id";
+
+    // ORA-00904 "invalid identifier": the F5 date columns (or the F6 flag) do not exist yet.
+    private const int InvalidIdentifierOraCode = 904;
 
     public async Task<(int Status, string Response, string Msg)> SetChangePassAsync(long sisuId, string oldPass, string newPass, string confirmPass, CancellationToken cancellationToken)
     {
@@ -94,7 +136,7 @@ WHERE SISU_ID = :sisuId
 
             // F5: the user's own change, audited without any password value.
             await AuditoriaEscritura.InsertarAsync(connection, transaction,
-                new RegistroAuditoria(AuditoriaTipos.ClaveCambiada, sisuId, sisuId, CampoContrasena, null, null), cancellationToken);
+                new RegistroAuditoria(AuditoriaTipos.ClaveCambiada, sisuId, sisuId, CampoContrasena, null, null), logger, cancellationToken);
             transaction.Commit();
             return (200, "OK", "Contraseña actualizada");
         }
@@ -104,16 +146,11 @@ WHERE SISU_ID = :sisuId
         }
     }
 
-    public async Task<IReadOnlyList<object>> GetAllUsersAsync(CancellationToken cancellationToken)
-    {
-        const string sql = "SELECT" + UsuarioColumnas + @"
-FROM AUGE_SISUSUARIO
-ORDER BY SISU_APELLIDOS, SISU_NOMBRES, SISU_ID";
-
-        using var connection = await OpenConnectionAsync(cancellationToken);
-        var rows = await connection.QueryAsync(sql);
-        return rows.Select(ToDictionaryObject).ToList();
-    }
+    public Task<IReadOnlyList<object>> GetAllUsersAsync(bool marcarProtegidos, CancellationToken cancellationToken)
+        => LeerUsuariosAsync(
+            "SELECT" + UsuarioColumnas + (marcarProtegidos ? ProtegidoColumna : NoProtegidoColumna) + ListaOrden,
+            "SELECT" + UsuarioColumnasSinF5 + NoProtegidoColumna + ListaOrden,
+            null, cancellationToken);
 
     public async Task<UserMutationRepositoryResult> RegistroAsync(string nombre, string apellido, string correo, string password, int estado, long actorSisuId, CancellationToken cancellationToken)
     {
@@ -132,7 +169,7 @@ ORDER BY SISU_APELLIDOS, SISU_NOMBRES, SISU_ID";
         // RF-F5-7/8: the creation, with the readable data of the new user (never the password).
         await AuditoriaEscritura.InsertarAsync(connection, transaction, new RegistroAuditoria(
             AuditoriaTipos.UsuarioCreado, actorSisuId, id, "Usuario", null,
-            $"{nombre} {apellido} <{correo}> ({AuditoriaEscritura.Estado(estado)})"), cancellationToken);
+            $"{nombre} {apellido} <{correo}> ({AuditoriaEscritura.Estado(estado)})"), logger, cancellationToken);
         transaction.Commit();
 
         return new UserMutationRepositoryResult(false, new { rowsAffected });
@@ -158,6 +195,7 @@ ORDER BY SISU_APELLIDOS, SISU_NOMBRES, SISU_ID";
         var superAdminsActivos = estado == 1
             ? []
             : await SuperAdminBloqueo.BloquearActivosAsync(connection, transaction, cancellationToken);
+        await SuperAdminProteccion.ExigirPermisoSobreObjetivoAsync(connection, transaction, id, actorSisuId, cancellationToken);
 
         var row = await connection.QueryFirstOrDefaultAsync(new CommandDefinition(UsuarioBloqueadoSql, new { id }, transaction, cancellationToken: cancellationToken));
         if (row is null)
@@ -212,22 +250,36 @@ WHERE SISU_ID = :id";
             new CommandDefinition(sql, new { id, nombre, apellido, correo, estado }, transaction, cancellationToken: cancellationToken));
         foreach (var cambio in cambios)
         {
-            await AuditoriaEscritura.InsertarAsync(connection, transaction, cambio, cancellationToken);
+            await AuditoriaEscritura.InsertarAsync(connection, transaction, cambio, logger, cancellationToken);
         }
 
         transaction.Commit();
         return new UserMutationRepositoryResult(false, new { rowsAffected });
     }
 
-    public async Task<IReadOnlyList<object>> GetUserByIdAsync(long id, CancellationToken cancellationToken)
-    {
-        const string sql = "SELECT" + UsuarioColumnas + @"
-FROM AUGE_SISUSUARIO
-WHERE SISU_ID = :id";
+    public Task<IReadOnlyList<object>> GetUserByIdAsync(long id, CancellationToken cancellationToken)
+        => LeerUsuariosAsync("SELECT" + UsuarioColumnas + DetalleFiltro, "SELECT" + UsuarioColumnasSinF5 + DetalleFiltro, new { id }, cancellationToken);
 
+    /// <summary>T4b (L16): the users screen keeps working before the F5 scripts, without dates; warned once per process.</summary>
+    private async Task<IReadOnlyList<object>> LeerUsuariosAsync(string sql, string sqlSinF5, object? parameters, CancellationToken cancellationToken)
+    {
         using var connection = await OpenConnectionAsync(cancellationToken);
-        var rows = await connection.QueryAsync(sql, new { id });
-        return rows.Select(ToDictionaryObject).ToList();
+        try
+        {
+            var rows = await connection.QueryAsync(new CommandDefinition(sql, parameters, cancellationToken: cancellationToken));
+            return rows.Select(ToDictionaryObject).ToList();
+        }
+        catch (OracleException ex) when (ex.Number == InvalidIdentifierOraCode)
+        {
+            if (missingColumnsWarning.TryFire())
+            {
+                logger.LogWarning(
+                    "Las columnas de fechas de AUGE_SISUSUARIO no existen (ORA-00904): aplique los scripts Database/SeguridadAccesos/F5-T4-SISU_FECHAS.sql y F5-T4-AUDITORIA.sql. Mientras tanto la lista y el detalle de usuarios se muestran sin fechas y los cambios de usuarios fallan sin aplicarse. Este aviso se registra una sola vez por proceso.");
+            }
+
+            var rows = await connection.QueryAsync(new CommandDefinition(sqlSinF5, parameters, cancellationToken: cancellationToken));
+            return rows.Select(ToDictionaryObject).ToList();
+        }
     }
 
     public async Task ResetPassAsync(long id, string newPass, long actorSisuId, CancellationToken cancellationToken)
@@ -241,6 +293,7 @@ WHERE SISU_ID = :id";
 
         using var connection = await OpenConnectionAsync(cancellationToken);
         using var transaction = connection.BeginTransaction();
+        await SuperAdminProteccion.ExigirPermisoSobreObjetivoAsync(connection, transaction, id, actorSisuId, cancellationToken);
         var rowsAffected = await connection.ExecuteAsync(
             new CommandDefinition(sql, new { id, newPass = hashedNewPass }, transaction, cancellationToken: cancellationToken));
 
@@ -248,7 +301,7 @@ WHERE SISU_ID = :id";
         if (rowsAffected > 0)
         {
             await AuditoriaEscritura.InsertarAsync(connection, transaction,
-                new RegistroAuditoria(AuditoriaTipos.ClaveRestablecida, actorSisuId, id, CampoContrasena, null, null), cancellationToken);
+                new RegistroAuditoria(AuditoriaTipos.ClaveRestablecida, actorSisuId, id, CampoContrasena, null, null), logger, cancellationToken);
         }
 
         transaction.Commit();

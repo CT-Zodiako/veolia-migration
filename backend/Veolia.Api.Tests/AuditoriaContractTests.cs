@@ -208,17 +208,51 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
 
     // ---------- Cambios de usuario desde la pantalla de usuarios (RF-F5-3..5, RF-F6-5) ----------
 
-    // Criterio: con un único superadministrador activo, desactivarlo desde la pantalla de usuarios se impide.
+    // Criterio: con un único superadministrador activo, desactivarlo desde la pantalla de usuarios se impide
+    // (the caller is admin and superadmin: since T4b only a superadmin may change a superadmin at all).
     [Fact]
     public async Task UpdateUsuario_DeactivatingLastSuperAdmin_Returns409WithClearMessage()
     {
         var (client, _, _) = Build();
 
         var response = await SendAsync(client, "POST", "/api/v1/auth/updateUsuario",
-            new { id = TestJwt.SuperAdminSisuId, nombre = "Sara", apellido = "Admin", correo = "superadmin@veolia.com", estado = 0 }, TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1));
+            new { id = TestJwt.SuperAdminSisuId, nombre = "Sara", apellido = "Admin", correo = "superadmin@veolia.com", estado = 0 }, TestJwt.Build(TestJwt.AdminSuperAdminSisuId, idSistema: 1));
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal(SuperAdminMensajes.UltimaDesactivacion, (await ReadJsonAsync(response)).GetProperty("message").GetString());
+    }
+
+    // T4b (L17): "Solo un superadmin edita/resetea superadmins" — an admin's write on a superadmin target
+    // answers 403 with a clear message and nothing reaches the repository's write.
+    [Theory]
+    [InlineData("/api/v1/auth/updateUsuario")]
+    [InlineData("/api/v1/auth/resetPass")]
+    [InlineData("/api/v1/auth/setApsxUsuario")]
+    [InlineData("/api/v1/auth/asignarSistema")]
+    [InlineData("/api/v1/auth/uptUserMenu")]
+    public async Task AdminWrite_OnSuperAdminTarget_Returns403WithClearMessage(string url)
+    {
+        var (client, _, _) = Build();
+        factory.Actores.Clear();
+
+        var response = await SendAsync(client, "POST", url, Cuerpo(TestJwt.SuperAdminSisuId), TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(SuperAdminMensajes.ObjetivoProtegido, (await ReadJsonAsync(response)).GetProperty("message").GetString());
+        Assert.Empty(factory.Actores);
+    }
+
+    // The users list marks superadmin rows as protected for a caller who is not superadmin, so the screen
+    // can hide the actions the server would refuse.
+    [Fact]
+    public async Task GetAllUsers_ByAnAdmin_AsksToMarkProtectedRows()
+    {
+        var (client, _, _) = Build();
+
+        var response = await SendAsync(client, "GET", "/api/v1/auth/getAllUsers", null, TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(factory.UsuariosRepository.UltimoMarcarProtegidos);
     }
 
     // Each audited admin change reaches its repository with the acting user (the audit "quién").
@@ -232,18 +266,20 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
     public async Task AdminChange_PassesTheActingUserToTheAuditedRepository(string url, string operacion)
     {
         var (client, _, _) = Build();
-        var body = new
-        {
-            id = 44, sisuId = 44, nombre = "Ada", apellido = "Lovelace", correo = "ada@veolia.com", estado = 1,
-            password = TestPasswords.Compliant(), outAps = Array.Empty<long>(), inAps = new long[] { 2 },
-            asignados = new long[] { 10 }, noAsignados = Array.Empty<long>(), options = new long[] { 11 }, sistema = 1
-        };
+        factory.Actores.Clear();
 
-        var response = await SendAsync(client, "POST", url, body, TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1));
+        var response = await SendAsync(client, "POST", url, Cuerpo(44), TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains($"{operacion}:actor={TestJwt.AdminSisuId}", factory.Actores);
+        Assert.Equal([$"{operacion}:actor={TestJwt.AdminSisuId}"], factory.Actores);
     }
+
+    private static object Cuerpo(long objetivo) => new
+    {
+        id = objetivo, sisuId = objetivo, nombre = "Ada", apellido = "Lovelace", correo = "ada@veolia.com", estado = 1,
+        password = TestPasswords.Compliant(), outAps = Array.Empty<long>(), inAps = new long[] { 2 },
+        asignados = new long[] { 10 }, noAsignados = Array.Empty<long>(), options = new long[] { 11 }, sistema = 1
+    };
 
     // ---------- helpers ----------
 

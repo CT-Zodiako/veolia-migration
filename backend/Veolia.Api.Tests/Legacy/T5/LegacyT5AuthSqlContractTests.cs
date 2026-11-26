@@ -26,7 +26,7 @@ public sealed class LegacyT5AuthSqlContractTests
     {
         var db = new T5AuthRecConnection();
 
-        await new UsuariosRepository(new T5AuthRecFactory(db)).GetAllUsersAsync(default);
+        await new UsuariosRepository(new T5AuthRecFactory(db)).GetAllUsersAsync(false, default);
 
         var (sql, binds) = Assert.Single(db.Commands);
         Assert.Contains("FROM AUGE_SISUSUARIO ORDER BY SISU_APELLIDOS", sql);
@@ -61,9 +61,10 @@ public sealed class LegacyT5AuthSqlContractTests
             table.Columns.Add(column, typeof(string));
         table.Columns.Add("SISU_ESTADO", typeof(decimal));
         table.Rows.Add("Ada", "Byron", "ada@veolia.com", 1m);
-        var db = new T5AuthRecConnection { Result = table };
+        // T4b: the superadmin-target check reads its own row, so each query gets its own answer.
+        var db = new AudRecConnection().Responder("FROM AUGE_SISUSUARIO WHERE SISU_ID = :id FOR UPDATE", table);
 
-        await new UsuariosRepository(new T5AuthRecFactory(db)).UpdateUsuarioAsync(44, "Ada", "Lovelace", "ada@veolia.com", 1, 101, default);
+        await new UsuariosRepository(new AudRecFactory(db)).UpdateUsuarioAsync(44, "Ada", "Lovelace", "ada@veolia.com", 1, 101, default);
 
         var (sql, binds) = db.Commands.Single(c => c.Sql.StartsWith("UPDATE", StringComparison.Ordinal));
         Assert.Matches(@"^UPDATE AUGE_SISUSUARIO SET SISU_NOMBRES = :\w+, SISU_APELLIDOS = :\w+, SISU_CORREO = :\w+, SISU_ESTADO = :\w+, SISU_FECHA_MODIFICACION = SYSDATE WHERE SISU_ID = :\w+$", sql);
@@ -82,8 +83,9 @@ public sealed class LegacyT5AuthSqlContractTests
 
         await new UsuariosRepository(new T5AuthRecFactory(db)).ResetPassAsync(44, newPass, 101, default);
 
-        // F5 (T4): plus the last-change date, then the audit row (AuditoriaEscrituraTests).
-        var (sql, binds) = db.Commands[0];
+        // F5 (T4): plus the last-change date, then the audit row (AuditoriaEscrituraTests); T4b checks the
+        // superadmin target first (SuperAdminProteccionTests).
+        var (sql, binds) = db.Commands.First(c => c.Sql.StartsWith("UPDATE", StringComparison.Ordinal));
         Assert.Matches(@"^UPDATE AUGE_SISUSUARIO SET SISU_PASS = :\w+, SISU_FECHA_MODIFICACION = SYSDATE WHERE SISU_ID = :\w+$", sql);
         Assert.Equal(44L, binds["id"]);
         Assert.True(BCrypt.Net.BCrypt.Verify(newPass, (string)binds["newPass"]!));

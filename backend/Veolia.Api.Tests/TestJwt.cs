@@ -22,6 +22,9 @@ internal static class TestJwt
     /// <summary>User id the stub superadmin repository flags as superadmin (SISU_SUPERADMIN = 1); holds no menu 204.</summary>
     internal const long SuperAdminSisuId = 303;
 
+    /// <summary>T4b: user who is both user admin (menu 204) and superadmin, the only caller that may change a superadmin from the users screen.</summary>
+    internal const long AdminSuperAdminSisuId = 515;
+
     internal static string Build(long sisuId = AdminSisuId, int idSistema = 10)
         => Sign(BuildPayload(sisuId, idSistema, DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds()));
 
