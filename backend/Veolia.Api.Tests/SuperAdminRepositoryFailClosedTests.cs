@@ -431,6 +431,7 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
             new AuthContractMapper(),
             new ConfigurationBuilder().Build(),
             new SuperAdminAuthorization(superAdmin),
+            new NoOpLogAccesoRegistrador(),
             logger)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
@@ -538,5 +539,11 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
             Calls.Enqueue(sisuId);
             return Task.FromResult(isSuperAdmin(sisuId));
         }
+    }
+
+    // F4 access log writes are covered by LogAccesoContractTests; these tests only need a no-op writer.
+    private sealed class NoOpLogAccesoRegistrador : Veolia.Api.Modules.Auth.LogAcceso.ILogAccesoRegistrador
+    {
+        public Task RegistrarAsync(Veolia.Api.Modules.Auth.LogAcceso.RegistroAcceso registro, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }

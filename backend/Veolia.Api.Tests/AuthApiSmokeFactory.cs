@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Veolia.Api.Infrastructure.Data;
 using Veolia.Api.Modules.Auth.Asignaciones;
 using Veolia.Api.Modules.Auth.Login;
+using Veolia.Api.Modules.Auth.LogAcceso;
 using Veolia.Api.Modules.Auth.Menu;
 using Veolia.Api.Modules.Auth.Seguridad;
 using Veolia.Api.Modules.Auth.SuperAdmin;
@@ -31,6 +32,7 @@ public sealed class AuthApiSmokeFactory : WebApplicationFactory<Program>
     internal StubApsRepository ApsRepository { get; } = new();
     internal StubSuperAdminRepository SuperAdminRepository { get; } = new();
     internal StubPoliticaClaveRepository PoliticaClaveRepository { get; } = new();
+    internal StubLogAccesoRepository LogAccesoRepository { get; } = new();
 
     /// <summary>Login e-mail the stub login repository maps to <see cref="TestJwt.SuperAdminSisuId"/>.</summary>
     internal const string SuperAdminCorreo = "superadmin@veolia.com";
@@ -57,6 +59,9 @@ public sealed class AuthApiSmokeFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<IPoliticaClaveRepository>();
             services.AddSingleton<IPoliticaClaveRepository>(PoliticaClaveRepository);
+
+            services.RemoveAll<ILogAccesoRepository>();
+            services.AddSingleton<ILogAccesoRepository>(LogAccesoRepository);
 
             services.RemoveAll<IAsignacionesRepository>();
             services.AddSingleton<IAsignacionesRepository>(AsignacionesRepository);
@@ -303,6 +308,52 @@ internal sealed class StubPoliticaClaveRepository : IPoliticaClaveRepository
         var anterior = Politica;
         Politica = nueva;
         return Task.FromResult(new PoliticaClaveCambio(anterior, nueva, sisuId));
+    }
+}
+
+/// <summary>
+/// AUGE_LOGACCESO as the API sees it (F4): keeps every inserted event, records every query/export
+/// call with its filter so authorization tests can prove a rejected request never reached it, and
+/// answers queries with <see cref="Filas"/>.
+/// </summary>
+internal sealed class StubLogAccesoRepository : ILogAccesoRepository
+{
+    internal ConcurrentQueue<RegistroAcceso> Registros { get; } = new();
+
+    internal ConcurrentQueue<string> Calls { get; } = new();
+
+    internal ConcurrentQueue<(LogAccesoFiltro Filtro, int Pagina, int Tamano)> Consultas { get; } = new();
+
+    internal ConcurrentQueue<(LogAccesoFiltro Filtro, int MaxFilas)> Exportaciones { get; } = new();
+
+    internal IReadOnlyList<LogAccesoFila> Filas { get; set; } =
+    [
+        new LogAccesoFila(2, new DateTime(2026, 11, 20, 9, 30, 5), LogAccesoEventos.Login, LogAccesoResultados.Fallido,
+            LogAccesoMotivos.ClaveIncorrecta, 202, "=HYPERLINK(\"x\")", false, 1, "10.0.0.7", "Mozilla/5.0; \"test\""),
+        new LogAccesoFila(1, new DateTime(2026, 11, 20, 9, 0, 0), LogAccesoEventos.Login, LogAccesoResultados.Exitoso,
+            null, 303, "superadmin@veolia.com", true, 1, "10.0.0.8", "Firefox")
+    ];
+
+    internal long Total { get; set; } = 42;
+
+    public Task InsertarAsync(RegistroAcceso registro, CancellationToken cancellationToken)
+    {
+        Registros.Enqueue(registro);
+        return Task.CompletedTask;
+    }
+
+    public Task<LogAccesoPagina> ConsultarAsync(LogAccesoFiltro filtro, int pagina, int tamanoPagina, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue("Consultar");
+        Consultas.Enqueue((filtro, pagina, tamanoPagina));
+        return Task.FromResult(new LogAccesoPagina(Filas, Total));
+    }
+
+    public Task<IReadOnlyList<LogAccesoFila>> ExportarAsync(LogAccesoFiltro filtro, int maxFilas, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue("Exportar");
+        Exportaciones.Enqueue((filtro, maxFilas));
+        return Task.FromResult(Filas);
     }
 }
 

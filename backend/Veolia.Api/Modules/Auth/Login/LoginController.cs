@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Veolia.Api.Infrastructure.Auth;
+using Veolia.Api.Modules.Auth.LogAcceso;
 
 namespace Veolia.Api.Modules.Auth.Login;
 
@@ -11,16 +12,28 @@ public class LoginController(
     AuthContractMapper contractMapper,
     IConfiguration configuration,
     ISuperAdminAuthorization superAdminAuthorization,
+    ILogAccesoRegistrador logAcceso,
     ILogger<LoginController> logger) : ControllerBase
 {
+    private const string InvalidCredentialsMessage = "Correo o contraseña inválida";
+
     [HttpPost("validate-credentials")]
     public async Task<IActionResult> ValidateCredentials([FromBody] ValidateCredentialsRequest request, CancellationToken cancellationToken)
     {
         Response.Headers.CacheControl = "no-store";
-        var sistemas = await loginRepository.ValidateCredentialsAsync(request.correo, request.pass, cancellationToken);
-        return sistemas is null
-            ? Unauthorized(contractMapper.MapLoginError(401, "Correo o contraseña inválida"))
-            : Ok(sistemas);
+        var validacion = loginRepository is ILoginMotivoRepository conMotivo
+            ? await conMotivo.ValidarCredencialesAsync(request.correo, request.pass, cancellationToken)
+            : new ValidacionCredencialesResult(await loginRepository.ValidateCredentialsAsync(request.correo, request.pass, cancellationToken));
+        if (validacion.Sistemas is null)
+        {
+            // F4 (RF-F4-2): first step of the login screen, so a rejected attempt is a failed login.
+            // A success here issues no session and is logged by /login instead.
+            await RegistrarLoginAsync(LogAccesoResultados.Fallido, validacion.Motivo, validacion.SisuIdIntento,
+                request.correo, superAdmin: false, idSistema: null, cancellationToken);
+            return Unauthorized(contractMapper.MapLoginError(401, InvalidCredentialsMessage));
+        }
+
+        return Ok(validacion.Sistemas);
     }
 
     [HttpPost("login")]
@@ -30,9 +43,12 @@ public class LoginController(
 
         if (result is not LoginRepositoryResult loginResult)
         {
-            return Unauthorized(contractMapper.MapLoginError(401, "Correo o contraseña inválida"));
+            await RegistrarLoginAsync(LogAccesoResultados.Fallido, null, null, request.correo, false, request.idSistema, cancellationToken);
+            return Unauthorized(contractMapper.MapLoginError(401, InvalidCredentialsMessage));
         }
 
+        long? sisuIdSesion = null;
+        var esSuperAdmin = false;
         if (loginResult.Kind == LoginOutcomeKind.Success && loginResult.Usuario is Dictionary<string, object?> usuario)
         {
             var supportCorreo = configuration["Support:Correo"];
@@ -41,10 +57,16 @@ public class LoginController(
 
             // F6: additive flag so the frontend can show superadmin-only menus. It only drives the UI;
             // every superadmin endpoint still checks the flag server-side (ISuperAdminAuthorization).
-            usuario["esSuperAdmin"] = await ReadEsSuperAdminAsync(usuario, cancellationToken);
+            if (TryReadSisuId(usuario, out var sisuId))
+            {
+                sisuIdSesion = sisuId;
+                esSuperAdmin = await ReadEsSuperAdminAsync(sisuId, cancellationToken);
+            }
+
+            usuario["esSuperAdmin"] = esSuperAdmin;
         }
 
-        return loginResult.Kind switch
+        IActionResult response = loginResult.Kind switch
         {
             LoginOutcomeKind.Success when loginResult.Usuario is not null && loginResult.Sistema is not null && !string.IsNullOrWhiteSpace(loginResult.AuthToken)
                 => Ok(contractMapper.MapLoginSuccess(loginResult.Usuario, loginResult.AuthToken!, loginResult.Sistema, loginResult.Message)),
@@ -57,6 +79,20 @@ public class LoginController(
 
             _ => StatusCode(StatusCodes.Status500InternalServerError, contractMapper.MapLoginError(500, "Error de autenticación"))
         };
+
+        // F4 (RF-F4-1, RF-F4-2) and F6 (RF-F6-7): one event per attempt, after the outcome is known.
+        // A session is only "exitoso" when a token is actually returned.
+        if (response is OkObjectResult)
+        {
+            await RegistrarLoginAsync(LogAccesoResultados.Exitoso, null, sisuIdSesion, request.correo, esSuperAdmin, request.idSistema, cancellationToken);
+        }
+        else
+        {
+            await RegistrarLoginAsync(LogAccesoResultados.Fallido, loginResult.Motivo, loginResult.SisuIdIntento ?? sisuIdSesion,
+                request.correo, false, request.idSistema, cancellationToken);
+        }
+
+        return response;
     }
 
     [HttpPost("switchSistema")]
@@ -105,19 +141,23 @@ public class LoginController(
         }
 
         var response = await loginRepository.LogoutAsync(tokenContext.SisuId, token, cancellationToken);
+
+        // F4 (RF-F4-3): the session ended (dead token stored). The e-mail is filled from the user by the insert.
+        await logAcceso.RegistrarAsync(LogAccesoCliente.Registro(HttpContext, LogAccesoEventos.Logout, LogAccesoResultados.Exitoso,
+            null, tokenContext.SisuId, null, false, tokenContext.IdSistema), cancellationToken);
         return Ok(response);
     }
+
+    // Never throws nor blocks: see LogAccesoRegistrador (RF-F4-10).
+    private Task RegistrarLoginAsync(string resultado, LoginMotivoFallo? motivo, long? sisuId, string? correo, bool superAdmin, int? idSistema, CancellationToken cancellationToken)
+        => logAcceso.RegistrarAsync(LogAccesoCliente.Registro(HttpContext, LogAccesoEventos.Login, resultado,
+            LogAccesoMotivos.Desde(motivo), sisuId, correo, superAdmin, idSistema), cancellationToken);
 
     // T1b (review advisory R3-001): the flag is UI-only, so a failing lookup must not block login.
     // It degrades to false with a warning (SISU_ID only, no e-mail); a cancelled request still
     // propagates. The server-side guard stays fail-closed and keeps propagating errors.
-    private async Task<bool> ReadEsSuperAdminAsync(Dictionary<string, object?> usuario, CancellationToken cancellationToken)
+    private async Task<bool> ReadEsSuperAdminAsync(long sisuId, CancellationToken cancellationToken)
     {
-        if (!TryReadSisuId(usuario, out var sisuId))
-        {
-            return false;
-        }
-
         try
         {
             return await superAdminAuthorization.IsSuperAdminAsync(sisuId, cancellationToken);

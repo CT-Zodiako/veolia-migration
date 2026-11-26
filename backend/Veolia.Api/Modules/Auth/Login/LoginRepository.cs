@@ -1,11 +1,12 @@
 using Dapper;
+using System.Globalization;
 using System.Data.Common;
 using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Infrastructure.Data;
 
 namespace Veolia.Api.Modules.Auth.Login;
 
-public class LoginRepository(IOracleConnectionFactory connectionFactory, IConfiguration configuration) : ILoginRepository
+public class LoginRepository(IOracleConnectionFactory connectionFactory, IConfiguration configuration) : ILoginRepository, ILoginMotivoRepository
 {
     public async Task<IReadOnlyList<object>> GetSistemasByCorreoAsync(string correo, CancellationToken cancellationToken)
     {
@@ -27,10 +28,18 @@ ORDER BY s.SIST_NOMBRE";
         return rows.Select(ToDictionaryObject).ToList();
     }
 
-    private static async Task<Dictionary<string, object?>?> ValidateUserAsync(System.Data.IDbConnection connection, string correo, string pass, CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(correo) || string.IsNullOrEmpty(pass)) return null;
+    private const string InvalidCredentialsMessage = "Correo o contraseña inválida";
 
+    /// <summary>User after a password check plus, when rejected, why (F4 RF-F4-2, only for the access log).</summary>
+    private sealed record UserValidation(Dictionary<string, object?>? User, LoginMotivoFallo? Motivo, long? SisuIdIntento);
+
+    private static async Task<UserValidation> ValidateUserAsync(System.Data.IDbConnection connection, string correo, string pass, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(correo)) return new(null, LoginMotivoFallo.UsuarioInexistente, null);
+
+        // F4: inactive users are read too so the access log can tell "usuario inactivo" from
+        // "usuario inexistente"; they are still rejected below. The active row wins when an e-mail is
+        // duplicated, as with the former SISU_ESTADO = 1 filter.
         const string userSql = @"
 SELECT
     SISU_ID,
@@ -41,33 +50,48 @@ SELECT
     SISU_ESTADO
 FROM AUGE_SISUSUARIO
 WHERE LOWER(SISU_CORREO) = LOWER(:correo)
-  AND SISU_ESTADO = 1";
+ORDER BY CASE WHEN SISU_ESTADO = 1 THEN 0 ELSE 1 END";
 
         var userRow = await connection.QueryFirstOrDefaultAsync(new CommandDefinition(userSql, new { correo }, cancellationToken: cancellationToken));
-        if (userRow is null) return null;
+        if (userRow is null) return new(null, LoginMotivoFallo.UsuarioInexistente, null);
 
         var user = ToDictionary(userRow);
+        var sisuId = ReadLong(user, "SISU_ID");
+        if (sisuId <= 0) return new(null, LoginMotivoFallo.UsuarioInexistente, null);
+
         user.TryGetValue("SISU_PASS", out object? storedHashObj);
         var storedHash = storedHashObj as string;
-        if (string.IsNullOrWhiteSpace(storedHash)) return null;
-        try
+        if (string.IsNullOrEmpty(pass) || string.IsNullOrWhiteSpace(storedHash) || !PasswordMatches(pass, storedHash))
         {
-            if (!BCrypt.Net.BCrypt.Verify(pass, storedHash)) return null;
+            return new(null, LoginMotivoFallo.ClaveIncorrecta, sisuId);
         }
-        catch (BCrypt.Net.SaltParseException)
+
+        if (ReadLong(user, "SISU_ESTADO") != 1)
         {
-            return null;
+            return new(null, LoginMotivoFallo.UsuarioInactivo, sisuId);
         }
 
         user.Remove("SISU_PASS");
-        return ReadLong(user, "SISU_ID") > 0 ? user : null;
+        return new(user, null, sisuId);
     }
 
-    public async Task<IReadOnlyList<object>?> ValidateCredentialsAsync(string correo, string pass, CancellationToken cancellationToken)
+    private static bool PasswordMatches(string pass, string storedHash)
+    {
+        try
+        {
+            return BCrypt.Net.BCrypt.Verify(pass, storedHash);
+        }
+        catch (BCrypt.Net.SaltParseException)
+        {
+            return false;
+        }
+    }
+
+    public async Task<ValidacionCredencialesResult> ValidarCredencialesAsync(string correo, string pass, CancellationToken cancellationToken)
     {
         using var connection = await OpenConnectionAsync(cancellationToken);
-        var user = await ValidateUserAsync(connection, correo, pass, cancellationToken);
-        if (user is null) return null;
+        var validation = await ValidateUserAsync(connection, correo, pass, cancellationToken);
+        if (validation.User is null) return new(null, validation.Motivo, validation.SisuIdIntento);
 
         const string sql = @"
 SELECT DISTINCT s.SIST_ID, s.SIST_NOMBRE
@@ -78,24 +102,29 @@ WHERE us.USUA_ID = :sisuId
   AND s.SIST_ESTADO = 1
 ORDER BY s.SIST_NOMBRE";
         var rows = await connection.QueryAsync(new CommandDefinition(sql,
-            new { sisuId = ReadLong(user, "SISU_ID") }, cancellationToken: cancellationToken));
-        return rows.Select(ToDictionaryObject).ToList();
+            new { sisuId = validation.SisuIdIntento!.Value }, cancellationToken: cancellationToken));
+        return new(rows.Select(ToDictionaryObject).ToList());
     }
+
+    public async Task<IReadOnlyList<object>?> ValidateCredentialsAsync(string correo, string pass, CancellationToken cancellationToken)
+        => (await ValidarCredencialesAsync(correo, pass, cancellationToken)).Sistemas;
 
     public async Task<object?> LoginAsync(string correo, string pass, int idSistema, CancellationToken cancellationToken)
     {
         using var connection = await OpenConnectionAsync(cancellationToken);
-        var user = await ValidateUserAsync(connection, correo, pass, cancellationToken);
-        var sisuId = user is null ? 0 : ReadLong(user, "SISU_ID");
-        if (sisuId <= 0)
+        var validation = await ValidateUserAsync(connection, correo, pass, cancellationToken);
+        if (validation.User is not { } user)
         {
-            return new LoginRepositoryResult(LoginOutcomeKind.InvalidCredentials, "Correo o contraseña inválida");
+            return new LoginRepositoryResult(LoginOutcomeKind.InvalidCredentials, InvalidCredentialsMessage,
+                Motivo: validation.Motivo, SisuIdIntento: validation.SisuIdIntento);
         }
 
+        var sisuId = validation.SisuIdIntento!.Value;
         var sistemaRow = await GetSistemaParaUsuarioAsync(connection, sisuId, idSistema);
         if (sistemaRow is null)
         {
-            return new LoginRepositoryResult(LoginOutcomeKind.InvalidSystem, "Sistema no encontrado para el usuario");
+            return new LoginRepositoryResult(LoginOutcomeKind.InvalidSystem, "Sistema no encontrado para el usuario",
+                Motivo: LoginMotivoFallo.SistemaNoAsignado, SisuIdIntento: sisuId);
         }
 
         var sistema = ToDictionaryObject(sistemaRow);
@@ -209,14 +238,35 @@ ORDER BY SIST_NOMBRE";
             return 0;
         }
 
-        return value switch
+        // T3 verifier A1: Oracle NUMBER can reach Dapper as any numeric CLR type (decimal, short, byte,
+        // double...). Any integral value is read; fractional, out-of-range or non-numeric values give 0,
+        // which callers treat as "missing" (unknown user / not active).
+        switch (value)
         {
-            long v => v,
-            int v => v,
-            decimal v => (long)v,
-            string v when long.TryParse(v, out var parsed) => parsed,
-            _ => 0
-        };
+            case long v:
+                return v;
+            case int v:
+                return v;
+            case string v:
+                return long.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed : 0;
+        }
+
+        if (value is not IConvertible convertible || convertible.GetTypeCode() is < TypeCode.SByte or > TypeCode.Decimal)
+        {
+            return 0;
+        }
+
+        decimal number;
+        try
+        {
+            number = convertible.ToDecimal(CultureInfo.InvariantCulture);
+        }
+        catch (Exception ex) when (ex is OverflowException or FormatException or InvalidCastException)
+        {
+            return 0;
+        }
+
+        return number == decimal.Truncate(number) && number >= long.MinValue && number <= long.MaxValue ? (long)number : 0;
     }
 
     private string BuildParityJwtToken(long sisuId, int idSistema)
