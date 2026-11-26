@@ -1,6 +1,5 @@
 using System.Data;
 using System.Data.Common;
-using System.Text;
 using Dapper;
 using Oracle.ManagedDataAccess.Client;
 using Veolia.Api.Infrastructure.Auth;
@@ -131,7 +130,7 @@ VALUES (SAUGE_LOGACCESO.NEXTVAL, SYSTIMESTAMP, :evento, :resultado, :motivo, :si
         if (!string.IsNullOrWhiteSpace(filtro.Usuario))
         {
             conditions.Add(@"LOWER(LOAC_CORREO) LIKE :usuario ESCAPE '\'");
-            parameters.Add("usuario", "%" + EscapeLike(filtro.Usuario.Trim().ToLowerInvariant()) + "%");
+            parameters.Add("usuario", ConsultaSuperAdmin.PatronContiene(filtro.Usuario));
         }
 
         if (!string.IsNullOrWhiteSpace(filtro.Resultado))
@@ -141,22 +140,6 @@ VALUES (SAUGE_LOGACCESO.NEXTVAL, SYSTIMESTAMP, :evento, :resultado, :motivo, :si
         }
 
         return (conditions.Count == 0 ? string.Empty : " WHERE " + string.Join(" AND ", conditions), parameters);
-    }
-
-    private static string EscapeLike(string value)
-    {
-        var builder = new StringBuilder(value.Length);
-        foreach (var c in value)
-        {
-            if (c is '\\' or '%' or '_')
-            {
-                builder.Append('\\');
-            }
-
-            builder.Append(c);
-        }
-
-        return builder.ToString();
     }
 
     private static LogAccesoFila ToFila(dynamic row)

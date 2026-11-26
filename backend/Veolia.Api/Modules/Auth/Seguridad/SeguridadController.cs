@@ -70,8 +70,8 @@ public class SeguridadController(
             return Unauthorized(new { message = "No Autorizado!" });
         }
 
-        // RF-F2-9 (audit of the change) is written by the F5 audit (odd/tasks/seguridad.md T4) from the
-        // returned previous/new values; the password itself is never part of it.
+        // RF-F2-9: the repository audits each changed parameter (previous/new value, acting admin,
+        // date-time) in the same transaction as the change (odd/tasks/seguridad.md T4).
         var cambio = await politicaClaveRepository.UpdateAsync(
             new PoliticaClave(longitudMinima, exigirNumeros, exigirEspecial), caller.SisuId, cancellationToken);
 

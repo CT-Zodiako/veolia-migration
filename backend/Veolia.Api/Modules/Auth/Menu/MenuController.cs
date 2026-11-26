@@ -79,7 +79,12 @@ public class MenuController(
             return denied;
         }
 
-        var response = await menuRepository.UptUserMenuAsync(request.id, request.options, request.sistema, cancellationToken);
+        if (!AuthTokenContextAccessor.TryReadCaller(Request, out var caller))
+        {
+            return Unauthorized(new { message = "No Autorizado!" });
+        }
+
+        var response = await menuRepository.UptUserMenuAsync(request.id, request.options, request.sistema, caller.SisuId, cancellationToken);
         return Ok(response);
     }
 

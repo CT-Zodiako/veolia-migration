@@ -21,7 +21,7 @@ public sealed record PoliticaClave(int LongitudMinima, bool ExigirNumeros, bool 
 }
 
 /// <summary>
-/// Result of a policy update: previous and new values plus the acting user, so the F5 audit
-/// (RF-F2-9, delivered with odd/tasks/seguridad.md T4) can record them without re-reading.
+/// Result of a policy update: previous and new values plus the acting user. The F5 audit rows
+/// (RF-F2-9, odd/tasks/seguridad.md T4) are written by the repository in the same transaction.
 /// </summary>
 public sealed record PoliticaClaveCambio(PoliticaClave Anterior, PoliticaClave Nueva, long SisuId);

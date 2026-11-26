@@ -1,5 +1,6 @@
 using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Modules.Auth.Asignaciones;
+using Veolia.Api.Modules.Auth.Auditoria;
 using Veolia.Api.Modules.Auth.Login;
 using Veolia.Api.Modules.Auth.LogAcceso;
 using Veolia.Api.Modules.Auth.Menu;
@@ -12,7 +13,8 @@ namespace Veolia.Api.Modules.Auth;
 /// <summary>
 /// Auth module: login y selección de sistema, CRUD de usuarios y cambio/reset de
 /// clave, menú por permisos, asignaciones de APS/sistemas por usuario, perfil
-/// superadministrador (F6), política de contraseñas del Módulo de Seguridad (F2) y logs de acceso (F4) backed by the Oracle store. The module owns its controllers, repositories, contracts,
+/// superadministrador (F6), política de contraseñas del Módulo de Seguridad (F2), logs de acceso (F4) y
+/// auditoría de cambios (F5) backed by the Oracle store. The module owns its controllers, repositories, contracts,
 /// contract mapper and DI registration.
 /// </summary>
 public static class AuthModule
@@ -29,6 +31,8 @@ public static class AuthModule
         services.AddScoped<IPoliticaClaveRepository, PoliticaClaveRepository>();
         services.AddScoped<ILogAccesoRepository, LogAccesoRepository>();
         services.AddScoped<ILogAccesoRegistrador, LogAccesoRegistrador>();
+        services.AddScoped<IAuditoriaRepository, AuditoriaRepository>();
+        services.AddScoped<ISuperAdminPerfilRepository, SuperAdminPerfilRepository>();
         services.AddScoped<AuthContractMapper>();
         return services;
     }

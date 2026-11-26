@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Modules.Auth.Seguridad;
+using Veolia.Api.Modules.Auth.SuperAdmin;
 
 namespace Veolia.Api.Modules.Auth.Usuarios;
 
@@ -28,12 +29,18 @@ public class UsuariosController(
             return BadRequest(new { message = PoliticaClaveValidator.MensajeRechazo(incumplimientos), incumplimientos });
         }
 
+        if (!AuthTokenContextAccessor.TryReadCaller(Request, out var caller))
+        {
+            return Unauthorized(new { message = "No Autorizado!" });
+        }
+
         var result = await usuariosRepository.RegistroAsync(
             request.nombre,
             request.apellido,
             request.correo,
             request.password!,
             request.estado,
+            caller.SisuId,
             cancellationToken);
 
         if (result.IsDuplicateEmail)
@@ -52,13 +59,25 @@ public class UsuariosController(
             return denied;
         }
 
+        if (!AuthTokenContextAccessor.TryReadCaller(Request, out var caller))
+        {
+            return Unauthorized(new { message = "No Autorizado!" });
+        }
+
         var result = await usuariosRepository.UpdateUsuarioAsync(
             request.id,
             request.nombre,
             request.apellido,
             request.correo,
             request.estado,
+            caller.SisuId,
             cancellationToken);
+
+        // F6 RF-F6-5: the last active superadmin cannot be deactivated from the users screen either.
+        if (result.IsUltimoSuperAdmin)
+        {
+            return Conflict(new { message = SuperAdminMensajes.UltimaDesactivacion });
+        }
 
         if (result.IsDuplicateEmail)
         {
@@ -128,7 +147,12 @@ public class UsuariosController(
         // F2 (RF-F2-5): the generated password complies with the active policy.
         var politica = await politicaClaveRepository.GetAsync(cancellationToken);
         var newPass = PoliticaClaveGenerador.Generar(politica);
-        await usuariosRepository.ResetPassAsync(request.id, newPass, cancellationToken);
+        if (!AuthTokenContextAccessor.TryReadCaller(Request, out var caller))
+        {
+            return Unauthorized(new { message = "No Autorizado!" });
+        }
+
+        await usuariosRepository.ResetPassAsync(request.id, newPass, caller.SisuId, cancellationToken);
         return Content(contractMapper.MapResetPassPlainText(newPass), "text/plain");
     }
 

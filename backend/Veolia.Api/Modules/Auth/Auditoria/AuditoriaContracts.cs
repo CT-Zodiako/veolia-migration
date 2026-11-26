@@ -1,0 +1,93 @@
+namespace Veolia.Api.Modules.Auth.Auditoria;
+
+/// <summary>
+/// F5 Auditoría (docs/requerimientos-seguridad-accesos.md §7, odd/tasks/seguridad.md S4): values stored
+/// in AUGE_AUDITORIA.AUDI_TIPO (Database/SeguridadAccesos/F5-T4-AUDITORIA.sql).
+/// </summary>
+public static class AuditoriaTipos
+{
+    public const string UsuarioCreado = "USUARIO_CREADO";
+    public const string UsuarioModificado = "USUARIO_MODIFICADO";
+    public const string UsuarioActivado = "USUARIO_ACTIVADO";
+    public const string UsuarioDesactivado = "USUARIO_DESACTIVADO";
+    public const string ClaveRestablecida = "CLAVE_RESTABLECIDA";
+    public const string ClaveCambiada = "CLAVE_CAMBIADA";
+    public const string AsignacionSistemas = "ASIGNACION_SISTEMAS";
+    public const string AsignacionMenus = "ASIGNACION_MENUS";
+    public const string AsignacionAps = "ASIGNACION_APS";
+    public const string PoliticaClave = "POLITICA_CLAVE";
+    public const string SuperAdminOtorgado = "SUPERADMIN_OTORGADO";
+    public const string SuperAdminRetirado = "SUPERADMIN_RETIRADO";
+
+    // Extension point for F1 Roles (RF-F5-7, waits for D1/D2): role creation/edition/activation/
+    // deactivation and role assignment/removal are added here (e.g. ROL_CREADO, ROL_ASIGNADO) and
+    // written through AuditoriaEscritura in the transaction of the role change; the table needs no change.
+
+    private static readonly IReadOnlyDictionary<string, string> Etiquetas = new Dictionary<string, string>
+    {
+        [UsuarioCreado] = "Usuario creado",
+        [UsuarioModificado] = "Usuario modificado",
+        [UsuarioActivado] = "Usuario activado",
+        [UsuarioDesactivado] = "Usuario desactivado",
+        [ClaveRestablecida] = "Contraseña restablecida por el administrador",
+        [ClaveCambiada] = "Contraseña cambiada por el usuario",
+        [AsignacionSistemas] = "Asignación de sistemas",
+        [AsignacionMenus] = "Asignación de menús",
+        [AsignacionAps] = "Asignación de APS",
+        [PoliticaClave] = "Política de contraseñas",
+        [SuperAdminOtorgado] = "Perfil superadministrador otorgado",
+        [SuperAdminRetirado] = "Perfil superadministrador retirado"
+    };
+
+    public static IReadOnlyList<string> Todos { get; } = Etiquetas.Keys.ToList();
+
+    /// <summary>Spanish label for screens and exports; unknown codes are shown as stored.</summary>
+    public static string Etiqueta(string tipo) => Etiquetas.TryGetValue(tipo, out var etiqueta) ? etiqueta : tipo;
+}
+
+/// <summary>
+/// One audit row (RF-F5-8): who (<see cref="ActorSisuId"/>), target user, change type, what changed
+/// (<see cref="Campo"/>) and readable previous/new values; the date-time is set by the insert. There is
+/// no password field and callers never pass a password or hash as a value (RNF seguridad).
+/// </summary>
+public sealed record RegistroAuditoria(
+    string Tipo,
+    long ActorSisuId,
+    long? ObjetivoSisuId,
+    string Campo,
+    string? ValorAnterior,
+    string? ValorNuevo);
+
+/// <summary>Query filters (RF-F5-10). <see cref="Usuario"/> is the acting user's e-mail (contains).</summary>
+public sealed record AuditoriaFiltro(
+    DateTime? Desde,
+    DateTime? HastaExclusivo,
+    string? Usuario,
+    string? Tipo);
+
+public sealed record AuditoriaFila(
+    long Id,
+    DateTime Fecha,
+    string Tipo,
+    long ActorSisuId,
+    string? ActorCorreo,
+    long? ObjetivoSisuId,
+    string? ObjetivoCorreo,
+    string Campo,
+    string? ValorAnterior,
+    string? ValorNuevo);
+
+public sealed record AuditoriaPagina(IReadOnlyList<AuditoriaFila> Filas, long Total);
+
+/// <summary>
+/// Read side of the insert-only audit (RF-F5-10, -11). Rows are written only by
+/// <see cref="AuditoriaEscritura"/> inside the transaction of each change; there is no update or delete.
+/// </summary>
+public interface IAuditoriaRepository
+{
+    /// <summary>Newest first; <paramref name="pagina"/> is 1-based.</summary>
+    Task<AuditoriaPagina> ConsultarAsync(AuditoriaFiltro filtro, int pagina, int tamanoPagina, CancellationToken cancellationToken);
+
+    /// <summary>Newest first, at most <paramref name="maxFilas"/> rows.</summary>
+    Task<IReadOnlyList<AuditoriaFila>> ExportarAsync(AuditoriaFiltro filtro, int maxFilas, CancellationToken cancellationToken);
+}

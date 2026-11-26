@@ -4,6 +4,7 @@ using System.Data;
 using System.Data.Common;
 using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Infrastructure.Data;
+using Veolia.Api.Modules.Auth.Auditoria;
 
 namespace Veolia.Api.Modules.Auth.Seguridad;
 
@@ -92,8 +93,34 @@ VALUES (1, :longitudMinima, :exigirNumeros, :exigirEspecial, :sisuId, SYSDATE)";
             anterior = await WriteAsync(connection, transaction, parameters, cancellationToken);
         }
 
+        // RF-F2-9 / RF-F5-9: one audit row per changed parameter, in the same transaction as the change.
+        foreach (var (campo, valorAnterior, valorNuevo) in CambiosAuditables(anterior, nueva))
+        {
+            await AuditoriaEscritura.InsertarAsync(connection, transaction,
+                new RegistroAuditoria(AuditoriaTipos.PoliticaClave, sisuId, null, campo, valorAnterior, valorNuevo), cancellationToken);
+        }
+
         transaction.Commit();
         return new PoliticaClaveCambio(anterior, nueva, sisuId);
+    }
+
+    private static IEnumerable<(string Campo, string Anterior, string Nuevo)> CambiosAuditables(PoliticaClave anterior, PoliticaClave nueva)
+    {
+        if (anterior.LongitudMinima != nueva.LongitudMinima)
+        {
+            yield return ("Longitud mínima", anterior.LongitudMinima.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                nueva.LongitudMinima.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        if (anterior.ExigirNumeros != nueva.ExigirNumeros)
+        {
+            yield return ("Exigir números", AuditoriaEscritura.SiNo(anterior.ExigirNumeros), AuditoriaEscritura.SiNo(nueva.ExigirNumeros));
+        }
+
+        if (anterior.ExigirEspecial != nueva.ExigirEspecial)
+        {
+            yield return ("Exigir carácter especial", AuditoriaEscritura.SiNo(anterior.ExigirEspecial), AuditoriaEscritura.SiNo(nueva.ExigirEspecial));
+        }
     }
 
     /// <summary>Locks the row (or finds it missing), then updates or inserts it; returns the previous values.</summary>

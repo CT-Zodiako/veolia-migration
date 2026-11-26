@@ -30,7 +30,12 @@ public class AsignacionesController(
             return denied;
         }
 
-        var response = await asignacionesRepository.SetApsxUsuarioAsync(request.id, request.outAps, request.inAps, cancellationToken);
+        if (!AuthTokenContextAccessor.TryReadCaller(Request, out var caller))
+        {
+            return Unauthorized(new { message = "No Autorizado!" });
+        }
+
+        var response = await asignacionesRepository.SetApsxUsuarioAsync(request.id, request.outAps, request.inAps, caller.SisuId, cancellationToken);
         var mapped = contractMapper.MapSetApsxUsuarioResult(response);
 
         return mapped is null
@@ -58,7 +63,12 @@ public class AsignacionesController(
             return denied;
         }
 
-        var message = await asignacionesRepository.AsignarSistemaAsync(request.sisuId, request.asignados, request.noAsignados, cancellationToken);
+        if (!AuthTokenContextAccessor.TryReadCaller(Request, out var caller))
+        {
+            return Unauthorized(new { message = "No Autorizado!" });
+        }
+
+        var message = await asignacionesRepository.AsignarSistemaAsync(request.sisuId, request.asignados, request.noAsignados, caller.SisuId, cancellationToken);
         return Ok(contractMapper.MapAsignarSistemaSuccess(message));
     }
 }

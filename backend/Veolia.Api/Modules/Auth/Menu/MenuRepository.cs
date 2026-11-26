@@ -1,6 +1,7 @@
 using Dapper;
 using System.Data.Common;
 using Veolia.Api.Infrastructure.Data;
+using Veolia.Api.Modules.Auth.Auditoria;
 
 namespace Veolia.Api.Modules.Auth.Menu;
 
@@ -93,7 +94,17 @@ ORDER BY um.MENU_ID";
         return rows.ToList();
     }
 
-    public async Task<object?> UptUserMenuAsync(long id, IReadOnlyList<long> options, int sistema, CancellationToken cancellationToken)
+    // F5: active options of the user in the system, read before and after the change for the audit row.
+    private const string MenusActivosSql = @"
+SELECT um.MENU_ID
+FROM AUGE_USUAMENU um
+INNER JOIN AUGE_MENU m ON m.MENU_ID = um.MENU_ID
+WHERE um.SISU_ID = :id
+  AND um.USME_ESTADO = 1
+  AND m.MENU_SISTEMA = :sistema
+ORDER BY um.MENU_ID";
+
+    public async Task<object?> UptUserMenuAsync(long id, IReadOnlyList<long> options, int sistema, long actorSisuId, CancellationToken cancellationToken)
     {
         const string disableSql = @"
 UPDATE AUGE_USUAMENU
@@ -119,15 +130,22 @@ WHEN NOT MATCHED THEN
     VALUES (SAUGE_USUAMENU.NEXTVAL, src.SISU_ID, src.MENU_ID, 1)";
 
         using var connection = await OpenConnectionAsync(cancellationToken);
+        using var transaction = connection.BeginTransaction();
+        var antes = await AuditoriaEscritura.LeerIdsAsync(connection, transaction, MenusActivosSql, new { id, sistema }, cancellationToken);
 
         var rowsAffected = await connection.ExecuteAsync(
-            new CommandDefinition(disableSql, new { id, sistema }, cancellationToken: cancellationToken));
+            new CommandDefinition(disableSql, new { id, sistema }, transaction, cancellationToken: cancellationToken));
 
         foreach (var menuId in options.Distinct())
         {
             rowsAffected += await connection.ExecuteAsync(
-                new CommandDefinition(mergeSelectedSql, new { id, menuId }, cancellationToken: cancellationToken));
+                new CommandDefinition(mergeSelectedSql, new { id, menuId }, transaction, cancellationToken: cancellationToken));
         }
+
+        var despues = await AuditoriaEscritura.LeerIdsAsync(connection, transaction, MenusActivosSql, new { id, sistema }, cancellationToken);
+        await AuditoriaEscritura.AuditarAsignacionAsync(connection, transaction, AuditoriaTipos.AsignacionMenus, actorSisuId, id,
+            $"Menús del sistema {sistema}", antes, despues, cancellationToken);
+        transaction.Commit();
 
         return new { rowsAffected };
     }

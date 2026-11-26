@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using Microsoft.AspNetCore.Mvc;
 using Veolia.Api.Infrastructure.Auth;
 
@@ -17,17 +16,17 @@ public class LogAccesoController(
     ILogAccesoRepository logAccesoRepository,
     ISuperAdminAuthorization superAdminAuthorization) : ControllerBase
 {
-    public const int TamanoPaginaPorDefecto = 10;
-    public const int TamanoPaginaMaximo = 100;
+    public const int TamanoPaginaPorDefecto = ConsultaSuperAdmin.TamanoPaginaPorDefecto;
+    public const int TamanoPaginaMaximo = ConsultaSuperAdmin.TamanoPaginaMaximo;
     public const int MaxFilasExportacion = 10000;
     public const string TruncadoHeader = "X-Logs-Truncado";
 
-    public const string FechaInvalidaMessage = "Las fechas deben tener el formato AAAA-MM-DD";
-    public const string RangoInvalidoMessage = "La fecha desde no puede ser posterior a la fecha hasta";
-    public const string HastaFueraDeRangoMessage = "La fecha hasta está fuera del rango permitido";
+    public const string FechaInvalidaMessage = ConsultaSuperAdmin.FechaInvalidaMessage;
+    public const string RangoInvalidoMessage = ConsultaSuperAdmin.RangoInvalidoMessage;
+    public const string HastaFueraDeRangoMessage = ConsultaSuperAdmin.HastaFueraDeRangoMessage;
     public const string ResultadoInvalidoMessage = "El resultado debe ser EXITOSO o FALLIDO";
-    public const string PaginaInvalidaMessage = "La página debe ser un número mayor o igual a 1";
-    public static readonly string TamanoInvalidoMessage = $"El tamaño de página debe estar entre 1 y {TamanoPaginaMaximo}";
+    public const string PaginaInvalidaMessage = ConsultaSuperAdmin.PaginaInvalidaMessage;
+    public static readonly string TamanoInvalidoMessage = ConsultaSuperAdmin.TamanoInvalidoMessage;
 
     // RF-F4-7: filters by date range (inclusive days), user (e-mail contains) and result, paginated.
     // Parameters arrive as text and are parsed here, after the guard, so a non-superadmin always
@@ -52,14 +51,9 @@ public class LogAccesoController(
             return BadRequest(new { message = error });
         }
 
-        if (!TryReadEntero(pagina, 1, out var numeroPagina) || numeroPagina < 1)
+        if (!ConsultaSuperAdmin.TryReadPaginacion(pagina, tamanoPagina, out var numeroPagina, out var tamano, out error))
         {
-            return BadRequest(new { message = PaginaInvalidaMessage });
-        }
-
-        if (!TryReadEntero(tamanoPagina, TamanoPaginaPorDefecto, out var tamano) || tamano < 1 || tamano > TamanoPaginaMaximo)
-        {
-            return BadRequest(new { message = TamanoInvalidoMessage });
+            return BadRequest(new { message = error });
         }
 
         var resultadoPagina = await logAccesoRepository.ConsultarAsync(filtro, numeroPagina, tamano, cancellationToken);
@@ -98,32 +92,16 @@ public class LogAccesoController(
             filas = filas.Take(MaxFilasExportacion).ToList();
         }
 
-        var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(BuildCsv(filas))).ToArray();
-        return File(bytes, "text/csv; charset=utf-8", "logs-acceso.csv");
+        return File(BuildCsv(filas), "text/csv; charset=utf-8", "logs-acceso.csv");
     }
 
     private static bool TryBuildFiltro(string? desde, string? hasta, string? usuario, string? resultado,
         out LogAccesoFiltro filtro, out string error)
     {
         filtro = new LogAccesoFiltro(null, null, null, null);
-        error = string.Empty;
 
-        if (!TryReadFecha(desde, out var fechaDesde) || !TryReadFecha(hasta, out var fechaHasta))
+        if (!ConsultaSuperAdmin.TryReadRango(desde, hasta, out var fechaDesde, out var hastaExclusivo, out error))
         {
-            error = FechaInvalidaMessage;
-            return false;
-        }
-
-        // T3b (L12): "hasta" is turned into the next day (exclusive bound); the last calendar day has none.
-        if (fechaHasta is { } ultimoDia && ultimoDia >= DateTime.MaxValue.Date)
-        {
-            error = HastaFueraDeRangoMessage;
-            return false;
-        }
-
-        if (fechaDesde is not null && fechaHasta is not null && fechaDesde > fechaHasta)
-        {
-            error = RangoInvalidoMessage;
             return false;
         }
 
@@ -138,45 +116,13 @@ public class LogAccesoController(
             }
         }
 
-        filtro = new LogAccesoFiltro(
-            fechaDesde,
-            fechaHasta?.AddDays(1),
-            string.IsNullOrWhiteSpace(usuario) ? null : usuario.Trim(),
-            resultadoNormalizado);
+        filtro = new LogAccesoFiltro(fechaDesde, hastaExclusivo, ConsultaSuperAdmin.Texto(usuario), resultadoNormalizado);
         return true;
-    }
-
-    private static bool TryReadFecha(string? value, out DateTime? fecha)
-    {
-        fecha = null;
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return true;
-        }
-
-        if (DateTime.TryParseExact(value.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
-        {
-            fecha = parsed;
-            return true;
-        }
-
-        return false;
-    }
-
-    private static bool TryReadEntero(string? value, int porDefecto, out int numero)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            numero = porDefecto;
-            return true;
-        }
-
-        return int.TryParse(value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out numero);
     }
 
     private static LogAccesoFilaResponse ToResponse(LogAccesoFila fila) => new(
         fila.Id,
-        fila.Fecha.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture),
+        ConsultaSuperAdmin.Fecha(fila.Fecha),
         fila.Evento,
         fila.Resultado,
         fila.Motivo,
@@ -188,47 +134,24 @@ public class LogAccesoController(
         fila.Ip,
         fila.UserAgent);
 
-    private static string BuildCsv(IReadOnlyList<LogAccesoFila> filas)
-    {
-        var builder = new StringBuilder();
-        AppendLine(builder, ["Fecha-hora", "Evento", "Resultado", "Motivo", "Usuario / correo", "SISU_ID", "Superadministrador", "Sistema", "IP", "User-agent"]);
-        foreach (var fila in filas)
-        {
-            AppendLine(builder, [
-                fila.Fecha.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-                fila.Evento,
-                fila.Resultado,
-                LogAccesoMotivos.Etiqueta(fila.Motivo),
-                fila.Correo,
-                fila.SisuId?.ToString(CultureInfo.InvariantCulture),
-                fila.SuperAdmin ? "Sí" : "No",
-                fila.IdSistema?.ToString(CultureInfo.InvariantCulture),
-                fila.Ip,
-                fila.UserAgent
-            ]);
-        }
-
-        return builder.ToString();
-    }
-
-    private static void AppendLine(StringBuilder builder, IEnumerable<string?> values)
-    {
-        builder.Append(string.Join(';', values.Select(Celda)));
-        builder.Append("\r\n");
-    }
-
-    // The typed e-mail and the user agent come from whoever tried to log in: a value starting with
-    // = + - @ (or a tab/CR) would run as a formula in Excel, so it is prefixed with an apostrophe.
-    private static string Celda(string? value)
-    {
-        var texto = (value ?? string.Empty).Replace("\r", " ").Replace("\n", " ");
-        if (texto.Length > 0 && "=+-@\t".Contains(texto[0]))
-        {
-            texto = "'" + texto;
-        }
-
-        return "\"" + texto.Replace("\"", "\"\"") + "\"";
-    }
+    // The typed e-mail and the user agent come from whoever tried to log in: ConsultaSuperAdmin.Csv
+    // neutralizes values that Excel would run as a formula.
+    private static byte[] BuildCsv(IReadOnlyList<LogAccesoFila> filas)
+        => ConsultaSuperAdmin.Csv(
+            new[] { new string?[] { "Fecha-hora", "Evento", "Resultado", "Motivo", "Usuario / correo", "SISU_ID", "Superadministrador", "Sistema", "IP", "User-agent" } }
+                .Concat(filas.Select(fila => new string?[]
+                {
+                    ConsultaSuperAdmin.FechaCsv(fila.Fecha),
+                    fila.Evento,
+                    fila.Resultado,
+                    LogAccesoMotivos.Etiqueta(fila.Motivo),
+                    fila.Correo,
+                    fila.SisuId?.ToString(CultureInfo.InvariantCulture),
+                    fila.SuperAdmin ? "Sí" : "No",
+                    fila.IdSistema?.ToString(CultureInfo.InvariantCulture),
+                    fila.Ip,
+                    fila.UserAgent
+                })));
 }
 
 public sealed record LogAccesoFilaResponse(

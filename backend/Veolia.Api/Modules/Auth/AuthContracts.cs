@@ -43,7 +43,9 @@ public sealed record SwitchSistemaRepositoryResult(
     object? Sistema = null,
     string? AuthToken = null);
 
+/// <param name="IsUltimoSuperAdmin">F6 RF-F6-5: the update would deactivate the last active superadmin; nothing was written.</param>
 public sealed record UserMutationRepositoryResult(
     bool IsDuplicateEmail,
     object? Payload,
-    string? Message = null);
+    string? Message = null,
+    bool IsUltimoSuperAdmin = false);
