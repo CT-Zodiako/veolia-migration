@@ -11,6 +11,7 @@ using Veolia.Api.Infrastructure.Data;
 using Veolia.Api.Modules.Auth.Asignaciones;
 using Veolia.Api.Modules.Auth.Login;
 using Veolia.Api.Modules.Auth.Menu;
+using Veolia.Api.Modules.Auth.SuperAdmin;
 using Veolia.Api.Modules.Auth.Usuarios;
 using Veolia.Api.Modules.Regulator.Aps;
 using Veolia.Api.Modules.Regulator.Empresas;
@@ -27,6 +28,10 @@ public sealed class AuthApiSmokeFactory : WebApplicationFactory<Program>
     internal StubMenuRepository MenuRepository { get; } = new();
     internal StubAsignacionesRepository AsignacionesRepository { get; } = new();
     internal StubApsRepository ApsRepository { get; } = new();
+    internal StubSuperAdminRepository SuperAdminRepository { get; } = new();
+
+    /// <summary>Login e-mail the stub login repository maps to <see cref="TestJwt.SuperAdminSisuId"/>.</summary>
+    internal const string SuperAdminCorreo = "superadmin@veolia.com";
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -44,6 +49,9 @@ public sealed class AuthApiSmokeFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<IMenuRepository>();
             services.AddSingleton<IMenuRepository>(MenuRepository);
+
+            services.RemoveAll<ISuperAdminRepository>();
+            services.AddSingleton<ISuperAdminRepository>(SuperAdminRepository);
 
             services.RemoveAll<IAsignacionesRepository>();
             services.AddSingleton<IAsignacionesRepository>(AsignacionesRepository);
@@ -131,9 +139,12 @@ internal sealed class StubLoginRepository : ILoginRepository
         => Task.FromResult<object?>(new Veolia.Api.Modules.Auth.LoginRepositoryResult(
             Veolia.Api.Modules.Auth.LoginOutcomeKind.Success,
             "OK",
-            new Dictionary<string, object>
+            // Same shape as LoginRepository (Dictionary<string, object?>) so the controller can enrich it.
+            new Dictionary<string, object?>
             {
-                ["SISU_ID"] = 101,
+                ["SISU_ID"] = string.Equals(correo, AuthApiSmokeFactory.SuperAdminCorreo, StringComparison.OrdinalIgnoreCase)
+                    ? TestJwt.SuperAdminSisuId
+                    : TestJwt.AdminSisuId,
                 ["SISU_NOMBRE"] = "Ada",
                 ["SISU_APELLIDO"] = "Lovelace",
                 ["SISU_CORREO"] = correo
@@ -287,6 +298,21 @@ internal sealed class StubMenuRepository : IMenuRepository
         return Task.FromResult<IReadOnlyList<object>>([
             new Dictionary<string, object> { ["MENU_ID"] = 11, ["MENU_NOMBRE"] = "Dashboard" }
         ]);
+    }
+}
+
+/// <summary>
+/// SISU_SUPERADMIN flag as stored in AUGE_SISUSUARIO: only the superadmin test user has it.
+/// That user holds no menu 204, and the admin test user (menu 204) has no flag.
+/// </summary>
+internal sealed class StubSuperAdminRepository : ISuperAdminRepository
+{
+    internal ConcurrentQueue<string> Calls { get; } = new();
+
+    public Task<bool> IsSuperAdminAsync(long sisuId, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue($"IsSuperAdmin:{sisuId}");
+        return Task.FromResult(sisuId == TestJwt.SuperAdminSisuId);
     }
 }
 

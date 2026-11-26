@@ -1,0 +1,57 @@
+using Dapper;
+using Oracle.ManagedDataAccess.Client;
+using System.Data.Common;
+using Veolia.Api.Infrastructure.Data;
+
+namespace Veolia.Api.Modules.Auth.SuperAdmin;
+
+/// <summary>
+/// Reads the superadmin flag added by Database/SeguridadAccesos/F6-T1-SISU_SUPERADMIN.sql.
+/// The flag is independent of AUGE_USUAMENU/AUGE_MENU: no menu grants it (RF-F6-1).
+/// </summary>
+public class SuperAdminRepository(IOracleConnectionFactory connectionFactory) : ISuperAdminRepository
+{
+    public const string FlagColumn = "SISU_SUPERADMIN";
+
+    // ORA-00904 "invalid identifier": the F6 column script has not been applied to this database yet.
+    private const int InvalidIdentifierOraCode = 904;
+
+    public async Task<bool> IsSuperAdminAsync(long sisuId, CancellationToken cancellationToken)
+    {
+        const string sql = @"
+SELECT COUNT(*)
+FROM AUGE_SISUSUARIO
+WHERE SISU_ID = :sisuId
+  AND SISU_ESTADO = 1
+  AND SISU_SUPERADMIN = 1";
+
+        try
+        {
+            using var connection = await OpenConnectionAsync(cancellationToken);
+            var count = await connection.QuerySingleAsync<long>(
+                new CommandDefinition(sql, new { sisuId }, cancellationToken: cancellationToken));
+            return count > 0;
+        }
+        catch (OracleException ex) when (ex.Number == InvalidIdentifierOraCode)
+        {
+            // Fail closed: until the column exists nobody is superadmin, and login keeps working.
+            return false;
+        }
+    }
+
+    private async Task<System.Data.IDbConnection> OpenConnectionAsync(CancellationToken cancellationToken)
+    {
+        var connection = connectionFactory.CreateConnection();
+
+        if (connection is DbConnection dbConnection)
+        {
+            await dbConnection.OpenAsync(cancellationToken);
+        }
+        else
+        {
+            connection.Open();
+        }
+
+        return connection;
+    }
+}

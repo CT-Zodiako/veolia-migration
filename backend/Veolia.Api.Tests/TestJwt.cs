@@ -19,6 +19,9 @@ internal static class TestJwt
     /// <summary>User id without menu 204: an authenticated user who cannot manage other users.</summary>
     internal const long NonAdminSisuId = 202;
 
+    /// <summary>User id the stub superadmin repository flags as superadmin (SISU_SUPERADMIN = 1); holds no menu 204.</summary>
+    internal const long SuperAdminSisuId = 303;
+
     internal static string Build(long sisuId = AdminSisuId, int idSistema = 10)
         => Sign(BuildPayload(sisuId, idSistema, DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds()));
 

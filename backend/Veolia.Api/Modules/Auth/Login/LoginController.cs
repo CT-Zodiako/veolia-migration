@@ -5,7 +5,11 @@ namespace Veolia.Api.Modules.Auth.Login;
 
 [ApiController]
 [Route("api/v1/auth")]
-public class LoginController(ILoginRepository loginRepository, AuthContractMapper contractMapper, IConfiguration configuration) : ControllerBase
+public class LoginController(
+    ILoginRepository loginRepository,
+    AuthContractMapper contractMapper,
+    IConfiguration configuration,
+    ISuperAdminAuthorization superAdminAuthorization) : ControllerBase
 {
     [HttpPost("validate-credentials")]
     public async Task<IActionResult> ValidateCredentials([FromBody] ValidateCredentialsRequest request, CancellationToken cancellationToken)
@@ -32,6 +36,11 @@ public class LoginController(ILoginRepository loginRepository, AuthContractMappe
             var supportCorreo = configuration["Support:Correo"];
             usuario["esSoporte"] = !string.IsNullOrWhiteSpace(supportCorreo)
                 && string.Equals(request.correo, supportCorreo, StringComparison.OrdinalIgnoreCase);
+
+            // F6: additive flag so the frontend can show superadmin-only menus. It only drives the UI;
+            // every superadmin endpoint still checks the flag server-side (ISuperAdminAuthorization).
+            usuario["esSuperAdmin"] = TryReadSisuId(usuario, out var sisuId)
+                && await superAdminAuthorization.IsSuperAdminAsync(sisuId, cancellationToken);
         }
 
         return loginResult.Kind switch
@@ -96,6 +105,19 @@ public class LoginController(ILoginRepository loginRepository, AuthContractMappe
 
         var response = await loginRepository.LogoutAsync(tokenContext.SisuId, token, cancellationToken);
         return Ok(response);
+    }
+
+    private static bool TryReadSisuId(Dictionary<string, object?> usuario, out long sisuId)
+    {
+        sisuId = usuario.TryGetValue("SISU_ID", out var value) ? value switch
+        {
+            long v => v,
+            int v => v,
+            decimal v => (long)v,
+            string v when long.TryParse(v, out var parsed) => parsed,
+            _ => 0
+        } : 0;
+        return sisuId > 0;
     }
 
     private bool TryReadTokenContext(out AuthTokenContext tokenContext)

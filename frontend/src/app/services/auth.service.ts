@@ -31,6 +31,13 @@ export interface Usuario {
   SISU_ESTADO?: number;
 }
 
+// Usuario de sesión devuelto por /login: los campos de Usuario más las banderas que agrega el servidor.
+// esSuperAdmin (F6) solo decide qué menús se muestran; el servidor valida el perfil en cada endpoint.
+export interface UsuarioSesion extends Usuario {
+  esSoporte?: boolean;
+  esSuperAdmin?: boolean;
+}
+
 export interface MenuItem {
   MENU_ID: number;
   MENU_NOMBRE: string;
@@ -63,6 +70,22 @@ export class AuthService {
 
   // Acceso al estado (para nuevos componentes)
   get state() { return this.authState; }
+
+  // F6: el usuario en sesión es superadministrador. Como esUsuarioSoporte (http-error.interceptor),
+  // cae a localStorage cuando AuthState aún no tiene usuario. Sesiones previas a F6 no traen la bandera: false.
+  isSuperAdmin(): boolean {
+    const usuario = this.authState.user() as UsuarioSesion | null;
+    if (usuario) {
+      return usuario.esSuperAdmin === true;
+    }
+
+    try {
+      const usuarioStr = localStorage.getItem('usuario');
+      return usuarioStr ? (JSON.parse(usuarioStr) as UsuarioSesion | null)?.esSuperAdmin === true : false;
+    } catch {
+      return false;
+    }
+  }
 
   constructor() {
     // Hydrate desde localStorage al iniciar

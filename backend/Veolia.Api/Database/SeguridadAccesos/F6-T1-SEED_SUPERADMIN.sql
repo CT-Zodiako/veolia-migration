@@ -1,0 +1,67 @@
+-- ============================================================
+-- F6 PERFIL SUPERADMIN: CARGA DEL PRIMER SUPERADMINISTRADOR
+-- docs/requerimientos-seguridad-accesos.md §8 (RF-F6-2)
+-- odd/tasks/seguridad.md T1 (S1)
+--
+-- Requiere F6-T1-SISU_SUPERADMIN.sql aplicado antes.
+--
+-- Uso (SQL*Plus / SQLcl), sin datos de personas en el script:
+--   DEFINE SUPERADMIN_SISU_ID = <SISU_ID del usuario>
+--   @F6-T1-SEED_SUPERADMIN.sql
+-- Si la variable no esta definida, SQL*Plus la solicita.
+--
+-- Reglas:
+--   * El usuario debe existir y estar activo (SISU_ESTADO = 1).
+--   * Solo carga el PRIMER superadministrador: si ya existe alguno,
+--     el script falla sin cambiar nada; los siguientes se otorgan
+--     desde la pantalla exclusiva del superadministrador (RF-F6-3).
+--   * Al terminar existe exactamente un superadministrador.
+--
+-- Script versionado: su aplicacion en cada base de datos es una
+-- decision humana aparte.
+-- ============================================================
+
+SET VERIFY OFF
+SET SERVEROUTPUT ON
+WHENEVER SQLERROR EXIT SQL.SQLCODE ROLLBACK
+
+DECLARE
+    v_sisu_id      NUMBER := &&SUPERADMIN_SISU_ID;
+    v_activos      NUMBER;
+    v_existentes   NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_existentes
+    FROM AUGE_SISUSUARIO
+    WHERE SISU_SUPERADMIN = 1;
+
+    IF v_existentes > 0 THEN
+        RAISE_APPLICATION_ERROR(-20601,
+            'Ya existe al menos un superadministrador; los siguientes se otorgan desde la pantalla exclusiva.');
+    END IF;
+
+    SELECT COUNT(*) INTO v_activos
+    FROM AUGE_SISUSUARIO
+    WHERE SISU_ID = v_sisu_id
+      AND SISU_ESTADO = 1;
+
+    IF v_activos <> 1 THEN
+        RAISE_APPLICATION_ERROR(-20602,
+            'El SISU_ID ' || v_sisu_id || ' no existe o no esta activo; no se asigno ningun superadministrador.');
+    END IF;
+
+    UPDATE AUGE_SISUSUARIO
+    SET SISU_SUPERADMIN = 1
+    WHERE SISU_ID = v_sisu_id
+      AND SISU_ESTADO = 1;
+
+    COMMIT;
+    DBMS_OUTPUT.PUT_LINE('Superadministrador inicial asignado: SISU_ID ' || v_sisu_id);
+END;
+/
+
+-- Verificacion: debe devolver exactamente una fila, la del usuario definido
+SELECT SISU_ID, SISU_CORREO, SISU_ESTADO, SISU_SUPERADMIN
+FROM AUGE_SISUSUARIO
+WHERE SISU_SUPERADMIN = 1;
+
+UNDEFINE SUPERADMIN_SISU_ID
