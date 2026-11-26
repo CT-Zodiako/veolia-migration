@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Veolia.Api.Infrastructure.Auth;
+using Veolia.Api.Modules.Auth.Seguridad;
 
 namespace Veolia.Api.Modules.Auth.Usuarios;
 
@@ -8,7 +9,8 @@ namespace Veolia.Api.Modules.Auth.Usuarios;
 public class UsuariosController(
     IUsuariosRepository usuariosRepository,
     AuthContractMapper contractMapper,
-    IUserAdminAuthorization userAdminAuthorization) : ControllerBase
+    IUserAdminAuthorization userAdminAuthorization,
+    IPoliticaClaveRepository politicaClaveRepository) : ControllerBase
 {
     [HttpPost("registro")]
     public async Task<IActionResult> Registro([FromBody] RegistroRequest request, CancellationToken cancellationToken)
@@ -18,11 +20,19 @@ public class UsuariosController(
             return denied;
         }
 
+        // F2 (RF-F2-5): a password that breaks the active policy never reaches the repository.
+        var politica = await politicaClaveRepository.GetAsync(cancellationToken);
+        var incumplimientos = PoliticaClaveValidator.Incumplimientos(request.password, politica);
+        if (incumplimientos.Count > 0)
+        {
+            return BadRequest(new { message = PoliticaClaveValidator.MensajeRechazo(incumplimientos), incumplimientos });
+        }
+
         var result = await usuariosRepository.RegistroAsync(
             request.nombre,
             request.apellido,
             request.correo,
-            request.password,
+            request.password!,
             request.estado,
             cancellationToken);
 
@@ -64,6 +74,13 @@ public class UsuariosController(
         if (!TryReadTokenContext(out var tokenContext))
         {
             return Unauthorized(new { message = "No Autorizado!" });
+        }
+
+        // F2 (RF-F2-5): checked before the repository, so a rejected password leaves SISU_PASS untouched.
+        var politica = await politicaClaveRepository.GetAsync(cancellationToken);
+        if (PoliticaClaveValidator.MensajeRechazo(request.newPass, politica) is { } rechazo)
+        {
+            return StatusCode(StatusCodes.Status400BadRequest, contractMapper.MapChangePassResponse(StatusCodes.Status400BadRequest, rechazo, rechazo));
         }
 
         var result = await usuariosRepository.SetChangePassAsync(
@@ -108,7 +125,10 @@ public class UsuariosController(
             return denied;
         }
 
-        var newPass = await usuariosRepository.ResetPassAsync(request.id, cancellationToken);
+        // F2 (RF-F2-5): the generated password complies with the active policy.
+        var politica = await politicaClaveRepository.GetAsync(cancellationToken);
+        var newPass = PoliticaClaveGenerador.Generar(politica);
+        await usuariosRepository.ResetPassAsync(request.id, newPass, cancellationToken);
         return Content(contractMapper.MapResetPassPlainText(newPass), "text/plain");
     }
 
@@ -119,7 +139,8 @@ public class UsuariosController(
     }
 }
 
-public sealed record RegistroRequest(string nombre, string apellido, string correo, string password, int estado);
+// password is nullable so a missing value gets the F2 policy message instead of a generic model error.
+public sealed record RegistroRequest(string nombre, string apellido, string correo, string? password, int estado);
 public sealed record UpdateUsuarioRequest(long id, string nombre, string apellido, string correo, int estado);
 public sealed record SetChangePassRequest(string oldPass, string newPass, string confirmPass);
 public sealed record IdRequest(long id);

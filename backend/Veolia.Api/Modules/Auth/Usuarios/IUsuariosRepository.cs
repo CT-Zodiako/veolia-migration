@@ -10,5 +10,7 @@ public interface IUsuariosRepository
     Task<UserMutationRepositoryResult> RegistroAsync(string nombre, string apellido, string correo, string password, int estado, CancellationToken cancellationToken);
     Task<UserMutationRepositoryResult> UpdateUsuarioAsync(long id, string nombre, string apellido, string correo, int estado, CancellationToken cancellationToken);
     Task<IReadOnlyList<object>> GetUserByIdAsync(long id, CancellationToken cancellationToken);
-    Task<string> ResetPassAsync(long id, CancellationToken cancellationToken);
+    // F2 (RF-F2-5): the controller generates the new password from the active policy; the
+    // repository only stores its bcrypt hash.
+    Task ResetPassAsync(long id, string newPass, CancellationToken cancellationToken);
 }

@@ -1,6 +1,5 @@
 using Dapper;
 using System.Data.Common;
-using System.Security.Cryptography;
 using Veolia.Api.Infrastructure.Data;
 
 namespace Veolia.Api.Modules.Auth.Usuarios;
@@ -150,21 +149,18 @@ WHERE SISU_ID = :id";
         return rows.Select(ToDictionaryObject).ToList();
     }
 
-    public async Task<string> ResetPassAsync(long id, CancellationToken cancellationToken)
+    public async Task ResetPassAsync(long id, string newPass, CancellationToken cancellationToken)
     {
         const string sql = @"
 UPDATE AUGE_SISUSUARIO
 SET SISU_PASS = :newPass
 WHERE SISU_ID = :id";
 
-        var newPass = GeneratePassword();
         var hashedNewPass = BCrypt.Net.BCrypt.HashPassword(newPass, workFactor: 10);
 
         using var connection = await OpenConnectionAsync(cancellationToken);
         await connection.ExecuteAsync(
             new CommandDefinition(sql, new { id, newPass = hashedNewPass }, cancellationToken: cancellationToken));
-
-        return newPass;
     }
 
     private const string DuplicateEmailMessage = "El correo ya se encuentra registrado";
@@ -217,22 +213,5 @@ WHERE LOWER(SISU_CORREO) = LOWER(:correo)";
             new CommandDefinition(sql, new { correo, excludeUserId }, cancellationToken: cancellationToken));
 
         return count > 0;
-    }
-
-    private static string GeneratePassword(int length = 10)
-    {
-        const string alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
-        var chars = new char[length];
-
-        using var rng = RandomNumberGenerator.Create();
-        var bytes = new byte[length];
-        rng.GetBytes(bytes);
-
-        for (var i = 0; i < length; i++)
-        {
-            chars[i] = alphabet[bytes[i] % alphabet.Length];
-        }
-
-        return new string(chars);
     }
 }

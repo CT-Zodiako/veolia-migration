@@ -11,6 +11,7 @@ using Veolia.Api.Infrastructure.Data;
 using Veolia.Api.Modules.Auth.Asignaciones;
 using Veolia.Api.Modules.Auth.Login;
 using Veolia.Api.Modules.Auth.Menu;
+using Veolia.Api.Modules.Auth.Seguridad;
 using Veolia.Api.Modules.Auth.SuperAdmin;
 using Veolia.Api.Modules.Auth.Usuarios;
 using Veolia.Api.Modules.Regulator.Aps;
@@ -29,6 +30,7 @@ public sealed class AuthApiSmokeFactory : WebApplicationFactory<Program>
     internal StubAsignacionesRepository AsignacionesRepository { get; } = new();
     internal StubApsRepository ApsRepository { get; } = new();
     internal StubSuperAdminRepository SuperAdminRepository { get; } = new();
+    internal StubPoliticaClaveRepository PoliticaClaveRepository { get; } = new();
 
     /// <summary>Login e-mail the stub login repository maps to <see cref="TestJwt.SuperAdminSisuId"/>.</summary>
     internal const string SuperAdminCorreo = "superadmin@veolia.com";
@@ -52,6 +54,9 @@ public sealed class AuthApiSmokeFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<ISuperAdminRepository>();
             services.AddSingleton<ISuperAdminRepository>(SuperAdminRepository);
+
+            services.RemoveAll<IPoliticaClaveRepository>();
+            services.AddSingleton<IPoliticaClaveRepository>(PoliticaClaveRepository);
 
             services.RemoveAll<IAsignacionesRepository>();
             services.AddSingleton<IAsignacionesRepository>(AsignacionesRepository);
@@ -194,15 +199,27 @@ internal sealed class StubLoginRepository : ILoginRepository
 
 /// <summary>
 /// Records every call as "Method:arg" so authorization tests can prove a rejected request
-/// never reached the repository.
+/// never reached the repository. <see cref="StoredHashes"/> plays the SISU_PASS column: a
+/// password is only stored (bcrypt, low work factor) when the repository is reached.
 /// </summary>
 internal sealed class StubUsuariosRepository : IUsuariosRepository
 {
     internal ConcurrentQueue<string> Calls { get; } = new();
 
+    /// <summary>SISU_PASS by SISU_ID (registered users are keyed by e-mail in <see cref="RegisteredHashes"/>).</summary>
+    internal ConcurrentDictionary<long, string> StoredHashes { get; } = new();
+
+    internal ConcurrentDictionary<string, string> RegisteredHashes { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Clear password the controller asked to store on the last reset of each user.</summary>
+    internal ConcurrentDictionary<long, string> ResetPasswords { get; } = new();
+
+    private static string Hash(string password) => BCrypt.Net.BCrypt.HashPassword(password, workFactor: 4);
+
     public Task<(int Status, string Response, string Msg)> SetChangePassAsync(long sisuId, string oldPass, string newPass, string confirmPass, CancellationToken cancellationToken)
     {
         Calls.Enqueue($"SetChangePass:{sisuId}");
+        StoredHashes[sisuId] = Hash(newPass);
         return Task.FromResult((200, "OK", "Contraseña actualizada"));
     }
 
@@ -224,9 +241,13 @@ internal sealed class StubUsuariosRepository : IUsuariosRepository
     public Task<Veolia.Api.Modules.Auth.UserMutationRepositoryResult> RegistroAsync(string nombre, string apellido, string correo, string password, int estado, CancellationToken cancellationToken)
     {
         Calls.Enqueue($"Registro:{correo}");
-        return Task.FromResult(correo.Contains("duplicate", StringComparison.OrdinalIgnoreCase)
-            ? new Veolia.Api.Modules.Auth.UserMutationRepositoryResult(true, null, "El correo ya se encuentra registrado")
-            : new Veolia.Api.Modules.Auth.UserMutationRepositoryResult(false, new { rowsAffected = 1 }));
+        if (correo.Contains("duplicate", StringComparison.OrdinalIgnoreCase))
+        {
+            return Task.FromResult(new Veolia.Api.Modules.Auth.UserMutationRepositoryResult(true, null, "El correo ya se encuentra registrado"));
+        }
+
+        RegisteredHashes[correo] = Hash(password);
+        return Task.FromResult(new Veolia.Api.Modules.Auth.UserMutationRepositoryResult(false, new { rowsAffected = 1 }));
     }
 
     public Task<Veolia.Api.Modules.Auth.UserMutationRepositoryResult> UpdateUsuarioAsync(long id, string nombre, string apellido, string correo, int estado, CancellationToken cancellationToken)
@@ -245,10 +266,43 @@ internal sealed class StubUsuariosRepository : IUsuariosRepository
         ]);
     }
 
-    public Task<string> ResetPassAsync(long id, CancellationToken cancellationToken)
+    public Task ResetPassAsync(long id, string newPass, CancellationToken cancellationToken)
     {
         Calls.Enqueue($"ResetPass:{id}");
-        return Task.FromResult("abc123");
+        ResetPasswords[id] = newPass;
+        StoredHashes[id] = Hash(newPass);
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>
+/// AUGE_POLITICACLAVE as the API sees it: starts with the doc defaults (10, numbers, special)
+/// and records every call so tests can prove a rejected update never reached it.
+/// </summary>
+internal sealed class StubPoliticaClaveRepository : IPoliticaClaveRepository
+{
+    private PoliticaClave politica = PoliticaClave.PorDefecto;
+
+    internal ConcurrentQueue<string> Calls { get; } = new();
+
+    internal PoliticaClave Politica
+    {
+        get => Volatile.Read(ref politica);
+        set => Volatile.Write(ref politica, value);
+    }
+
+    public Task<PoliticaClave> GetAsync(CancellationToken cancellationToken)
+    {
+        Calls.Enqueue("Get");
+        return Task.FromResult(Politica);
+    }
+
+    public Task<PoliticaClaveCambio> UpdateAsync(PoliticaClave nueva, long sisuId, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue($"Update:{sisuId}:{nueva.LongitudMinima}:{nueva.ExigirNumeros}:{nueva.ExigirEspecial}");
+        var anterior = Politica;
+        Politica = nueva;
+        return Task.FromResult(new PoliticaClaveCambio(anterior, nueva, sisuId));
     }
 }
 

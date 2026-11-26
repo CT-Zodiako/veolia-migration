@@ -9,6 +9,7 @@ import { AuthService, Usuario } from '../../services/auth.service';
 import { PermisosComponent } from './permisos/permisos.component';
 import { AsignacionSistemaComponent } from './asignacion-sistema/asignacion-sistema.component';
 import { ApsxUsuarioComponent } from './apsx-usuario/apsx-usuario.component';
+import { POLITICA_CLAVE_POR_DEFECTO, PoliticaClaveService } from '../../services/politica-clave.service';
 
 const usuarios: Usuario[] = [
   { SISU_ID: 1, SISU_NOMBRE: 'Ana', SISU_APELLIDO: 'Zuluaga', SISU_CORREO: 'ana@veolia.com', SISU_ESTADO: 1 },
@@ -17,13 +18,19 @@ const usuarios: Usuario[] = [
 ];
 
 function render() {
-  const auth = { getAllUsers: vi.fn(() => of(usuarios.map((u) => ({ ...u })))), resetPass: vi.fn(() => of('Nueva123')) };
+  const auth = {
+    getAllUsers: vi.fn(() => of(usuarios.map((u) => ({ ...u })))),
+    resetPass: vi.fn(() => of('Nueva123')),
+    registro: vi.fn(() => of({ rowsAffected: 1 }))
+  };
   const confirmation = { confirm: vi.fn() };
+  const politicaClave = { obtenerVigente: vi.fn(() => of({ ...POLITICA_CLAVE_POR_DEFECTO })) };
   TestBed.configureTestingModule({
     imports: [UsuariosComponent],
     providers: [
       { provide: AuthService, useValue: auth },
-      { provide: ConfirmationService, useValue: confirmation }
+      { provide: ConfirmationService, useValue: confirmation },
+      { provide: PoliticaClaveService, useValue: politicaClave }
     ]
   });
   TestBed.overrideComponent(UsuariosComponent, {
@@ -32,7 +39,7 @@ function render() {
   });
   const fixture = TestBed.createComponent(UsuariosComponent);
   fixture.detectChanges();
-  return { fixture, component: fixture.componentInstance, auth, confirmation };
+  return { fixture, component: fixture.componentInstance, auth, confirmation, politicaClave };
 }
 
 function apellidos(fixture: ReturnType<typeof render>['fixture']): string[] {
@@ -93,5 +100,61 @@ describe('UsuariosComponent', () => {
     expect(component.nuevaClave).toBe('Nueva123');
     expect(alertSpy).not.toHaveBeenCalled();
     expect(confirmSpy).not.toHaveBeenCalled();
+  }, RENDER_TIMEOUT);
+
+  // F2 (odd/tasks/seguridad.md S2, RF-F2-6): the new-user form mirrors the server policy before sending.
+  // Fake test values only: runs of "a" plus "1" and "#".
+  it('blocks a new user whose password breaks the policy, with the server message', () => {
+    const { fixture, component, auth, politicaClave } = render();
+    expect(politicaClave.obtenerVigente).toHaveBeenCalledTimes(1);
+    component.openNewForm();
+    component.nombre = 'Ada';
+    component.apellido = 'Lovelace';
+    component.correo = 'ada@veolia.com';
+    component.password = 'a'.repeat(9);
+    component.confirmPassword = 'a'.repeat(9);
+
+    component.saveUsuario();
+    fixture.detectChanges();
+
+    const msg = 'La contraseña no cumple la política de seguridad: debe tener al menos 10 caracteres; '
+      + 'debe incluir al menos un número; debe incluir al menos un carácter especial (cualquier carácter que no sea letra ni número).';
+    expect(auth.registro).not.toHaveBeenCalled();
+    expect(component.error).toBe(msg);
+    expect(fixture.nativeElement.querySelector('.modal-content .error-message')?.textContent?.trim()).toBe(msg);
+  }, RENDER_TIMEOUT);
+
+  it('sends a new user whose password complies with the policy', () => {
+    const { component, auth } = render();
+    component.openNewForm();
+    component.nombre = 'Ada';
+    component.apellido = 'Lovelace';
+    component.correo = 'ada@veolia.com';
+    component.password = 'a'.repeat(8) + '1#';
+    component.confirmPassword = 'a'.repeat(8) + '1#';
+
+    component.saveUsuario();
+
+    expect(auth.registro).toHaveBeenCalledWith(expect.objectContaining({ correo: 'ada@veolia.com', password: 'a'.repeat(8) + '1#' }));
+  }, RENDER_TIMEOUT);
+
+  // RF-F2-7: strength indicator and checklist in the new-user form and in the reset dialog.
+  it('shows the strength indicator in the new-user form and for the reset password', () => {
+    const { fixture, component, confirmation } = render();
+    component.openNewForm();
+    component.password = 'a'.repeat(3);
+    fixture.detectChanges();
+
+    const formulario = fixture.nativeElement.querySelector('.modal-content') as HTMLElement;
+    expect(formulario.querySelectorAll('.clave-requisitos li')).toHaveLength(3);
+    expect(formulario.querySelector('.fortaleza-etiqueta')?.textContent?.trim()).toBe('Fortaleza: Débil');
+
+    component.closeForm();
+    component.resetPassword(component.usuarios.find((u) => u.SISU_ID === 1)!);
+    (confirmation.confirm.mock.calls[0][0] as Confirmation).accept!();
+    fixture.detectChanges();
+
+    expect(component.nuevaClave).toBe('Nueva123');
+    expect(document.body.querySelector('.reset-fortaleza .fortaleza-etiqueta')?.textContent?.trim()).toMatch(/^Fortaleza: /);
   }, RENDER_TIMEOUT);
 });

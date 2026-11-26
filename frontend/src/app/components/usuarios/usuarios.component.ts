@@ -8,11 +8,13 @@ import { AuthService, Usuario } from '../../services/auth.service';
 import { PermisosComponent } from './permisos/permisos.component';
 import { AsignacionSistemaComponent } from './asignacion-sistema/asignacion-sistema.component';
 import { ApsxUsuarioComponent } from './apsx-usuario/apsx-usuario.component';
+import { POLITICA_CLAVE_POR_DEFECTO, PoliticaClave, PoliticaClaveService, mensajeRechazoClave } from '../../services/politica-clave.service';
+import { PasswordStrengthComponent } from '../shared/password-strength.component';
 
 @Component({
   selector: 'app-usuarios',
   standalone: true,
-  imports: [CommonModule, FormsModule, ...CommonPrimeNgModules, DialogModule, PermisosComponent, AsignacionSistemaComponent, ApsxUsuarioComponent],
+  imports: [CommonModule, FormsModule, ...CommonPrimeNgModules, DialogModule, PermisosComponent, AsignacionSistemaComponent, ApsxUsuarioComponent, PasswordStrengthComponent],
   templateUrl: './usuarios.component.html',
   styleUrls: ['./usuarios.component.css']
 })
@@ -43,6 +45,8 @@ export class UsuariosComponent implements OnInit {
   readonly rowsPerPageOptions = [15, 30, 50, 100];
   showResetDialog = false;
   nuevaClave = '';
+  // F2 (RF-F2-6): active policy; the doc defaults stay as the hint if it cannot be read.
+  politica: PoliticaClave = POLITICA_CLAVE_POR_DEFECTO;
 
   // Legacy GestionUsuarios.vue: "Contiene" filters on apellidos, nombres and correo.
   get filteredUsuarios(): Usuario[] {
@@ -63,11 +67,16 @@ export class UsuariosComponent implements OnInit {
   constructor(
     private authService: AuthService,
     private confirmationService: ConfirmationService,
-    private cdr: ChangeDetectorRef
+    private cdr: ChangeDetectorRef,
+    private politicaClaveService: PoliticaClaveService
   ) {}
 
   ngOnInit(): void {
     this.loadUsuarios();
+    this.politicaClaveService.obtenerVigente().subscribe({
+      next: (politica) => (this.politica = politica),
+      error: () => (this.politica = POLITICA_CLAVE_POR_DEFECTO)
+    });
   }
 
   loadUsuarios(): void {
@@ -153,6 +162,12 @@ export class UsuariosComponent implements OnInit {
       }
       if (this.password !== this.confirmPassword) {
         this.error = 'La clave y la confirmación no son iguales';
+        return;
+      }
+      // F2 (RF-F2-6/8): same rules and message as the server, before sending.
+      const rechazo = mensajeRechazoClave(this.password, this.politica);
+      if (rechazo) {
+        this.error = rechazo;
         return;
       }
     }

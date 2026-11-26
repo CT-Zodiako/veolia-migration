@@ -466,8 +466,8 @@ public sealed class AuthContractSmokeTests(AuthApiSmokeFactory factory) : IClass
         var response = await PostWithTokenAsync("/api/v1/auth/setChangePass", new
         {
             oldPass = "old-pass",
-            newPass = "new-pass",
-            confirmPass = "new-pass"
+            newPass = TestPasswords.Compliant(),
+            confirmPass = TestPasswords.Compliant()
         });
         var payload = await ReadJsonAsync(response);
 
@@ -485,7 +485,7 @@ public sealed class AuthContractSmokeTests(AuthApiSmokeFactory factory) : IClass
             nombre = "Ada",
             apellido = "Lovelace",
             correo = "duplicate@veolia.com",
-            password = "secret",
+            password = TestPasswords.Compliant(),
             estado = 1
         });
         var registroPayload = await ReadJsonAsync(registroResponse);

@@ -21,7 +21,7 @@ public sealed class AuthAuthorizationContractTests(AuthApiSmokeFactory factory) 
     // repository call the request would make if it were allowed.
     public static TheoryData<string, string, object, string> AdminOnlyEndpoints => new()
     {
-        { "POST", "/api/v1/auth/registro", new { nombre = "Eve", apellido = "Intruder", correo = "eve-403@veolia.com", password = "x", estado = 1 }, "Usuarios:Registro:eve-403@veolia.com" },
+        { "POST", "/api/v1/auth/registro", new { nombre = "Eve", apellido = "Intruder", correo = "eve-403@veolia.com", password = TestPasswords.Compliant(), estado = 1 }, "Usuarios:Registro:eve-403@veolia.com" },
         { "POST", "/api/v1/auth/updateUsuario", new { id = OtherUserId, nombre = "Eve", apellido = "Intruder", correo = "eve@veolia.com", estado = 1 }, $"Usuarios:UpdateUsuario:{OtherUserId}" },
         { "GET", "/api/v1/auth/getAllUsers", new { }, "Usuarios:GetAllUsers" },
         { "POST", "/api/v1/auth/getUserbyId", new { id = OtherUserId }, $"Usuarios:GetUserById:{OtherUserId}" },
@@ -90,7 +90,7 @@ public sealed class AuthAuthorizationContractTests(AuthApiSmokeFactory factory) 
     public static TheoryData<string, string, object, string> SelfServiceEndpoints => new()
     {
         { "POST", "/api/v1/auth/getUserMenu", new { }, $"Menu:GetUserMenu:{TestJwt.NonAdminSisuId}:10" },
-        { "POST", "/api/v1/auth/setChangePass", new { oldPass = "a", newPass = "b", confirmPass = "b" }, $"Usuarios:SetChangePass:{TestJwt.NonAdminSisuId}" },
+        { "POST", "/api/v1/auth/setChangePass", new { oldPass = "a", newPass = TestPasswords.Compliant(), confirmPass = TestPasswords.Compliant() }, $"Usuarios:SetChangePass:{TestJwt.NonAdminSisuId}" },
         { "POST", "/api/v1/auth/getApsAsignadas", new { id = TestJwt.NonAdminSisuId }, $"Asignaciones:GetApsAsignadas:{TestJwt.NonAdminSisuId}" },
         { "POST", "/api/v1/auth/getUserbyId", new { id = TestJwt.NonAdminSisuId }, $"Usuarios:GetUserById:{TestJwt.NonAdminSisuId}" },
         { "POST", "/api/v1/auth/resetPass", new { id = TestJwt.NonAdminSisuId }, $"Usuarios:ResetPass:{TestJwt.NonAdminSisuId}" },

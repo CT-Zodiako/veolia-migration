@@ -1,0 +1,114 @@
+using Dapper;
+using Oracle.ManagedDataAccess.Client;
+using System.Data;
+using System.Data.Common;
+using Veolia.Api.Infrastructure.Data;
+
+namespace Veolia.Api.Modules.Auth.Seguridad;
+
+/// <summary>
+/// Reads and writes the single-row F2 policy table created by
+/// Database/SeguridadAccesos/F2-T2-POLITICACLAVE.sql (POCL_ID = 1).
+/// </summary>
+public class PoliticaClaveRepository(IOracleConnectionFactory connectionFactory, ILogger<PoliticaClaveRepository> logger) : IPoliticaClaveRepository
+{
+    public const string Tabla = "AUGE_POLITICACLAVE";
+
+    // ORA-00942 "table or view does not exist": the F2 script has not been applied to this database yet.
+    private const int TableOrViewDoesNotExistOraCode = 942;
+
+    private const string SelectSql = @"
+SELECT POCL_LONGMIN, POCL_NUMEROS, POCL_ESPECIAL
+FROM AUGE_POLITICACLAVE
+WHERE POCL_ID = 1";
+
+    private const string UpdateSql = @"
+UPDATE AUGE_POLITICACLAVE
+SET POCL_LONGMIN = :longitudMinima,
+    POCL_NUMEROS = :exigirNumeros,
+    POCL_ESPECIAL = :exigirEspecial,
+    POCL_SISU_MOD = :sisuId,
+    POCL_FECHA_MOD = SYSDATE
+WHERE POCL_ID = 1";
+
+    private const string InsertSql = @"
+INSERT INTO AUGE_POLITICACLAVE (POCL_ID, POCL_LONGMIN, POCL_NUMEROS, POCL_ESPECIAL, POCL_SISU_MOD, POCL_FECHA_MOD)
+VALUES (1, :longitudMinima, :exigirNumeros, :exigirEspecial, :sisuId, SYSDATE)";
+
+    public async Task<PoliticaClave> GetAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var connection = await OpenConnectionAsync(cancellationToken);
+            var row = await connection.QueryFirstOrDefaultAsync(
+                new CommandDefinition(SelectSql, cancellationToken: cancellationToken));
+            return row is null ? PoliticaClave.PorDefecto : ToPolitica(row);
+        }
+        catch (OracleException ex) when (ex.Number == TableOrViewDoesNotExistOraCode)
+        {
+            // The doc defaults are the strictest floor the screen allows, so new passwords stay protected.
+            logger.LogWarning(
+                "La tabla AUGE_POLITICACLAVE no existe (ORA-00942): aplique el script Database/SeguridadAccesos/F2-T2-POLITICACLAVE.sql. Mientras tanto se aplica la política por defecto (10 caracteres, número y carácter especial).");
+            return PoliticaClave.PorDefecto;
+        }
+    }
+
+    public async Task<PoliticaClaveCambio> UpdateAsync(PoliticaClave nueva, long sisuId, CancellationToken cancellationToken)
+    {
+        using var connection = await OpenConnectionAsync(cancellationToken);
+        using var transaction = connection.BeginTransaction();
+
+        var row = await connection.QueryFirstOrDefaultAsync(
+            new CommandDefinition(SelectSql + "\nFOR UPDATE", transaction: transaction, cancellationToken: cancellationToken));
+        var anterior = row is null ? PoliticaClave.PorDefecto : ToPolitica(row);
+
+        var parameters = new
+        {
+            longitudMinima = nueva.LongitudMinima,
+            exigirNumeros = nueva.ExigirNumeros ? 1 : 0,
+            exigirEspecial = nueva.ExigirEspecial ? 1 : 0,
+            sisuId
+        };
+
+        await connection.ExecuteAsync(
+            new CommandDefinition(row is null ? InsertSql : UpdateSql, parameters, transaction, cancellationToken: cancellationToken));
+
+        transaction.Commit();
+        return new PoliticaClaveCambio(anterior, nueva, sisuId);
+    }
+
+    private static PoliticaClave ToPolitica(dynamic row)
+    {
+        var values = (IDictionary<string, object?>)row;
+        var longitud = Convert.ToInt32(values["POCL_LONGMIN"]);
+        return new PoliticaClave(
+            Math.Clamp(longitud, PoliticaClave.LongitudMinimaPiso, PoliticaClave.LongitudMinimaTecho),
+            ExigirNumeros: Convert.ToInt32(values["POCL_NUMEROS"]) == 1,
+            ExigirEspecial: Convert.ToInt32(values["POCL_ESPECIAL"]) == 1);
+    }
+
+    private async Task<IDbConnection> OpenConnectionAsync(CancellationToken cancellationToken)
+    {
+        var connection = connectionFactory.CreateConnection();
+
+        try
+        {
+            if (connection is DbConnection dbConnection)
+            {
+                await dbConnection.OpenAsync(cancellationToken);
+            }
+            else
+            {
+                connection.Open();
+            }
+        }
+        catch
+        {
+            // The caller's using never sees a connection that failed to open.
+            connection.Dispose();
+            throw;
+        }
+
+        return connection;
+    }
+}

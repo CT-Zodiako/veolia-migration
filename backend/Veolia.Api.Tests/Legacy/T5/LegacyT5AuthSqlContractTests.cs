@@ -63,27 +63,20 @@ public sealed class LegacyT5AuthSqlContractTests
     }
 
     // Legacy controller.js:242-250: new password bcrypt-hashed into SISU_PASS of the user; the clear password is returned.
+    // F2 (odd/tasks/seguridad.md S2, RF-F2-5): the controller now generates the password from the active policy
+    // (PoliticaClaveGenerador, covered by PoliticaClaveValidatorTests) and the repository stores its hash.
     [Fact]
-    public async Task ResetPassSql_StoresTheBcryptHashOfTheReturnedPassword()
+    public async Task ResetPassSql_StoresTheBcryptHashOfTheGivenPassword()
     {
         var db = new T5AuthRecConnection();
+        var newPass = TestPasswords.Compliant();
 
-        var newPass = await new UsuariosRepository(new T5AuthRecFactory(db)).ResetPassAsync(44, default);
+        await new UsuariosRepository(new T5AuthRecFactory(db)).ResetPassAsync(44, newPass, default);
 
         var (sql, binds) = Assert.Single(db.Commands);
         Assert.Matches(@"^UPDATE AUGE_SISUSUARIO SET SISU_PASS = :\w+ WHERE SISU_ID = :\w+$", sql);
         Assert.Equal(44L, binds["id"]);
         Assert.True(BCrypt.Net.BCrypt.Verify(newPass, (string)binds["newPass"]!));
-    }
-
-    // Legacy helpers/authhelper.js:17-20: the reset password was 6 lowercase hex characters (shown to the admin).
-    // Accepted deviation: legacy-characterization-tests S8/S9 (resetPass 10-char password) — 10 unambiguous alphanumerics.
-    [Fact]
-    public async Task ResetPass_ReturnsTenAlphanumericCharacters_AcceptedDeviation()
-    {
-        var newPass = await new UsuariosRepository(new T5AuthRecFactory(new T5AuthRecConnection())).ResetPassAsync(44, default);
-
-        Assert.Matches("^[A-HJ-NP-Za-km-z2-9]{10}$", newPass);
     }
 
     // Legacy controller.js:127-139: a.MENU_ID of AUGE_USUAMENU joined to AUGE_MENU of the system, user's active options of active menus.

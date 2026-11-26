@@ -93,6 +93,8 @@ describe('LayoutComponent (legacy App.vue + MenuService.js)', () => {
     ['/', 'Inicio'],
     ['/usuarios', 'Gestión de Usuarios'],
     ['/cambiar-clave', 'Cambiar Contraseña'],
+    // F2 (odd/tasks/seguridad.md S2): Módulo de Seguridad, admin screen.
+    ['/seguridad', 'Módulo de Seguridad'],
     ['/cssaprovechamiento', 'SUI 853 - Estimación CSS'],
     ['/cargueResiduos', 'SUI 853 - Cargue Residuos'],
     ['/informesGenerados', 'SUI 853 - Cargue Facturación'],

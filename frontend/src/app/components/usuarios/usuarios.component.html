@@ -95,6 +95,7 @@
           (onHide)="closeResetDialog()">
           <p>Nueva contraseña:</p>
           <p class="nueva-clave">{{ nuevaClave }}</p>
+          <app-password-strength class="reset-fortaleza" [clave]="nuevaClave" [politica]="politica" [mostrarRequisitos]="false"></app-password-strength>
           <ng-template pTemplate="footer">
             <p-button label="Cerrar" icon="pi pi-times" severity="secondary" (click)="closeResetDialog()"></p-button>
           </ng-template>
@@ -136,6 +137,7 @@
               <div class="form-group" *ngIf="!isEditing">
                 <label>Contraseña</label>
                 <input pInputText type="password" [(ngModel)]="password" name="password" [required]="!isEditing" style="width: 100%" />
+                <app-password-strength [clave]="password" [politica]="politica"></app-password-strength>
               </div>
 
               <div class="form-group" *ngIf="!isEditing">
@@ -148,6 +150,7 @@
                 <p-select
                   [options]="estadoOptions"
                   [(ngModel)]="estado"
+                  name="estado"
                   optionLabel="label"
                   optionValue="value"
                   placeholder="Seleccione estado"

@@ -75,6 +75,8 @@ export const routes: Routes = [
       { path: 'aps-usuario', component: ApsxUsuarioComponent },
       { path: 'asignacion-sistema', component: AsignacionSistemaComponent },
       { path: 'menu-usuario', component: MenuxUsuarioComponent },
+      // F2 Módulo de Seguridad (AUGE_MENU 205); the API only answers admins (menu 204).
+      { path: 'seguridad', loadComponent: () => import('./components/seguridad/modulo-seguridad.component').then(m => m.ModuloSeguridadComponent) },
       { path: 'aps', component: ApsConfigComponent },
       { path: 'empresas', component: EmpresasConfigComponent },
       { path: 'formularios', loadComponent: () => import('./components/sui853-configuracion/formularios.component').then(m => m.FormulariosComponent) },

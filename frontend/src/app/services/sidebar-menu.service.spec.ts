@@ -47,6 +47,21 @@ describe('SidebarMenuService', () => {
     expect(unresolved).toEqual([]);
   });
 
+  // F2 (odd/tasks/seguridad.md S2): AUGE_MENU 205 "Módulo de Seguridad" under 200 "Configuración"
+  // (Database/SeguridadAccesos/F2-T2-MENU_MODULO_SEGURIDAD.sql) opens the /seguridad screen.
+  it('maps menu 205 to the Módulo de Seguridad route', () => {
+    const tree = [{ id: 200, label: 'Configuración', children: [{ id: 204, label: 'Usuarios' }, { id: 205, label: 'Módulo de Seguridad' }] }];
+
+    const groups = service.buildMenuGroups(tree, new Set([200, 204, 205]));
+
+    expect(groups[0].children).toEqual([
+      { label: 'Usuarios', path: '/usuarios', icon: 'users' },
+      { label: 'Módulo de Seguridad', path: '/seguridad', icon: 'sliders-horizontal' }
+    ]);
+    expect(collectRoutePaths(routes).has('/seguridad')).toBe(true);
+    expect(service.buildMenuGroups(tree, new Set([200, 204]))[0].children.map((c) => c.path)).toEqual(['/usuarios']);
+  });
+
   it('only shows options the user is permitted to see', () => {
     const tree = [
       {

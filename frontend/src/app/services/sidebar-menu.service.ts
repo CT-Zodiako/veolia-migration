@@ -55,6 +55,8 @@ export class SidebarMenuService {
     { label: 'APS', path: '/aps', icon: 'settings', keywords: ['aps'], menuId: 201 },
     { label: 'Empresas', path: '/empresas', icon: 'building-2', keywords: ['empresa', 'empresas'], menuId: 202 },
     { label: 'Usuarios', path: '/usuarios', icon: 'users', keywords: ['usuario', 'usuarios'], menuId: 204 },
+    // F2 (odd/tasks/seguridad.md S2): AUGE_MENU 205 creado por Database/SeguridadAccesos/F2-T2-MENU_MODULO_SEGURIDAD.sql.
+    { label: 'Módulo de Seguridad', path: '/seguridad', icon: 'sliders-horizontal', keywords: ['modulo de seguridad'], menuId: 205 },
     { label: 'Cálculo Tarifas', path: '/calculo', icon: 'calculator', keywords: ['calculo', 'tarifa', 'costos'], menuId: 401 },
     { label: 'Detallado Tarifas', path: '/tarifas', icon: 'file-text', keywords: ['tarifa', 'detallado tarifas'], menuId: 501 },
     { label: 'Detallado Tarifas', path: '/tarifas-general', icon: 'folder-open', keywords: ['tarifa general', 'detallado tarifas gerencial'], menuId: 601 },
