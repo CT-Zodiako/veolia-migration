@@ -1,7 +1,21 @@
 import { TestBed, ComponentFixture } from '@angular/core/testing';
-import { of, Subject } from 'rxjs';
+import { Observable, of, Subject, throwError } from 'rxjs';
+import { By } from '@angular/platform-browser';
+import { Confirmation, ConfirmationService } from 'primeng/api';
+import { Select } from 'primeng/select';
 import { PermisosComponent } from './permisos.component';
 import { AuthService } from '../../../services/auth.service';
+import { Rol, RolDeUsuario, RolesService } from '../../../services/roles.service';
+
+// T4b (odd/tasks/roles.md L20): the tab also reads the user's roles; by default no role exists.
+function rolesSinDatos() {
+  return {
+    listar: vi.fn(() => of([] as Rol[])),
+    rolesDeUsuario: vi.fn(() => of([] as RolDeUsuario[])),
+    asignar: vi.fn(),
+    retirar: vi.fn()
+  };
+}
 
 // Legacy: front-tarificador/src/components/usuarios/MenuxUsuario.vue (vue-treeselect, value-consists-of
 // ALL_WITH_INDETERMINATE, MenuxUsuario.vue:14-24,52), service/AuthService.js:261-310,
@@ -29,7 +43,11 @@ function setup(permitted: number[] = []) {
   };
   TestBed.configureTestingModule({
     imports: [PermisosComponent],
-    providers: [{ provide: AuthService, useValue: authService }]
+    providers: [
+      { provide: AuthService, useValue: authService },
+      { provide: RolesService, useValue: rolesSinDatos() },
+      { provide: ConfirmationService, useValue: { confirm: vi.fn() } }
+    ]
   });
   TestBed.overrideComponent(PermisosComponent, { set: { template: '', imports: [] } });
   const component = TestBed.createComponent(PermisosComponent).componentInstance;
@@ -148,7 +166,11 @@ function setupUi(opts: { permitted?: number[]; asignados?: number[]; pendingPerm
   };
   TestBed.configureTestingModule({
     imports: [PermisosComponent],
-    providers: [{ provide: AuthService, useValue: authService }]
+    providers: [
+      { provide: AuthService, useValue: authService },
+      { provide: RolesService, useValue: rolesSinDatos() },
+      { provide: ConfirmationService, useValue: { confirm: vi.fn() } }
+    ]
   });
   const fixture = TestBed.createComponent(PermisosComponent);
   fixture.detectChanges();
@@ -336,5 +358,188 @@ describe('PermisosComponent UI (artboard 01 lista + tarjetas)', () => {
     click(fixture, userButton(el, 'Ana'));
     expect(texts(el, '.loading-message')).toEqual(['Cargando permisos...']);
     expect(el.querySelector('.permisos-empty-prompt')).toBeNull();
+  });
+});
+
+// T4b (odd/tasks/roles.md L20; S1 RF-F1-7/8, S2, S5): role assignment lives in this tab. For the selected user: the
+// roles as chips (assign an ACTIVE role / remove one through the roles API, server messages inline), and the origin of
+// each menu item (Rol <nombre> / Directo / Ambos). The switches stay the DIRECT permissions only: an item a role grants
+// is never turned into a direct permission, so uptUserMenu keeps receiving the direct items only.
+const ANALISTA: RolDeUsuario = { id: 1, nombre: 'Analista', descripcion: null, estado: 1, activo: true, items: [200, 201, 202, 300, 301] };
+const HISTORICO: RolDeUsuario = { id: 2, nombre: 'Histórico', descripcion: null, estado: 0, activo: false, items: [200, 203, 204] };
+const CONSULTA_USUARIO: RolDeUsuario = { id: 3, nombre: 'Consulta', descripcion: null, estado: 1, activo: true, items: [400, 402] };
+const CONSULTA: Rol = { id: 3, nombre: 'Consulta', descripcion: null, estado: 1, activo: true, usuariosAsignados: 0, cantidadItems: 2 };
+const VIEJO: Rol = { id: 4, nombre: 'Viejo', descripcion: null, estado: 0, activo: false, usuariosAsignados: 0, cantidadItems: 1 };
+
+function listado(r: RolDeUsuario): Rol {
+  return { id: r.id, nombre: r.nombre, descripcion: r.descripcion, estado: r.estado, activo: r.activo, usuariosAsignados: 1, cantidadItems: r.items.length };
+}
+
+function setupRoles(opts: {
+  rolesUsuario?: RolDeUsuario[];
+  roles?: Rol[];
+  rolesDeUsuario?: () => Observable<RolDeUsuario[]>;
+  asignar?: () => Observable<unknown>;
+  retirar?: () => Observable<unknown>;
+} = {}) {
+  let actuales = opts.rolesUsuario ?? [ANALISTA, HISTORICO];
+  const roles = {
+    listar: vi.fn(() => of(opts.roles ?? [ANALISTA, HISTORICO].map(listado).concat([CONSULTA, VIEJO]))),
+    rolesDeUsuario: vi.fn(opts.rolesDeUsuario ?? (() => of(actuales.map((r) => ({ ...r }))))),
+    asignar: vi.fn(opts.asignar ?? (() => {
+      actuales = [...actuales, CONSULTA_USUARIO];
+      return of({ message: 'Rol asignado al usuario' });
+    })),
+    retirar: vi.fn(opts.retirar ?? (() => {
+      actuales = actuales.filter((r) => r.id !== ANALISTA.id);
+      return of({ message: 'Rol retirado del usuario' });
+    }))
+  };
+  const authService = {
+    getAllUsers: vi.fn(() => of(UI_USERS)),
+    // Direct permissions come with their parent ids, as this tab saves them.
+    getMenuUserOptions: vi.fn(() => of([200, 201, 100])),
+    getMenuCatalog: vi.fn(() => of(UI_CATALOG)),
+    getSistemasPorUsuario: vi.fn(() => of({ asignados: [{ SIST_ID: 1 }, { SIST_ID: 3 }], sinAsignar: [] })),
+    uptUserMenu: vi.fn(() => of({}))
+  };
+  const confirmation = { confirm: vi.fn() };
+  TestBed.configureTestingModule({
+    imports: [PermisosComponent],
+    providers: [
+      { provide: AuthService, useValue: authService },
+      { provide: RolesService, useValue: roles },
+      { provide: ConfirmationService, useValue: confirmation }
+    ]
+  });
+  const fixture = TestBed.createComponent(PermisosComponent);
+  const cambiados: Array<{ sisuId: number; roles: RolDeUsuario[] }> = [];
+  fixture.componentInstance.rolesCambiados.subscribe((e) => cambiados.push(e));
+  fixture.detectChanges();
+  const el = fixture.nativeElement as HTMLElement;
+  openUser(fixture, el);
+  return { fixture, component: fixture.componentInstance, authService, roles, confirmation, el, cambiados };
+}
+
+/** [option label, origin badge] of every option row of a group card ('' when the item has no access). */
+function origenes(el: HTMLElement, grupo: string): string[][] {
+  return Array.from(grupoCard(el, grupo).querySelectorAll<HTMLElement>('.opcion-row')).map((row) => [
+    row.querySelector('.opcion-label')!.textContent!.trim(),
+    (row.querySelector('.origen-label')?.textContent ?? '').trim()
+  ]);
+}
+
+function boton(el: HTMLElement, selector: string, texto: string): HTMLButtonElement {
+  return Array.from(el.querySelectorAll<HTMLButtonElement>(`${selector} button`)).find((b) => b.textContent!.includes(texto))!;
+}
+
+describe('PermisosComponent roles (T4b: role assignment in the Permisos tab)', () => {
+  it('shows the roles of the selected user as chips, an inactive one marked as not granting access', () => {
+    const { el, roles } = setupRoles();
+    expect(roles.rolesDeUsuario).toHaveBeenCalledWith(7);
+    expect(roles.listar).toHaveBeenCalled();
+    expect(texts(el, '.roles-seccion .rol-chip b')).toEqual(['Analista', 'Histórico']);
+    expect(texts(el, '.roles-seccion .rol-chip small')).toEqual(['3 ítems', 'Inactivo · no otorga acceso']);
+    expect(el.querySelector('.roles-seccion .rol-chip.inactivo b')!.textContent).toBe('Histórico');
+    expect(texts(el, '.roles-seccion .cnt')).toEqual(['2 asignados · puede tener varios']);
+    expect(texts(el, '.roles-seccion .efectivo-cnt')).toEqual(['4 ítems efectivos']);
+  });
+
+  it('offers only the active roles the user does not hold', () => {
+    const { fixture, component } = setupRoles();
+    expect(component.rolesAsignables.map((r) => r.nombre)).toEqual(['Consulta']);
+    const select = fixture.debugElement.query(By.directive(Select)).componentInstance as Select;
+    expect((select.options as Rol[]).map((r) => r.nombre)).toEqual(['Consulta']);
+  });
+
+  it('labels the origin of each item and keeps the switches on the direct permissions only', () => {
+    const { el } = setupRoles();
+    expect(origenes(el, 'Configuración')).toEqual([['APS', 'Ambos'], ['Empresas', 'Rol Analista'], ['Seguridad', ''], ['Roles', '']]);
+    expect(origenes(el, 'Informes')).toEqual([['Costos', 'Rol Analista']]);
+    expect(origenes(el, 'General')).toEqual([['Inicio', 'Directo']]);
+    expect(grupoCard(el, 'Configuración').querySelector('.origen-label.rol')!.getAttribute('title')).toBe('Otorgado por el rol: Analista');
+    // Empresas and Costos come only from the role: shown as granted by it, not as a direct switch.
+    expect(sw(el, 'Configuración: APS').checked).toBe(true);
+    expect(sw(el, 'Configuración: Empresas').checked).toBe(false);
+    expect(sw(el, 'Informes: Costos').checked).toBe(false);
+    expect(texts(grupoCard(el, 'Configuración'), '.grupo-count')).toEqual(['1 de 3']);
+    expect(texts(el, '.cambios-text')).toEqual(['Sin cambios']);
+  });
+
+  it('saves only the direct items: role items are never sent as direct permissions', () => {
+    const { fixture, el, authService } = setupRoles();
+    click(fixture, sw(el, 'General: Inicio'));
+    expect(texts(el, '.cambios-text')).toEqual(['1 cambio sin guardar']);
+    click(fixture, boton(el, '.permisos-bar', 'Guardar permisos'));
+
+    const calls = authService.uptUserMenu.mock.calls as unknown as [number, number[], number][];
+    expect(calls).toHaveLength(2);
+    expect([...calls.find((c) => c[2] === 1)![1]].sort((a, b) => a - b)).toEqual([200, 201]);
+    expect(calls.find((c) => c[2] === 3)).toEqual([7, [], 3]);
+    expect(origenes(el, 'General')).toEqual([['Inicio', '']]);
+  });
+
+  it('assigns the selected role, refreshes the effective view and reports the new roles', () => {
+    const { fixture, component, el, roles, cambiados } = setupRoles();
+    component.rolSeleccionado = 3;
+    fixture.detectChanges();
+    click(fixture, boton(el, '.roles-seccion .asignar', 'Asignar'));
+
+    expect(roles.asignar).toHaveBeenCalledWith(7, 3);
+    expect(roles.rolesDeUsuario).toHaveBeenCalledTimes(2);
+    expect(texts(el, '.roles-seccion .success-message')).toEqual(['Rol asignado al usuario']);
+    expect(texts(el, '.roles-seccion .rol-chip b')).toEqual(['Analista', 'Histórico', 'Consulta']);
+    expect(component.rolSeleccionado).toBeNull();
+    expect(cambiados).toEqual([{ sisuId: 7, roles: [ANALISTA, HISTORICO, CONSULTA_USUARIO] }]);
+    click(fixture, chip(el, 'SUI853'));
+    expect(origenes(el, 'Sui')).toEqual([['Formatos', ''], ['Dashboard', 'Rol Consulta']]);
+  });
+
+  it('removes a role after a confirmation stating the direct permissions stay, then refreshes the origins', () => {
+    const { fixture, el, roles, confirmation, cambiados } = setupRoles();
+    click(fixture, el.querySelector('.roles-seccion button[aria-label="Retirar rol Analista"]'));
+
+    const confirmacion = confirmation.confirm.mock.calls[0][0] as Confirmation;
+    expect(confirmacion.header).toBe('Retirar rol');
+    expect(confirmacion.message).toBe('¿Seguro que desea retirar el rol «Analista» a Ana Pérez? Dejará de ver 2 ítems que solo le daba este rol '
+      + 'desde su próximo inicio de sesión o consulta de menú. Sus permisos directos se mantienen.');
+    expect(roles.retirar).not.toHaveBeenCalled();
+
+    confirmacion.accept!();
+    fixture.detectChanges();
+    expect(roles.retirar).toHaveBeenCalledWith(7, 1);
+    expect(texts(el, '.roles-seccion .success-message')).toEqual(['Rol retirado del usuario']);
+    expect(texts(el, '.roles-seccion .rol-chip b')).toEqual(['Histórico']);
+    expect(origenes(el, 'Configuración')).toEqual([['APS', 'Directo'], ['Empresas', ''], ['Seguridad', ''], ['Roles', '']]);
+    expect(cambiados).toEqual([{ sisuId: 7, roles: [HISTORICO] }]);
+  });
+
+  it.each([
+    [400, 'El rol está inactivo y no se puede asignar.'],
+    [404, 'El rol no existe.'],
+    [403, 'Solo un superadministrador puede modificar, restablecer la contraseña o cambiar las asignaciones de otro superadministrador.']
+  ])('shows the server message of a %i inline and keeps the roles', (status, message) => {
+    const { fixture, component, el, cambiados } = setupRoles({ asignar: () => throwError(() => ({ status, error: { message } })) });
+    component.rolSeleccionado = 3;
+    fixture.detectChanges();
+    click(fixture, boton(el, '.roles-seccion .asignar', 'Asignar'));
+
+    expect(texts(el, '.roles-seccion .error-message')).toEqual([message]);
+    expect(texts(el, '.roles-seccion .rol-chip b')).toEqual(['Analista', 'Histórico']);
+    expect(cambiados).toEqual([]);
+  });
+
+  it('shows a roles error inline without blocking the direct permissions', () => {
+    const { el } = setupRoles({ rolesDeUsuario: () => throwError(() => ({ status: 500, error: { message: 'No se pudieron leer los roles' } })) });
+    expect(texts(el, '.roles-seccion .error-message')).toEqual(['No se pudieron leer los roles']);
+    expect(origenes(el, 'Configuración')).toEqual([['APS', 'Directo'], ['Empresas', ''], ['Seguridad', ''], ['Roles', '']]);
+    expect(sw(el, 'Configuración: APS').checked).toBe(true);
+  });
+
+  it('says when the user has no roles and when no role exists yet', () => {
+    const { el } = setupRoles({ rolesUsuario: [], roles: [] });
+    expect(texts(el, '.roles-seccion .sin-roles')).toEqual(['Sin roles asignados. Sus permisos directos siguen funcionando igual.']);
+    expect(texts(el, '.roles-seccion .info-message')).toEqual(['Todavía no hay roles. Se crean en Configuración › Roles; los permisos directos funcionan igual.']);
+    expect(el.querySelector('.roles-seccion .asignar')).toBeNull();
   });
 });

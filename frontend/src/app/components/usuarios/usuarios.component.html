@@ -109,13 +109,6 @@
                   <ng-template #soloSuperAdmin>
                     <i class="pi pi-lock protegido" pTooltip="Solo un superadministrador puede modificar este usuario"></i>
                   </ng-template>
-                  <p-button
-                    icon="pi pi-shield"
-                    severity="secondary"
-                    size="small"
-                    pTooltip="Roles y accesos"
-                    [ariaLabel]="'Roles y accesos de ' + usuario.SISU_NOMBRE + ' ' + usuario.SISU_APELLIDO"
-                    (click)="abrirRolesUsuario(usuario)"></p-button>
                 </td>
               </tr>
             </ng-template>
@@ -135,13 +128,6 @@
             <p-button label="Cerrar" icon="pi pi-times" severity="secondary" (click)="closeResetDialog()"></p-button>
           </ng-template>
         </p-dialog>
-
-        @if (panelRolesUsuario; as panel) {
-          <app-roles-usuario-panel
-            [usuario]="panel"
-            (cerrar)="cerrarRolesUsuario()"
-            (rolesCambiados)="alCambiarRoles(panel.SISU_ID, $event)"></app-roles-usuario-panel>
-        }
 
         <!-- Modal Form -->
         <div *ngIf="showForm" class="modal-overlay" (click)="closeForm()">
@@ -215,7 +201,7 @@
       </p-tabpanel>
 
       <p-tabpanel value="permisos">
-        <app-permisos></app-permisos>
+        <app-permisos (rolesCambiados)="alCambiarRoles($event.sisuId, $event.roles)"></app-permisos>
       </p-tabpanel>
     </p-tabpanels>
   </p-tabs>

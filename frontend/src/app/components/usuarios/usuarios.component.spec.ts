@@ -11,7 +11,6 @@ import { AsignacionSistemaComponent } from './asignacion-sistema/asignacion-sist
 import { ApsxUsuarioComponent } from './apsx-usuario/apsx-usuario.component';
 import { POLITICA_CLAVE_POR_DEFECTO, PoliticaClaveService } from '../../services/politica-clave.service';
 import { Rol, RolDeUsuario, RolesService } from '../../services/roles.service';
-import { RolesUsuarioPanelComponent } from './roles-usuario/roles-usuario-panel.component';
 
 const usuarios: Usuario[] = [
   { SISU_ID: 1, SISU_NOMBRE: 'Ana', SISU_APELLIDO: 'Zuluaga', SISU_CORREO: 'ana@veolia.com', SISU_ESTADO: 1 },
@@ -51,7 +50,7 @@ function render(opts: {
     ]
   });
   TestBed.overrideComponent(UsuariosComponent, {
-    remove: { imports: [PermisosComponent, AsignacionSistemaComponent, ApsxUsuarioComponent, RolesUsuarioPanelComponent] },
+    remove: { imports: [PermisosComponent, AsignacionSistemaComponent, ApsxUsuarioComponent] },
     add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] }
   });
   const fixture = TestBed.createComponent(UsuariosComponent);
@@ -268,7 +267,7 @@ describe('UsuariosComponent', () => {
   }, RENDER_TIMEOUT);
 
   // F1 (odd/tasks/roles.md T4, S1 RF-F1-7, S5): a "Roles" column with one chip per role (an inactive one is marked),
-  // read per user only when some role has users; the shield action opens the "Roles y accesos" side panel.
+  // read per user only when some role has users. T4b (L20): roles are assigned in the Permisos tab, not from the table.
   it('shows the roles of each user as chips, marking inactive roles', () => {
     const rol = (id: number, nombre: string, activo: boolean): RolDeUsuario => ({ id, nombre, descripcion: null, estado: activo ? 1 : 0, activo, items: [] });
     const listado: Rol[] = [{ id: 1, nombre: 'Analista', descripcion: null, estado: 1, activo: true, usuariosAsignados: 1, cantidadItems: 2 }];
@@ -296,21 +295,21 @@ describe('UsuariosComponent', () => {
     expect(celdas).toEqual(['Sin roles', 'Sin roles', 'Sin roles']);
   }, RENDER_TIMEOUT);
 
-  it('opens the roles side panel from the shield action, also on protected rows, and refreshes the chips it changes', () => {
-    const { fixture, component } = render({ getAllUsers: () => of([{ ...usuarios[0], SISU_PROTEGIDO: 1 }]) });
-    const fila = fixture.nativeElement.querySelector('tbody tr') as HTMLTableRowElement;
-    const escudo = fila.querySelector('.pi-shield')?.closest('button') as HTMLButtonElement;
-    expect(escudo).not.toBeNull();
+  it('has no roles action nor side panel in the table, and refreshes the chips when the Permisos tab changes roles', () => {
+    const { fixture } = render({ getAllUsers: () => of([{ ...usuarios[0], SISU_PROTEGIDO: 1 }, { ...usuarios[1] }]) });
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('tbody .pi-shield')).toBeNull();
+    expect(el.querySelector('app-roles-usuario-panel')).toBeNull();
+    expect(Array.from(el.querySelectorAll('tbody tr')).map((tr) => tr.querySelectorAll('.actions-cell button').length)).toEqual([2, 0]);
 
-    escudo.click();
+    // The Permisos tab emits (rolesCambiados) with { sisuId, roles } after an assignment or removal.
+    const permisos = el.querySelector('app-permisos') as HTMLElement;
+    expect(permisos).not.toBeNull();
+    const roles: RolDeUsuario[] = [{ id: 3, nombre: 'Consulta', descripcion: null, estado: 1, activo: true, items: [] }];
+    permisos.dispatchEvent(Object.assign(new Event('rolesCambiados'), { sisuId: 1, roles }));
     fixture.detectChanges();
-    expect(component.panelRolesUsuario?.SISU_ID).toBe(1);
-    expect(fixture.nativeElement.querySelector('app-roles-usuario-panel')).not.toBeNull();
-
-    component.alCambiarRoles(1, [{ id: 3, nombre: 'Consulta', descripcion: null, estado: 1, activo: true, items: [] }]);
-    component.cerrarRolesUsuario();
-    fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('app-roles-usuario-panel')).toBeNull();
-    expect((fixture.nativeElement.querySelector('tbody tr') as HTMLTableRowElement).cells[8].textContent?.trim()).toBe('Consulta');
+    // Sorted by surname: Arango (2), Zuluaga (1).
+    const celdas = Array.from(el.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>).map((tr) => tr.cells[8].textContent?.trim());
+    expect(celdas).toEqual(['Sin roles', 'Consulta']);
   }, RENDER_TIMEOUT);
 });

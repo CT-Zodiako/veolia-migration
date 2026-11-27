@@ -4,8 +4,10 @@ import {
   construirCatalogo,
   cobertura,
   coincide,
+  describirOrigen,
   diferencias,
   estadoGrupo,
+  etiquetaOrigen,
   itemsParaGuardar,
   menuEfectivo,
   origenItem,
@@ -89,6 +91,19 @@ describe('roles-matriz', () => {
     expect(origenItem(false, true)).toBe('Directo');
     expect(origenItem(true, true)).toBe('Ambos');
     expect(origenItem(false, false)).toBeNull();
+  });
+
+  // T4b (Usuarios › Permisos): the badge next to each item names the granting role(s); the tooltip explains it.
+  it('names the granting roles in the origin badge and its tooltip', () => {
+    expect(etiquetaOrigen('Rol', ['Analista'])).toBe('Rol Analista');
+    expect(etiquetaOrigen('Rol', ['Analista', 'Consulta'])).toBe('Roles Analista, Consulta');
+    expect(etiquetaOrigen('Directo', [])).toBe('Directo');
+    expect(etiquetaOrigen('Ambos', ['Analista'])).toBe('Ambos');
+
+    expect(describirOrigen('Directo', [])).toBe('Permiso directo del usuario');
+    expect(describirOrigen('Rol', ['Analista'])).toBe('Otorgado por el rol: Analista');
+    expect(describirOrigen('Rol', ['Analista', 'Consulta'])).toBe('Otorgado por los roles: Analista, Consulta');
+    expect(describirOrigen('Ambos', ['Analista'])).toBe('Otorgado por Analista y también como permiso directo');
   });
 
   it('builds the effective menu as the union of active roles and direct permissions, with the origin of each item', () => {

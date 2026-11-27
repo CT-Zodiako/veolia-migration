@@ -12,7 +12,6 @@ import { POLITICA_CLAVE_POR_DEFECTO, PoliticaClave, PoliticaClaveService, mensaj
 import { PasswordStrengthComponent } from '../shared/password-strength.component';
 import { from, map, mergeMap, catchError, of } from 'rxjs';
 import { RolDeUsuario, RolesService } from '../../services/roles.service';
-import { RolesUsuarioPanelComponent } from './roles-usuario/roles-usuario-panel.component';
 
 // F1 (odd/tasks/roles.md T4): the roles API answers per user only; a few requests at a time.
 const ROLES_EN_PARALELO = 4;
@@ -20,7 +19,7 @@ const ROLES_EN_PARALELO = 4;
 @Component({
   selector: 'app-usuarios',
   standalone: true,
-  imports: [CommonModule, FormsModule, ...CommonPrimeNgModules, DialogModule, PermisosComponent, AsignacionSistemaComponent, ApsxUsuarioComponent, PasswordStrengthComponent, RolesUsuarioPanelComponent],
+  imports: [CommonModule, FormsModule, ...CommonPrimeNgModules, DialogModule, PermisosComponent, AsignacionSistemaComponent, ApsxUsuarioComponent, PasswordStrengthComponent],
   templateUrl: './usuarios.component.html',
   styleUrls: ['./usuarios.component.css']
 })
@@ -57,11 +56,10 @@ export class UsuariosComponent implements OnInit {
   // without it the request goes out and the server's 400 message is shown (the server is the authority).
   politicaCargada = false;
 
-  // F1 (odd/tasks/roles.md T4, S1 RF-F1-7, S5): roles column and "Roles y accesos" side panel.
+  // F1 (odd/tasks/roles.md T4, S1 RF-F1-7, S5): read-only roles column; T4b (L20): roles are assigned in the Permisos tab.
   /** Roles per SISU_ID; a user missing from the map is still loading (or unavailable when rolesNoDisponibles). */
   rolesPorUsuario = new Map<number, RolDeUsuario[]>();
   rolesNoDisponibles = false;
-  panelRolesUsuario: Usuario | null = null;
 
   // Legacy GestionUsuarios.vue: "Contiene" filters on apellidos, nombres and correo.
   get filteredUsuarios(): Usuario[] {
@@ -156,14 +154,7 @@ export class UsuariosComponent implements OnInit {
     return usuario.SISU_ID != null ? this.rolesPorUsuario.get(usuario.SISU_ID) : undefined;
   }
 
-  abrirRolesUsuario(usuario: Usuario): void {
-    this.panelRolesUsuario = usuario;
-  }
-
-  cerrarRolesUsuario(): void {
-    this.panelRolesUsuario = null;
-  }
-
+  /** T4b: the Permisos tab assigned or removed a role; refresh that user's chips. */
   alCambiarRoles(sisuId: number | undefined, roles: RolDeUsuario[]): void {
     if (sisuId == null) return;
     this.rolesPorUsuario.set(sisuId, roles);

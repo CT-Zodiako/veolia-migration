@@ -194,6 +194,20 @@ export function origenItem(porRol: boolean, directo: boolean): OrigenItem | null
   return directo ? 'Directo' : null;
 }
 
+/** Badge text of an item origin: "Rol Analista" / "Roles Analista, Consulta", else the origin itself. */
+export function etiquetaOrigen(origen: OrigenItem, roles: readonly string[]): string {
+  if (origen !== 'Rol') return origen;
+  return `${roles.length > 1 ? 'Roles' : 'Rol'} ${roles.join(', ')}`;
+}
+
+/** Tooltip of an item origin, naming the active roles that grant it. */
+export function describirOrigen(origen: OrigenItem, roles: readonly string[]): string {
+  const nombres = roles.join(', ');
+  if (origen === 'Directo') return 'Permiso directo del usuario';
+  if (origen === 'Rol') return `Otorgado por ${roles.length > 1 ? 'los roles' : 'el rol'}: ${nombres}`;
+  return `Otorgado por ${nombres} y también como permiso directo`;
+}
+
 /**
  * RF-F1-8: effective menu = union of the ACTIVE roles' items and the direct permissions; an item granted twice
  * counts once. Only items with access, in the systems assigned to the user (null = every system).
