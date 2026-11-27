@@ -239,6 +239,63 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
         Assert.Equal("No existe token de verificacion", (await ReadJsonAsync(response)).GetProperty("message").GetString());
     }
 
+    // ---------- Only requests whose token the middleware validated (T8c, verifier blocker B1) ----------
+
+    // Outside /api/v1 the token middleware does not run, so the token is unverified: the check stays out of
+    // the way exactly as before it existed (no lookup, no 403/503), even for a genuine superadmin token
+    // (the frontend sends it to /api/health) or a forged unsigned one (no superadmin enumeration oracle).
+    [Theory]
+    [InlineData("signed")]
+    [InlineData("unsigned")]
+    public async Task OutsideApiV1_SuperAdminToken_IsNotChecked_NoLookup(string kind)
+    {
+        var token = kind == "signed" ? TestJwt.Build(TestJwt.SuperAdminSisuId, idSistema: 1) : TestJwt.BuildUnsigned(TestJwt.SuperAdminSisuId, idSistema: 1);
+        var antes = factory.SuperAdminRepository.Calls.Count;
+
+        var response = await SendAsync("GET", "/api/health", null, token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("ok", (await ReadJsonAsync(response)).GetProperty("status").GetString());
+        Assert.Equal(antes, factory.SuperAdminRepository.Calls.Count);
+    }
+
+    // A validated token whose caller cannot be read (signed, live, but no idSistema) fails closed with the
+    // middleware's own 401 answer: the caller might be a superadmin, so the endpoint never runs (empresas does not
+    // read the caller itself, so before T8c it answered 200 here).
+    [Fact]
+    public async Task ValidatedToken_UnreadableCaller_NormalEndpoint_Returns401_AndNothingRuns()
+    {
+        var antes = RepositoryCalls();
+        var lookupsAntes = factory.SuperAdminRepository.Calls.Count;
+
+        var response = await SendAsync("GET", "/api/v1/empresas", null, SignedTokenWithoutSistema(TestJwt.SuperAdminSisuId));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("No Autorizado!", (await ReadJsonAsync(response)).GetProperty("message").GetString());
+        Assert.Equal(antes, RepositoryCalls());
+        Assert.Equal(lookupsAntes, factory.SuperAdminRepository.Calls.Count);
+    }
+
+    // Allowlisted endpoints are not affected by the unreadable-caller rule (they skip the check entirely).
+    [Fact]
+    public async Task ValidatedToken_UnreadableCaller_AllowlistedPolicyRead_StillWorks()
+    {
+        var response = await SendAsync("GET", "/api/v1/auth/politicaClave", null, SignedTokenWithoutSistema(TestJwt.SuperAdminSisuId));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    // HS256 token signed with the test secret, live, carrying SISU_ID but no idSistema (unreadable caller).
+    private static string SignedTokenWithoutSistema(long sisuId)
+    {
+        static string B64(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var header = B64(System.Text.Encoding.UTF8.GetBytes("{\"alg\":\"HS256\",\"typ\":\"JWT\"}"));
+        var payload = B64(System.Text.Encoding.UTF8.GetBytes(
+            $"{{\"SISU_ID\":{sisuId},\"jti\":\"{Guid.NewGuid():N}\",\"exp\":{DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds()}}}"));
+        using var hmac = new System.Security.Cryptography.HMACSHA256(System.Text.Encoding.UTF8.GetBytes(TestJwt.Secret));
+        return $"{header}.{payload}.{B64(hmac.ComputeHash(System.Text.Encoding.UTF8.GetBytes($"{header}.{payload}")))}";
+    }
+
     // ---------- Cost: one superadmin lookup per request ----------
 
     // getAllUsers also needs the caller's flag (T4b SISU_PROTEGIDO): the per-request result is reused.

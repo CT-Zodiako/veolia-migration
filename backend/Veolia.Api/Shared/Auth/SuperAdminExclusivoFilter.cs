@@ -14,7 +14,13 @@ namespace Veolia.Api.Infrastructure.Auth;
 /// <see cref="SuperAdminAuthorization"/> keeps the result, so a controller that checks the flag again reuses it.
 /// Fail closed: if the flag cannot be read the caller might be a superadmin, so the request is refused with 503
 /// and logged (SISU_ID and route only); it is never let through. A cancelled request propagates.
-/// A request without a readable caller is left to the token middleware and the controller (nothing to identify).
+/// Only requests whose token the middleware verified are checked (T8c, verifier blocker B1;
+/// <see cref="AuthTokenValidado"/>): outside /api/v1 (e.g. GET /api/health) and on the anonymous login routes the
+/// token is unverified and possibly forged, so the filter does nothing there — no lookup, no 403/503 — exactly as
+/// before it existed; otherwise a forged unsigned token would reveal which SISU_IDs are superadmins.
+/// A verified token whose caller cannot be read (signed and live, but without SISU_ID/idSistema) fails closed with
+/// the middleware's own invalid-token answer, 401 "No Autorizado!": the caller might be a superadmin, and the
+/// frontend already treats 401 as "sign in again".
 /// </summary>
 public sealed class SuperAdminExclusivoFilter(
     ISuperAdminAuthorization superAdminAuthorization,
@@ -26,8 +32,20 @@ public sealed class SuperAdminExclusivoFilter(
     public async Task OnAuthorizationAsync(AuthorizationFilterContext context)
     {
         if (context.ActionDescriptor.EndpointMetadata.OfType<PermitirSuperAdminAttribute>().Any()
-            || !AuthTokenContextAccessor.TryReadCaller(context.HttpContext.Request, out var caller))
+            || !AuthTokenValidado.EsValidado(context.HttpContext))
         {
+            return;
+        }
+
+        if (!AuthTokenContextAccessor.TryReadCaller(context.HttpContext.Request, out var caller))
+        {
+            logger.LogWarning(
+                "Token verificado sin usuario legible (SISU_ID/idSistema); se rechaza {Ruta} con 401 (fail closed).",
+                context.HttpContext.Request.Path.Value);
+            context.Result = new ObjectResult(new { message = AuthJwtParityMiddleware.UnauthorizedMessage })
+            {
+                StatusCode = StatusCodes.Status401Unauthorized
+            };
             return;
         }
 

@@ -9,7 +9,7 @@ public sealed class AuthJwtParityMiddleware(RequestDelegate next)
 {
     private const string AccessTokenHeader = "x-access-token";
     private const string MissingTokenMessage = "No existe token de verificacion";
-    private const string UnauthorizedMessage = "No Autorizado!";
+    internal const string UnauthorizedMessage = "No Autorizado!";
 
     public async Task InvokeAsync(
         HttpContext context,
@@ -45,6 +45,8 @@ public sealed class AuthJwtParityMiddleware(RequestDelegate next)
             return;
         }
 
+        // T8c: only a request verified here is subject to the superadmin-exclusive check.
+        AuthTokenValidado.Marcar(context);
         await next(context);
     }
 

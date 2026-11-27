@@ -9,7 +9,9 @@ namespace Veolia.Api.Infrastructure.Auth;
 /// The allowlist (pinned by SuperAdminExclusivoContractTests): session routes (validate-credentials, login,
 /// switchSistema, allSistemas, getSistemasByCorreo, logout), own password change (setChangePass), policy read
 /// (politicaClave), the layout's menu calls (getUserMenu, getGeneralMenuTree, both empty for a superadmin) and the
-/// superadmin section (logsAcceso, auditoria, panel, superadmin).
+/// superadmin section (logsAcceso, auditoria, panel, superadmin — including the T8b account actions on other
+/// superadmins: superadmin/restablecerClave, superadmin/desactivar and superadmin/reactivar).
+/// The check only applies to requests whose token the middleware verified (/api/v1, T8c).
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = true, AllowMultiple = false)]
 public sealed class PermitirSuperAdminAttribute : Attribute
