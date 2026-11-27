@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "chosen": "03-guia-con-telefono.html",
+  "handoffs": {
+    "03-guia-con-telefono.html": {
+      "status": "sent",
+      "queued": false,
+      "sentAt": "2026-11-27T16:47:32.041Z",
+      "startedAt": null,
+      "implementedAt": null,
+      "feature": "odd/tasks/doble-factor.md"
+    }
+  }
+}
