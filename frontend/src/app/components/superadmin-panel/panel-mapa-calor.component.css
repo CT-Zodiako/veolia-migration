@@ -1,0 +1,160 @@
+/*
+ * Heatmap of the superadmin panel (artboard 03, S3). The --hm-0..4 scale is defined by the panel host
+ * (superadmin-panel.component.css) with a light and a dark variant; everything else uses theme tokens.
+ */
+:host {
+  display: block;
+}
+
+.hm-wrap {
+  position: relative;
+  /* Theme scrollbar (also in dark mode) when the year scrolls horizontally on narrow screens. */
+  scrollbar-color: var(--color-scrollbar-thumb) var(--color-scrollbar-track);
+  scrollbar-width: thin;
+}
+
+:host-context(.app-dark) .hm-wrap {
+  color-scheme: dark;
+}
+
+.hm-wrap::-webkit-scrollbar {
+  height: 8px;
+}
+
+.hm-wrap::-webkit-scrollbar-track {
+  background: var(--color-scrollbar-track);
+  border-radius: 4px;
+}
+
+.hm-wrap::-webkit-scrollbar-thumb {
+  background: var(--color-scrollbar-thumb);
+  border-radius: 4px;
+}
+
+.hm-wrap::-webkit-scrollbar-thumb:hover {
+  background: var(--color-scrollbar-thumb-hover);
+}
+
+.hm {
+  display: grid;
+  grid-template-columns: 30px repeat(53, minmax(0, 1fr));
+  grid-template-rows: 16px;
+  gap: 4px;
+}
+
+.hm-mes {
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.hm-dia {
+  font-size: 11px;
+  line-height: 1;
+  color: var(--color-text-secondary);
+  align-self: center;
+}
+
+.hm-dia.act {
+  color: var(--color-text-primary);
+  font-weight: 700;
+}
+
+.hm-cell {
+  aspect-ratio: 1;
+  border: 0;
+  border-radius: 3px;
+  background: var(--hm-0);
+  padding: 0;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.hm-cell[data-l='1'] { background: var(--hm-1); }
+.hm-cell[data-l='2'] { background: var(--hm-2); }
+.hm-cell[data-l='3'] { background: var(--hm-3); }
+.hm-cell[data-l='4'] { background: var(--hm-4); }
+
+.hm-cell.fuera {
+  visibility: hidden;
+}
+
+.hm-cell:hover,
+.hm-cell:focus-visible,
+.hm-cell.sel {
+  outline: 2px solid var(--color-text-primary);
+  outline-offset: 1px;
+}
+
+.hm-tip {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  background: var(--shell-sidebar-bg);
+  color: var(--shell-sidebar-text-strong);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: 8px;
+  white-space: nowrap;
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+}
+
+.hm-tip::after {
+  content: '';
+  position: absolute;
+  left: var(--ax, 50%);
+  bottom: -4px;
+  width: 9px;
+  height: 9px;
+  background: inherit;
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.hm-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+
+.meta {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  margin: 0;
+}
+
+.hm-legend {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.hm-legend i {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  display: inline-block;
+  background: var(--hm-0);
+}
+
+.hm-legend i[data-nivel='1'] { background: var(--hm-1); }
+.hm-legend i[data-nivel='2'] { background: var(--hm-2); }
+.hm-legend i[data-nivel='3'] { background: var(--hm-3); }
+.hm-legend i[data-nivel='4'] { background: var(--hm-4); }
+
+@media (max-width: 1100px) {
+  .hm-wrap {
+    overflow-x: auto;
+    padding-top: 40px;
+  }
+
+  .hm {
+    min-width: 760px;
+  }
+}
