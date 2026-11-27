@@ -1,9 +1,11 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Modules.Auth.Asignaciones;
 using Veolia.Api.Modules.Auth.Auditoria;
 using Veolia.Api.Modules.Auth.Login;
 using Veolia.Api.Modules.Auth.LogAcceso;
 using Veolia.Api.Modules.Auth.Menu;
+using Veolia.Api.Modules.Auth.Panel;
 using Veolia.Api.Modules.Auth.Seguridad;
 using Veolia.Api.Modules.Auth.SuperAdmin;
 using Veolia.Api.Modules.Auth.Usuarios;
@@ -13,8 +15,8 @@ namespace Veolia.Api.Modules.Auth;
 /// <summary>
 /// Auth module: login y selección de sistema, CRUD de usuarios y cambio/reset de
 /// clave, menú por permisos, asignaciones de APS/sistemas por usuario, perfil
-/// superadministrador (F6), política de contraseñas del Módulo de Seguridad (F2), logs de acceso (F4) y
-/// auditoría de cambios (F5) backed by the Oracle store. The module owns its controllers, repositories, contracts,
+/// superadministrador (F6), política de contraseñas del Módulo de Seguridad (F2), logs de acceso (F4),
+/// auditoría de cambios (F5) y panel de superadministración (superadmin-panel T2) backed by the Oracle store. The module owns its controllers, repositories, contracts,
 /// contract mapper and DI registration.
 /// </summary>
 public static class AuthModule
@@ -33,6 +35,9 @@ public static class AuthModule
         services.AddScoped<ILogAccesoRegistrador, LogAccesoRegistrador>();
         services.AddScoped<IAuditoriaRepository, AuditoriaRepository>();
         services.AddScoped<ISuperAdminPerfilRepository, SuperAdminPerfilRepository>();
+        services.AddScoped<IPanelRepository, PanelRepository>();
+        // The panel's "today" (local wall clock, same time zone as the database timestamps).
+        services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<AuthContractMapper>();
         return services;
     }
