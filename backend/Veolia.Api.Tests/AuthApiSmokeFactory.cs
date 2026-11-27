@@ -14,6 +14,7 @@ using Veolia.Api.Modules.Auth.LogAcceso;
 using Veolia.Api.Modules.Auth.Menu;
 using Veolia.Api.Modules.Auth.Seguridad;
 using Veolia.Api.Modules.Auth.SuperAdmin;
+using Veolia.Api.Modules.Auth.Roles;
 using Veolia.Api.Modules.Auth.Usuarios;
 using Veolia.Api.Modules.Regulator.Aps;
 using Veolia.Api.Modules.Regulator.Empresas;
@@ -33,6 +34,7 @@ public sealed class AuthApiSmokeFactory : WebApplicationFactory<Program>
     internal StubSuperAdminRepository SuperAdminRepository { get; } = new();
     internal StubPoliticaClaveRepository PoliticaClaveRepository { get; } = new();
     internal StubLogAccesoRepository LogAccesoRepository { get; } = new();
+    internal StubRolesRepository RolesRepository { get; } = new();
 
     /// <summary>F5: "{operation}:actor={sisuId}" for every audited change the stubs receive (the audit "quién").</summary>
     internal ConcurrentQueue<string> Actores { get; } = new();
@@ -72,6 +74,9 @@ public sealed class AuthApiSmokeFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<ILogAccesoRepository>();
             services.AddSingleton<ILogAccesoRepository>(LogAccesoRepository);
+
+            services.RemoveAll<IRolesRepository>();
+            services.AddSingleton<IRolesRepository>(RolesRepository);
 
             services.RemoveAll<IAsignacionesRepository>();
             services.AddSingleton<IAsignacionesRepository>(AsignacionesRepository);
@@ -464,6 +469,119 @@ internal sealed class StubSuperAdminRepository : ISuperAdminRepository
     }
 
     internal static bool EsSuperAdmin(long sisuId) => sisuId is TestJwt.SuperAdminSisuId or TestJwt.AdminSuperAdminSisuId;
+}
+
+/// <summary>
+/// F1 roles (odd/tasks/roles.md T3) as the API sees them. Records every call as "Method:args:actor" so authorization
+/// tests can prove a rejected request never reached it. Fixed ids drive the outcomes: rol 404 does not exist, rol 8 is
+/// already in the requested state (or already assigned / not assigned), rol 9 is deactivated, rol 5 is assigned to 3
+/// users, sisuId 404 does not exist; the name "Analistas" (any case) is taken by rol 1 and menu item 999 does not exist.
+/// Assign/remove emulate the in-transaction superadmin rule (T4b, L17).
+/// </summary>
+internal sealed class StubRolesRepository : IRolesRepository
+{
+    internal const long NoExiste = 404;
+    internal const long SinCambio = 8;
+    internal const long Inactivo = 9;
+    internal const long EnUso = 5;
+
+    internal ConcurrentQueue<string> Calls { get; } = new();
+
+    private static readonly DateTime Creado = new(2026, 11, 27, 9, 15, 0);
+
+    private static RolResumen Resumen(long id) => new(id, id == 1 ? "Analistas" : $"Rol {id}", id == 1 ? "Consulta SUI" : null, id != Inactivo,
+        id == EnUso ? 3 : 1, 2, Creado, Creado, id == Inactivo ? Creado : null);
+
+    private static bool Duplicado(string nombre, long? rolId) => string.Equals(nombre, "Analistas", StringComparison.OrdinalIgnoreCase) && rolId != 1;
+
+    private static string Items(IReadOnlyList<long>? items) => items is null ? "null" : string.Join(",", items);
+
+    public Task<IReadOnlyList<RolResumen>> ListarAsync(CancellationToken cancellationToken)
+    {
+        Calls.Enqueue("Listar");
+        return Task.FromResult<IReadOnlyList<RolResumen>>([Resumen(1), Resumen(Inactivo)]);
+    }
+
+    public Task<RolDetalle?> ObtenerAsync(long rolId, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue($"Obtener:{rolId}");
+        return Task.FromResult(rolId == NoExiste ? null : new RolDetalle(Resumen(rolId), [100, 201]));
+    }
+
+    public Task<RolCambio> CrearAsync(RolDatos datos, long actorSisuId, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue($"Crear:{datos.Nombre}|{datos.Descripcion ?? "null"}|{Items(datos.Items)}:{actorSisuId}");
+        if (Duplicado(datos.Nombre, null))
+        {
+            return Task.FromResult(new RolCambio(RolResultado.NombreDuplicado));
+        }
+
+        return Task.FromResult(datos.Items?.Contains(999) == true
+            ? new RolCambio(RolResultado.ItemsInexistentes, ItemsInexistentes: [999])
+            : new RolCambio(RolResultado.Aplicado, RolId: 7));
+    }
+
+    public Task<RolCambio> EditarAsync(long rolId, RolDatos datos, long actorSisuId, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue($"Editar:{rolId}:{datos.Nombre}|{datos.Descripcion ?? "null"}|{Items(datos.Items)}:{actorSisuId}");
+        return Task.FromResult(new RolCambio(rolId switch
+        {
+            NoExiste => RolResultado.NoEncontrado,
+            SinCambio => RolResultado.SinCambio,
+            _ when Duplicado(datos.Nombre, rolId) => RolResultado.NombreDuplicado,
+            _ => RolResultado.Aplicado
+        }, RolId: rolId));
+    }
+
+    public Task<RolCambio> CambiarEstadoAsync(long rolId, bool activo, long actorSisuId, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue($"CambiarEstado:{rolId}:{activo}:{actorSisuId}");
+        return Task.FromResult(new RolCambio(rolId switch
+        {
+            NoExiste => RolResultado.NoEncontrado,
+            SinCambio => RolResultado.SinCambio,
+            _ => RolResultado.Aplicado
+        }, RolId: rolId));
+    }
+
+    public Task<RolCambio> EliminarAsync(long rolId, long actorSisuId, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue($"Eliminar:{rolId}:{actorSisuId}");
+        return Task.FromResult(rolId switch
+        {
+            NoExiste => new RolCambio(RolResultado.NoEncontrado),
+            EnUso => new RolCambio(RolResultado.EnUso, RolId: rolId, UsuariosAsignados: 3),
+            _ => new RolCambio(RolResultado.Aplicado, RolId: rolId)
+        });
+    }
+
+    public Task<IReadOnlyList<RolDeUsuario>?> RolesDeUsuarioAsync(long sisuId, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue($"RolesDeUsuario:{sisuId}");
+        return Task.FromResult<IReadOnlyList<RolDeUsuario>?>(sisuId == NoExiste
+            ? null
+            : [new RolDeUsuario(1, "Analistas", "Consulta SUI", true, [100, 201]), new RolDeUsuario(Inactivo, "Rol 9", null, false, [])]);
+    }
+
+    public Task<RolCambio> AsignarAsync(long sisuId, long rolId, long actorSisuId, CancellationToken cancellationToken)
+        => CambiarAsignacion("Asignar", sisuId, rolId, actorSisuId, asignar: true);
+
+    public Task<RolCambio> RetirarAsync(long sisuId, long rolId, long actorSisuId, CancellationToken cancellationToken)
+        => CambiarAsignacion("Retirar", sisuId, rolId, actorSisuId, asignar: false);
+
+    private Task<RolCambio> CambiarAsignacion(string operacion, long sisuId, long rolId, long actorSisuId, bool asignar)
+    {
+        StubUsuariosRepository.ExigirPermiso(sisuId, actorSisuId);
+        Calls.Enqueue($"{operacion}:{sisuId}:{rolId}:{actorSisuId}");
+        return Task.FromResult(new RolCambio((sisuId, rolId) switch
+        {
+            (NoExiste, _) => RolResultado.UsuarioNoEncontrado,
+            (_, NoExiste) => RolResultado.NoEncontrado,
+            (_, SinCambio) => RolResultado.SinCambio,
+            (_, Inactivo) when asignar => RolResultado.RolInactivo,
+            _ => RolResultado.Aplicado
+        }, RolId: rolId));
+    }
 }
 
 internal sealed class StubAsignacionesRepository(ConcurrentQueue<string>? actores = null) : IAsignacionesRepository
