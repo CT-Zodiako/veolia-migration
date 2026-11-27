@@ -191,22 +191,29 @@ public sealed class SeguridadAccesosMenuRolesScriptTests
         }
     }
 
-    // Append only: the script has not run anywhere, so it is a new Pendiente step 5 and no run row; steps 1-4 stay.
+    // roles.md L19, L23: one run row for the test database (TARIFICADOR_ADMIN, DBeaver statements, verification output
+    // not pasted) and Pendiente step 5 struck through and marked applied; steps 1-4 stay.
     [Fact]
-    public void Bitacora_AddsThePendingStep_WithoutARunRow()
+    public void Bitacora_RecordsTheMenuRolesRun_AndMarksThePendingStepDone()
     {
         var bitacora = Raw("BITACORA-BD.md");
         var pending = Section(bitacora, "## Pendiente").Split('\n');
 
         var step = Assert.Single(pending, line => line.StartsWith("5. ", StringComparison.Ordinal));
+        Assert.StartsWith("5. ~~", step);
         Assert.Contains(MenuRoles, step);
         Assert.Contains($"dbeaver/{DbeaverMenuRoles}", step);
         Assert.Contains("TARIFICADOR_ADMIN", step);
+        Assert.Contains("(aplicado 2026-11-27; falta pegar la verificación)", step);
         foreach (var number in new[] { "1. ", "2. ", "3. ", "4. " })
         {
             Assert.Single(pending, line => line.StartsWith(number, StringComparison.Ordinal));
         }
 
-        Assert.DoesNotContain(bitacora.Split('\n'), line => line.StartsWith("| 2026-", StringComparison.Ordinal) && line.Contains(MenuRoles, StringComparison.Ordinal));
+        var run = Assert.Single(bitacora.Split('\n'), line => line.StartsWith("| 2026-", StringComparison.Ordinal) && line.Contains(MenuRoles, StringComparison.Ordinal));
+        Assert.StartsWith("| 2026-11-27 | `192.168.13.35:1521` | TARIFICADOR_ADMIN |", run);
+        Assert.Contains($"dbeaver/{DbeaverMenuRoles}", run);
+        Assert.Contains("soporte@gmail.com", run);
+        Assert.Contains("Salida de las verificaciones 5 y 6 no registrada", run);
     }
 }

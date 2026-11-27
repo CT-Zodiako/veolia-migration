@@ -327,9 +327,12 @@ public sealed class SeguridadAccesosRolesScriptTests
             Assert.Contains(name, run);
         }
 
-        // The run is the last row of the table (chronological, append-only).
+        // Chronological, append-only: the roles run comes before the menu 206 run (F1-T2b). The log keeps growing, so no
+        // test pins which row is last.
         var rows = bitacora.Split('\n').Where(line => line.StartsWith("| 2026-", StringComparison.Ordinal)).ToList();
-        Assert.Equal(run, rows[^1]);
+        var menuRolesRun = rows.FindIndex(line => line.Contains("F1-T2b-MENU_ROLES.sql", StringComparison.Ordinal));
+        Assert.True(menuRolesRun >= 0, "F1-T2b-MENU_ROLES run row missing");
+        Assert.True(rows.IndexOf(run) < menuRolesRun, "F1-T2-ROLES run row must come before the F1-T2b-MENU_ROLES row");
 
         var step = Assert.Single(Section(bitacora, "## Pendiente").Split('\n'), line => line.StartsWith("4. ", StringComparison.Ordinal));
         Assert.Contains(Roles, step);

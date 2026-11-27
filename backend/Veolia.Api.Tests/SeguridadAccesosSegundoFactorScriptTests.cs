@@ -354,22 +354,34 @@ public sealed class SeguridadAccesosSegundoFactorScriptTests
         }
     }
 
-    // Append only: the script has not run anywhere, so it is a new Pendiente step 7 and no run row; steps 1-6 stay.
+    // doble-factor.md L5, L6: one run row for the test database (TARIFICADOR_ADMIN, DBeaver statements, 17-row check not
+    // pasted) and Pendiente step 7 struck through and marked applied; steps 1-6 stay. Chronological, append-only: it comes
+    // after the F1-T2b-MENU_ROLES run; no test pins which row is last.
     [Fact]
-    public void Bitacora_AddsThePendingStep_WithoutARunRow()
+    public void Bitacora_RecordsTheSegundoFactorRun_AndMarksThePendingStepDone()
     {
         var bitacora = Raw("BITACORA-BD.md");
         var pending = Section(bitacora, "## Pendiente").Split('\n');
 
         var step = Assert.Single(pending, line => line.StartsWith("7. ", StringComparison.Ordinal));
+        Assert.StartsWith("7. ~~", step);
         Assert.Contains(Script, step);
         Assert.Contains($"dbeaver/{DbeaverScript}", step);
         Assert.Contains("TARIFICADOR_ADMIN", step);
+        Assert.Contains("(aplicado 2026-11-27; falta pegar la verificación)", step);
         foreach (var number in new[] { "1. ", "2. ", "3. ", "4. ", "5. ", "6. " })
         {
             Assert.Single(pending, line => line.StartsWith(number, StringComparison.Ordinal));
         }
 
-        Assert.DoesNotContain(bitacora.Split('\n'), line => line.StartsWith("| 2026-", StringComparison.Ordinal) && line.Contains(Script, StringComparison.Ordinal));
+        var rows = bitacora.Split('\n').Where(line => line.StartsWith("| 2026-", StringComparison.Ordinal)).ToList();
+        var run = Assert.Single(rows, line => line.Contains(Script, StringComparison.Ordinal));
+        Assert.StartsWith("| 2026-11-27 | `192.168.13.35:1521` | TARIFICADOR_ADMIN |", run);
+        Assert.Contains($"dbeaver/{DbeaverScript}", run);
+        Assert.Contains("\"ya paso todo estos scrip\"", run);
+        Assert.Contains("17 filas", run);
+        var menuRolesRun = rows.FindIndex(line => line.Contains("F1-T2b-MENU_ROLES.sql", StringComparison.Ordinal));
+        Assert.True(menuRolesRun >= 0, "F1-T2b-MENU_ROLES run row missing");
+        Assert.True(rows.IndexOf(run) > menuRolesRun, "F3-T2-SEGUNDO_FACTOR run row must come after the F1-T2b-MENU_ROLES row");
     }
 }
