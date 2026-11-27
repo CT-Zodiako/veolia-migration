@@ -187,6 +187,8 @@ describe('SidebarMenuService superadmin group', () => {
         icon: 'shield',
         expanded: false,
         children: [
+          // superadmin-panel S1: "Panel" is the first entry, the landing page of the section.
+          { label: 'Panel', path: '/panel', icon: 'shield' },
           { label: 'Logs de Acceso', path: '/logs-acceso', icon: 'shield' },
           { label: 'Auditoría', path: '/auditoria', icon: 'shield' },
           { label: 'Superadministradores', path: '/superadministradores', icon: 'shield' }

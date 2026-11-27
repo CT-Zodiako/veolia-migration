@@ -161,6 +161,7 @@ export class SidebarMenuService {
    * F6 (RF-F6-1, RF-F6-8; odd/tasks/seguridad.md S1): superadmin options come from the session flag
    * (AuthService.isSuperAdmin), never from AUGE_MENU, so no menu assignment can show them. The id is
    * negative so it never collides with an AUGE_MENU id. T4 (S4): Auditoría (F5) and the grant screen (RF-F6-3).
+   * superadmin-panel S1: "Panel" (usage dashboard) is the first entry, the landing page of the section.
    */
   gruposSuperAdmin(esSuperAdmin: boolean): MenuGroup[] {
     if (!esSuperAdmin) {
@@ -173,6 +174,7 @@ export class SidebarMenuService {
       icon: 'shield',
       expanded: false,
       children: [
+        { label: 'Panel', path: '/panel', icon: 'shield' },
         { label: 'Logs de Acceso', path: '/logs-acceso', icon: 'shield' },
         { label: 'Auditoría', path: '/auditoria', icon: 'shield' },
         { label: 'Superadministradores', path: '/superadministradores', icon: 'shield' }

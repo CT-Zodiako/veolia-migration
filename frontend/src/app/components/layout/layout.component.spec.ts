@@ -99,6 +99,8 @@ describe('LayoutComponent (legacy App.vue + MenuService.js)', () => {
     ['/seguridad', 'Módulo de Seguridad'],
     // F4 (odd/tasks/seguridad.md S3): Logs de Acceso, superadmin screen.
     ['/logs-acceso', 'Logs de Acceso'],
+    // superadmin-panel S1: Panel, superadmin landing page.
+    ['/panel', 'Panel'],
     ['/cssaprovechamiento', 'SUI 853 - Estimación CSS'],
     ['/cargueResiduos', 'SUI 853 - Cargue Residuos'],
     ['/informesGenerados', 'SUI 853 - Cargue Facturación'],
