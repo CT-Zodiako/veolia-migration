@@ -15,6 +15,7 @@ public sealed class SeguridadAccesosT6VerifierProbeTests
         var start = script.IndexOf($"CREATE TABLE TARIFICADOR.{table} (", StringComparison.Ordinal);
         Assert.True(start >= 0, $"CREATE TABLE TARIFICADOR.{table} missing");
         var end = script.IndexOf("COMMENT ON TABLE", start, StringComparison.Ordinal);
+        Assert.True(end > start, $"COMMENT ON TABLE after CREATE TABLE TARIFICADOR.{table} missing (end of the CREATE block)");
         return script[start..end];
     }
 

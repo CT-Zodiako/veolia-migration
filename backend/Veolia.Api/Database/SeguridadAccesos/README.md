@@ -90,13 +90,15 @@ Errores esperables:
 
 ## Opcional: retirar privilegios del usuario administrador
 
-`DBA_SYS_PRIVS` (consultado el 2026-11-26, ver [BITACORA-BD.md](BITACORA-BD.md)) muestra que `TARIFICADOR_ADMIN` tiene el privilegio SELECT ANY TABLE (sin ADMIN OPTION). Estos scripts no lo necesitan (se ejecutan conectado como TARIFICADOR). Retirarlo es opcional. SELECT ANY SEQUENCE, CREATE ANY SYNONYM y SELECT ANY DICTIONARY no se otorgaron a TARIFICADOR ni a TARIFICADOR_ADMIN: no hay nada que retirar para ellos.
+`DBA_SYS_PRIVS` (consultado el 2026-11-26, ver [BITACORA-BD.md](BITACORA-BD.md)) muestra que `TARIFICADOR_ADMIN` tiene el privilegio SELECT ANY TABLE otorgado directamente (sin ADMIN OPTION). Estos scripts no lo necesitan (se ejecutan conectado como TARIFICADOR). SELECT ANY SEQUENCE, CREATE ANY SYNONYM y SELECT ANY DICTIONARY no se otorgaron a TARIFICADOR ni a TARIFICADOR_ADMIN: no hay nada que retirar para ellos.
 
-**No lo retire mientras la API se conecte con ese usuario**. La API se conecta con el usuario configurado en `ConnectionStrings:Oracle` (en el entorno local de pruebas del 2026-11-26, `tarificador_admin`, que tiene el rol DBA; ver [BITACORA-BD.md](BITACORA-BD.md)) y luego ejecuta `ALTER SESSION SET CURRENT_SCHEMA = TARIFICADOR` (`backend/Veolia.Api/Shared/Data/OracleConnectionFactory.cs`): usa las tablas de TARIFICADOR con los privilegios de ese usuario, y para leerlas puede depender de SELECT ANY TABLE, así que retirarlo podría romper la aplicación. Retírelo solo cuando la API se conecte como TARIFICADOR, o cuando el usuario con el que se conecta tenga permisos explícitos sobre cada objeto de TARIFICADOR que usa la aplicación.
+`TARIFICADOR_ADMIN` además tiene el rol DBA (`USER_ROLE_PRIVS`, ver [BITACORA-BD.md](BITACORA-BD.md)), que ya incluye SELECT ANY TABLE. Mientras conserve ese rol, retirar el privilegio directo no cambia nada en la práctica: es solo limpieza y es opcional.
 
-Sea cual sea el usuario con el que se conecta la API, necesita SELECT, INSERT y UPDATE sobre las tablas nuevas de TARIFICADOR y SELECT sobre `SAUGE_LOGACCESO` y `SAUGE_AUDITORIA` (por el rol DBA, por ser el propietario o por permisos explícitos). Los scripts no otorgan ningún permiso.
+**No lo retire mientras la API se conecte con ese usuario sin otra forma de leer las tablas de TARIFICADOR** (el rol DBA o permisos explícitos sobre cada objeto). La API usa el usuario de `ConnectionStrings:Oracle` (en el entorno local de pruebas del 2026-11-26, `tarificador_admin`) con `ALTER SESSION SET CURRENT_SCHEMA = TARIFICADOR` (`backend/Veolia.Api/Shared/Data/OracleConnectionFactory.cs`), así que trabaja con los privilegios de ese usuario.
 
-Si `TARIFICADOR_ADMIN` no lo tenía antes por otro motivo, ejecute lo siguiente con un usuario administrador (el que lo otorgó):
+Sea cual sea ese usuario, necesita SELECT, INSERT y UPDATE sobre las tablas nuevas de TARIFICADOR y SELECT sobre `SAUGE_LOGACCESO` y `SAUGE_AUDITORIA` (por el rol DBA, por ser el propietario o por permisos explícitos). Los scripts no otorgan ningún permiso.
+
+Si decide retirarlo, ejecute lo siguiente con un usuario administrador (el que lo otorgó):
 
 ```sql
 REVOKE SELECT ANY TABLE FROM TARIFICADOR_ADMIN;

@@ -349,98 +349,58 @@ public sealed class SeguridadAccesosT5ScriptTests
         Assert.DoesNotContain("## Limpieza", text);
     }
 
-    // L29 (DBA_SYS_PRIVS): of the ANY privileges only SELECT ANY TABLE is granted, to TARIFICADOR_ADMIN; the scripts do
-    // not need it, revoking it is optional and done by an admin user, never by the scripts. The other three were not
-    // granted to TARIFICADOR or TARIFICADOR_ADMIN, so there is nothing to revoke for them.
+    // L29/L30 key facts only (the prose may be reworded): of the ANY privileges only SELECT ANY TABLE is granted directly,
+    // to TARIFICADOR_ADMIN, which also holds role DBA (that already includes SELECT ANY TABLE), so revoking the direct
+    // grant is optional and changes nothing effective while the role remains. Exactly one REVOKE, after the warning.
     [Fact]
     public void Readme_RevokeNote_OptionallyRevokesOnlySelectAnyTableFromTheAdminUser()
     {
         var note = Section(Readme(), RevokeNoteHeading);
 
-        Assert.Contains("no lo necesitan", note);
         Assert.Contains("TARIFICADOR_ADMIN", note);
         Assert.Matches(@"(?i)opcional", note);
-        Assert.Contains("REVOKE SELECT ANY TABLE FROM TARIFICADOR_ADMIN;", note);
-        Assert.Equal(1, Regex.Matches(note, @"\bREVOKE ").Count);
-        foreach (var privilege in new[] { "SELECT ANY SEQUENCE", "CREATE ANY SYNONYM", "SELECT ANY DICTIONARY" })
-        {
-            Assert.Contains(privilege, note);
-        }
+        Assert.Matches(@"(?s)\bDBA\b.{0,200}?\bincluye\b.{0,80}?SELECT ANY TABLE", note);
 
-        Assert.Contains("no se otorgaron a TARIFICADOR ni a TARIFICADOR_ADMIN", note);
+        Assert.Single(Regex.Matches(note, @"\bREVOKE\s"));
+        var revoke = note.IndexOf("REVOKE SELECT ANY TABLE FROM TARIFICADOR_ADMIN;", StringComparison.Ordinal);
+        Assert.True(revoke >= 0, "revoke note: missing 'REVOKE SELECT ANY TABLE FROM TARIFICADOR_ADMIN;'");
+        var warning = note.IndexOf("**No lo retire", StringComparison.Ordinal);
+        Assert.True(warning >= 0 && warning < revoke, "revoke note: warning missing or after the REVOKE statement");
         Assert.DoesNotContain("CASCADE", note);
-
-        // L27/L30: the API connects with the user configured in ConnectionStrings:Oracle (locally on 2026-11-26
-        // tarificador_admin, with role DBA) and switches CURRENT_SCHEMA, so it reaches TARIFICADOR objects through that
-        // user's privileges: the warning must come before the REVOKE statement. The committed connection string names
-        // another user, so the README must not present tarificador_admin as the configured User Id.
-        var warning = note.IndexOf("**No lo retire mientras la API se conecte con ese usuario**", StringComparison.Ordinal);
-        Assert.True(warning >= 0 && warning < note.IndexOf("REVOKE ", StringComparison.Ordinal), "revoke note: warning missing or after the REVOKE statements");
-        Assert.Contains("con el usuario configurado en `ConnectionStrings:Oracle`", note);
-        Assert.Contains("en el entorno local de pruebas del 2026-11-26, `tarificador_admin`, que tiene el rol DBA", note);
         Assert.DoesNotContain("User Id=", note);
-        Assert.Contains("necesita SELECT, INSERT y UPDATE sobre las tablas nuevas de TARIFICADOR y SELECT sobre `SAUGE_LOGACCESO` y `SAUGE_AUDITORIA`", note);
-        Assert.Contains("rol DBA, por ser el propietario o por permisos explícitos", note);
-        Assert.Contains("Los scripts no otorgan ningún permiso.", note);
-        Assert.Contains("`ALTER SESSION SET CURRENT_SCHEMA = TARIFICADOR`", note);
-        Assert.Contains("backend/Veolia.Api/Shared/Data/OracleConnectionFactory.cs", note);
-        Assert.Contains("se conecte como TARIFICADOR", note);
     }
 
-    // L27: every statement actually run against the database for this feature is logged, append-only, in a
-    // versioned bitacora next to the scripts, linked from the README.
+    // L27: BITACORA-BD.md is a living, append-only log the operator edits as each script runs (rows added, the
+    // Pendiente list trimmed), so only key facts are pinned: never the Pendiente list nor whole sentences.
     [Fact]
     public void Bitacora_LogsTheStatementsAlreadyRun_AndIsLinkedFromTheReadme()
     {
+        Assert.True(File.Exists(Path.Combine(Folder, "BITACORA-BD.md")), "BITACORA-BD.md missing");
         Assert.Contains("[BITACORA-BD.md](BITACORA-BD.md)", ReadmeWithoutRevokeNote());
 
         var bitacora = Raw("BITACORA-BD.md");
         Assert.Contains("| Fecha | Base (host) | Usuario conectado | Qué se ejecutó | Resultado / verificación |", bitacora);
-        Assert.Contains("solo se agregan", bitacora);
-        Assert.Contains("la más reciente al final", bitacora);
-        Assert.Contains("| 2026-11-26 | `192.168.13.35:1521` |", bitacora);
-        Assert.DoesNotContain("a confirmar", bitacora);
-
-        // L29: the grants row records only what DBA_SYS_PRIVS confirmed; the other three privileges appear only in its
-        // result, as not granted.
-        // A4: the grant is recorded as observed in the dictionary, not as a statement known to have been executed.
-        var rows = bitacora.Split('\n');
-        var grantsRow = Array.FindIndex(rows, line => line.Contains("Observado en DBA_SYS_PRIVS (2026-11-26): TARIFICADOR_ADMIN tiene SELECT ANY TABLE (sin ADMIN OPTION); reportado por el usuario como otorgado ese día", StringComparison.Ordinal));
-        Assert.True(grantsRow >= 0, "bitacora: grants row not stated as observed");
-        var grants = rows[grantsRow];
-        Assert.DoesNotContain("Otorgamiento", bitacora);
-
-        // L30: the role check is a query (no change), appended after the earlier rows.
-        var roleRow = Array.FindIndex(rows, line => line.Contains("USER_ROLE_PRIVS", StringComparison.Ordinal));
-        Assert.True(roleRow > grantsRow, "bitacora: USER_ROLE_PRIVS row missing or not appended after the grants row");
-        Assert.StartsWith("| 2026-11-26 | `192.168.13.35:1521` | TARIFICADOR_ADMIN |", rows[roleRow]);
-        Assert.Contains("`DBA NO YES`", rows[roleRow]);
-        Assert.Contains("rol DBA, sin ADMIN OPTION, rol por defecto", rows[roleRow]);
-        Assert.Contains("Consulta, sin cambios.", rows[roleRow]);
-        const string confirmado = "confirmado con DBA_SYS_PRIVS 2026-11-26; SELECT ANY SEQUENCE, CREATE ANY SYNONYM y SELECT ANY DICTIONARY no figuran para TARIFICADOR ni TARIFICADOR_ADMIN";
-        var resultado = grants.IndexOf(confirmado, StringComparison.Ordinal);
-        Assert.True(resultado >= 0, "bitacora: grants row without the DBA_SYS_PRIVS confirmation");
-        foreach (var privilege in new[] { "SELECT ANY SEQUENCE", "CREATE ANY SYNONYM", "SELECT ANY DICTIONARY" })
-        {
-            Assert.True(grants.IndexOf(privilege, StringComparison.Ordinal) > resultado, $"bitacora: {privilege} recorded as granted");
-        }
 
         foreach (var table in new[] { "AUGE_SISUSUARIO", "AUGE_MENU", "AUGE_USUAMENU" })
         {
-            Assert.Contains($"`CREATE TABLE TARIFICADOR.BK_{table}_20261126 AS SELECT * FROM TARIFICADOR.{table};`", bitacora);
+            Assert.Contains($"CREATE TABLE TARIFICADOR.BK_{table}_20261126 AS SELECT * FROM TARIFICADOR.{table};", bitacora);
         }
 
-        Assert.Contains("COUNT(*) original = copia en las 3 tablas", bitacora);
-        Assert.Contains("No se creó ningún esquema separado", bitacora);
-        Assert.Contains("esquema aparte del plan anterior", bitacora);
+        // L29: a table row records SELECT ANY TABLE on TARIFICADOR_ADMIN.
+        Assert.Contains(bitacora.Split('\n'), line => line.StartsWith('|')
+            && line.Contains("SELECT ANY TABLE", StringComparison.Ordinal)
+            && line.Contains("TARIFICADOR_ADMIN", StringComparison.Ordinal));
 
-        var pendiente = Section(bitacora, "## Pendiente");
-        var steps = new[] { SuperAdmin, Politica, Menu, LogAcceso, Fechas, Auditoria, Seed }
-            .Select(step => pendiente.IndexOf(step, StringComparison.Ordinal))
-            .ToArray();
-        Assert.All(steps, position => Assert.True(position >= 0));
-        Assert.Equal(steps.OrderBy(position => position), steps);
-        Assert.DoesNotContain(Purga, pendiente);
+        AssertNoSecretsOrSchemaSplit(bitacora);
+    }
+
+    private static void AssertNoSecretsOrSchemaSplit(string bitacora)
+    {
+        Assert.DoesNotContain(SecondSchema, bitacora, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("DROP USER", bitacora, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("$2a$", bitacora);
+        Assert.DoesNotContain("$2b$", bitacora);
+        Assert.DoesNotContain("Password=", bitacora, StringComparison.OrdinalIgnoreCase);
     }
 
     // DBeaver Community (how the user runs them): connection TARIFICADOR, strip the SQL*Plus-only lines without
