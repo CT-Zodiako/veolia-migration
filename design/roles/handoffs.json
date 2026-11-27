@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "chosen": "03-tarjetas-matriz.html",
+  "handoffs": {
+    "03-tarjetas-matriz.html": {
+      "status": "sent",
+      "queued": false,
+      "sentAt": "2026-11-27T05:23:31.145Z",
+      "startedAt": null,
+      "implementedAt": null,
+      "feature": "odd/tasks/roles.md"
+    }
+  }
+}

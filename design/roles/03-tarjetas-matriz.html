@@ -1,0 +1,784 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Roles · tarjetas + matriz</title>
+<style>
+:root{--bg-app:#f1f5f9;--bg-card:#ffffff;--bg-soft:#f8fafc;--border:#e2e8f0;--border-soft:#f1f5f9;--tx:#0f172a;--tx-body:#334155;--tx-2:#64748b;--tx-muted:#94a3b8;
+--brand-strong:#780200;--brand-medium:#c40300;--brand-accent:#f10400;--danger-soft:#fff2f2;--danger-soft-alt:#ffe6e5;--danger-border:#ffcdcc;
+--ok:#16a34a;--ok-soft:#f0fdf4;--ok-border:#bbf7d0;--sel-border:#cbd5e1;
+--sh-bg:#0b1f3a;--sh-hover:#13294a;--sh-active:#1b3459;--sh-border:rgba(255,255,255,0.08);--sh-tx:#dbe4f0;--sh-strong:#ffffff;--sh-muted:#8a9bb5;--sh-dot:#5f7392;--sh-accent:#f10400;--sh-avatar:#0b1f3a}
+html.app-dark{--bg-app:#0f172a;--bg-card:#1e293b;--bg-soft:#172033;--border:#334155;--border-soft:#1e293b;--tx:#f1f5f9;--tx-body:#cbd5e1;--tx-2:#94a3b8;--tx-muted:#64748b;
+--brand-strong:#ffa5a3;--brand-medium:#ff6966;--brand-accent:#ff2a26;--danger-soft:#3f1212;--danger-soft-alt:#4a1717;--danger-border:#5c2323;--ok:#4ade80;--ok-soft:#14291d;--ok-border:#1e4a2f;--sel-border:#475569;--sh-border:rgba(255,255,255,0.1);--sh-avatar:#1b3459}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;line-height:1.5;background:var(--bg-app);color:var(--tx-body);font-size:14px}
+button,input,textarea,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--brand-accent);outline-offset:2px}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* shell */
+.app{display:grid;grid-template-columns:260px 1fr;min-height:100vh}
+.sb{background:var(--sh-bg);color:var(--sh-tx);display:flex;flex-direction:column;padding:16px 12px 12px;border-right:1px solid var(--sh-border)}
+.sb .logo{padding:4px 12px 16px}.sb .logo b{color:#ffffff;font-size:13px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;display:block}
+.sb .logo small{display:block;color:var(--sh-muted);font-size:11px}
+.sb .sec{margin:14px 12px 6px;font-size:11px;letter-spacing:1.2px;color:var(--sh-muted);font-weight:700}
+.sb a{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:8px;color:var(--sh-tx);text-decoration:none;font-size:14px;font-weight:500}
+.sb a:hover{background:var(--sh-hover);color:var(--sh-strong)}
+.sb a svg{width:16px;height:16px;flex-shrink:0;opacity:.85}
+.sb a.parent-on{background:var(--sh-active);color:var(--sh-strong);font-weight:700;box-shadow:inset 3px 0 0 var(--sh-accent)}
+.sb .sub{margin:2px 0 6px 22px;display:flex;flex-direction:column}
+.sb .sub a{font-size:13px;font-weight:400;padding:7px 12px}
+.sb .sub a::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--sh-dot);flex-shrink:0}
+.sb .sub a.on{font-weight:700;color:var(--sh-strong)}.sb .sub a.on::before{background:var(--sh-accent)}
+.sb .new{margin-left:auto;font-size:10px;font-weight:700;letter-spacing:.6px;background:var(--sh-active);color:var(--sh-strong);border-radius:999px;padding:0 7px}
+.sb .me{margin-top:auto;display:flex;gap:10px;align-items:center;background:var(--sh-hover);border-radius:10px;padding:10px}
+.sb .me small{display:block;color:var(--sh-muted);font-size:11px}
+.av{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--sh-active);color:#ffffff;font-weight:700;font-size:12px;flex-shrink:0}
+main{display:flex;flex-direction:column;min-width:0}
+.top{height:64px;background:var(--bg-card);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 24px;flex-shrink:0}
+.crumb{font-size:12px;line-height:1.3;color:var(--tx-2)}.top h1{margin:0;font-size:18px;line-height:1.3;font-weight:700;color:var(--tx)}
+.top-actions{display:flex;align-items:center;gap:10px}
+.theme-btn{width:40px;height:40px;border:1px solid var(--border);background:var(--bg-card);border-radius:10px;cursor:pointer;display:grid;place-items:center;color:var(--tx-body)}
+.sys-btn{border:1px solid var(--border);background:var(--bg-card);border-radius:10px;padding:8px 12px;font-size:14px;font-weight:600;color:var(--tx)}
+.profile{display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:999px;padding:4px 12px 4px 4px;font-size:14px;font-weight:600;color:var(--tx)}
+.profile .av{background:var(--sh-avatar);width:30px;height:30px}
+.content{padding:24px;display:flex;flex-direction:column;gap:16px;min-width:0}
+/* tabs (p-tabs) */
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--border)}
+.tabs button{border:0;background:transparent;padding:8px 14px;font-size:13px;color:var(--tx-2);cursor:pointer;display:flex;align-items:center;gap:6px}
+.tabs button:hover{color:var(--brand-medium)}
+.tabs button[aria-selected=true]{color:var(--brand-strong);font-weight:600;box-shadow:inset 0 -2px 0 #f10400}
+.tabs .nuevo{font-size:10px;font-weight:700;letter-spacing:.5px;border-radius:999px;padding:0 6px;background:var(--danger-soft-alt);color:var(--brand-strong)}
+/* cards & basics */
+.card{background:var(--bg-card);border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,0.1)}
+.card-section{background:var(--bg-card);border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,0.1);padding:20px}
+.muted{color:var(--tx-2)}
+.btn{border:0;border-radius:10px;padding:9px 16px;font-weight:600;font-size:14px;cursor:pointer;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.btn svg{width:16px;height:16px}
+.btn-primary{background:#f10400;color:#ffffff}.btn-primary:hover{background:#c40300}.btn-primary:disabled{opacity:.45;cursor:not-allowed}
+.btn-ghost{background:transparent;border:1px solid var(--sel-border);color:var(--tx-body)}.btn-ghost:hover{background:var(--bg-soft)}.btn-ghost:disabled{opacity:.5;cursor:not-allowed}
+.btn-danger-ghost{background:transparent;border:1px solid var(--danger-border);color:var(--brand-medium)}.btn-danger-ghost:hover{background:var(--danger-soft)}
+.btn-sm{padding:6px 12px;font-size:13px;border-radius:8px}
+.ibtn{width:32px;height:32px;border-radius:8px;border:1px solid var(--border);background:var(--bg-card);display:inline-grid;place-items:center;cursor:pointer;color:var(--tx-body)}
+.ibtn:hover{background:var(--bg-soft);border-color:var(--sel-border)}.ibtn svg{width:16px;height:16px}
+.ibtn.danger{color:var(--brand-medium)}.ibtn.danger:hover{background:var(--danger-soft);border-color:var(--danger-border)}
+.ibtn[aria-disabled=true]{opacity:.55}
+.actions-cell{display:flex;gap:4px;flex-wrap:nowrap}
+.search{display:flex;align-items:center;gap:8px;border:1px solid var(--sel-border);border-radius:10px;padding:7px 12px;background:var(--bg-card);color:var(--tx-2)}
+.search:focus-within{border-color:var(--brand-accent)}
+.search svg{width:16px;height:16px;flex-shrink:0}
+.search input{border:0;outline:0;background:transparent;width:100%;color:var(--tx)}
+.field{display:flex;flex-direction:column;gap:6px}
+.field label{font-size:13px;font-weight:600;color:var(--tx-body)}
+.field label .req{color:var(--brand-medium)}
+.input{border:1px solid var(--sel-border);border-radius:8px;padding:9px 12px;background:var(--bg-card);color:var(--tx);width:100%}
+.input:focus{outline:0;border-color:var(--brand-accent);box-shadow:0 0 0 3px var(--danger-soft-alt)}
+.input[aria-invalid=true]{border-color:var(--brand-accent);background:var(--danger-soft)}
+textarea.input{resize:vertical;min-height:64px}
+.field-error{display:flex;gap:6px;align-items:center;color:var(--brand-medium);font-size:13px;font-weight:600}
+.field-error svg{width:14px;height:14px;flex-shrink:0}
+.hint{font-size:12px;color:var(--tx-2)}
+.error-message{background:var(--danger-soft);border:1px solid var(--danger-border);color:var(--brand-medium);padding:12px;border-radius:8px;font-size:14px}
+.info-message{display:flex;gap:10px;align-items:flex-start;background:var(--bg-soft);border:1px solid var(--border);border-left:3px solid var(--sh-active);color:var(--tx-body);padding:10px 12px;border-radius:8px;font-size:13px}
+.info-message svg{width:16px;height:16px;flex-shrink:0;margin-top:2px;color:var(--sh-active)}
+html.app-dark .info-message svg{color:var(--tx-2)}
+.danger-note{display:flex;gap:10px;align-items:flex-start;background:var(--danger-soft);border:1px solid var(--danger-border);color:var(--tx-body);padding:10px 12px;border-radius:8px;font-size:13px}
+.danger-note svg{width:16px;height:16px;flex-shrink:0;margin-top:2px;color:var(--brand-medium)}
+input[type=checkbox]{width:16px;height:16px;accent-color:#c40300;cursor:pointer;margin:0;flex-shrink:0}
+input[type=checkbox]:disabled{cursor:not-allowed}
+.sw{position:relative;width:34px;height:20px;flex-shrink:0;display:inline-block}
+.sw input{opacity:0;position:absolute;inset:0;margin:0;cursor:pointer;width:100%;height:100%;z-index:1}
+.sw span{position:absolute;inset:0;border-radius:999px;background:var(--sel-border);transition:background .15s}
+.sw span::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#ffffff;transition:transform .15s}
+.sw input:checked+span{background:#c40300}.sw input:checked+span::after{transform:translateX(14px)}
+.sw input:focus-visible+span{outline:2px solid var(--brand-accent);outline-offset:2px}
+/* state & origin pills */
+.pill{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:600;white-space:nowrap;border:1px solid transparent}
+.pill::before{content:"";width:7px;height:7px;border-radius:50%}
+.pill.activo{background:var(--ok-soft);border-color:var(--ok-border);color:var(--tx)}.pill.activo::before{background:var(--ok)}
+.pill.inactivo{background:var(--bg-soft);border-color:var(--border);color:var(--tx-2)}.pill.inactivo::before{background:var(--tx-muted)}
+.org{display:inline-flex;align-items:center;gap:5px;border-radius:6px;padding:0 7px;font-size:11.5px;font-weight:600;white-space:nowrap;border:1px solid}
+.org i{width:7px;height:7px;flex-shrink:0;font-style:normal}
+.org.rol{background:var(--bg-soft);border-color:var(--sel-border);color:var(--tx)}.org.rol i{background:var(--sh-active);transform:rotate(45deg)}
+.org.dir{background:var(--ok-soft);border-color:var(--ok-border);color:var(--tx)}.org.dir i{background:var(--ok);border-radius:50%}
+.org.amb{background:var(--bg-card);border-color:var(--sh-active);color:var(--tx)}.org.amb i{background:linear-gradient(90deg,var(--sh-active) 50%,var(--ok) 50%);border-radius:2px}
+html.app-dark .org.rol i{background:var(--tx-2)}html.app-dark .org.amb{border-color:var(--tx-2)}
+.num{font-variant-numeric:tabular-nums}
+.text-right{text-align:right}
+/* table */
+table.t{width:100%;border-collapse:collapse;font-size:13px}
+table.t th{font-size:12px;font-weight:600;text-align:left;color:var(--tx-2);padding:8px 12px;border-bottom:1px solid var(--border);white-space:nowrap;background:var(--bg-soft)}
+table.t td{padding:10px 12px;border-bottom:1px solid var(--border-soft);vertical-align:middle;line-height:1.3}
+table.t tr:hover td{background:var(--bg-soft)}
+table.t tr.inactive td .rn{color:var(--tx-2)}
+.rn{font-weight:600;color:var(--tx);font-size:13.5px}
+.rd{font-size:12px;color:var(--tx-2);margin-top:2px}
+/* modal / dialog */
+.overlay{position:fixed;inset:0;background:rgba(15,23,42,0.5);display:grid;place-items:center;z-index:50;padding:24px}
+.modal{background:var(--bg-card);border-radius:12px;box-shadow:0 25px 50px -12px rgba(0,0,0,0.25);width:min(1000px,100%);max-height:calc(100vh - 48px);display:flex;flex-direction:column}
+.modal-header{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--border)}
+.modal-header h3{margin:0;font-size:18px;color:var(--brand-strong)}
+.modal-body{padding:16px 20px;overflow:auto;display:flex;flex-direction:column;gap:14px}
+.modal-footer{display:flex;align-items:center;gap:10px;padding:12px 20px;border-top:1px solid var(--border)}
+.dialog{background:var(--bg-card);border-radius:12px;box-shadow:0 25px 50px -12px rgba(0,0,0,0.25);width:min(480px,100%)}
+.dialog .dh{display:flex;gap:12px;align-items:center;padding:18px 20px 6px}
+.dialog .dh svg{width:22px;height:22px;color:var(--brand-medium);flex-shrink:0}
+.dialog .dh h3{margin:0;font-size:16px;color:var(--tx)}
+.dialog .db{padding:4px 20px 16px 54px;font-size:14px;color:var(--tx-body)}
+.dialog .db p{margin:0 0 8px}
+.dialog .df{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--border)}
+.toast{position:fixed;right:24px;bottom:24px;background:var(--ok-soft);color:var(--tx);border:1px solid var(--ok-border);border-left:4px solid var(--ok);border-radius:10px;padding:10px 16px;font-weight:600;box-shadow:0 25px 50px -12px rgba(0,0,0,0.25);z-index:60}
+/* menu tree (shared) */
+.sys-chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--sel-border);border-radius:999px;padding:4px 12px;font-size:12.5px;background:var(--bg-card);cursor:pointer;color:var(--tx-body)}
+.chip[aria-selected=true],.chip.on{background:var(--sh-bg);border-color:var(--sh-bg);color:#ffffff}
+.chip .num{opacity:.85}
+.tsec{font-size:11px;letter-spacing:1.2px;color:var(--tx-2);font-weight:700;margin:4px 0 8px;column-span:all}
+.tgrid{columns:3;column-gap:12px}
+.tgrid>section{break-inside:avoid;margin-bottom:12px}
+.tg{border:1px solid var(--sel-border);border-radius:12px;background:var(--bg-soft);overflow:hidden}
+.tg>header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 12px;background:var(--bg-card);border-bottom:1px solid var(--border)}
+.tg>header label{display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--tx);font-weight:600;font-size:13.5px}
+.cnt{font-size:12px;color:var(--tx-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.cnt.full{color:var(--tx);font-weight:600}
+.tops{padding:4px 12px 8px}
+.top-item{display:flex;align-items:center;gap:8px;padding:5px 0;font-size:13px;cursor:pointer;border-bottom:1px dashed var(--border)}
+.top-item:last-child{border-bottom:0}
+.top-item mark{background:var(--danger-soft-alt);color:inherit;border-radius:3px;padding:0 1px}
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:40px 20px;color:var(--tx-2)}
+.empty svg{width:40px;height:40px;color:var(--tx-muted)}
+.empty h4{margin:0;color:var(--tx);font-size:15px}
+.empty p{margin:0;max-width:420px;font-size:13.5px}
+/* demo panel */
+.demo{background:var(--bg-soft);border-bottom:1px dashed var(--sel-border);padding:6px 12px;display:flex;align-items:center;gap:6px;font-size:12px;flex-wrap:wrap}
+.demo::before{content:"Demo del artboard (no es parte de la pantalla) ·";color:var(--tx-2);margin-right:4px}
+.demo b{color:var(--tx-2);font-weight:600;margin-right:2px}
+.demo button{border:1px solid var(--border);background:var(--bg-soft);border-radius:6px;padding:2px 8px;cursor:pointer;font-size:12px}
+.demo button[aria-pressed=true]{background:var(--sh-bg);color:#ffffff;border-color:var(--sh-bg)}
+.demo .sepd{width:1px;height:16px;background:var(--border);margin:0 2px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+@media (max-width:1100px){.app{grid-template-columns:72px 1fr}.sb .logo small,.sb .sec,.sb a span,.sb .sub,.sb .me div{display:none}.tgrid{columns:2}}
+.sp{flex:1}
+.tree-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.tree-tools .search{width:280px}
+.sys-all{display:flex;align-items:center;gap:12px;padding:8px 12px;margin:12px 0;border:1px solid var(--border);border-radius:10px;background:var(--bg-soft)}
+.sys-all label{display:flex;align-items:center;gap:8px;font-weight:600;color:var(--tx);cursor:pointer;font-size:13.5px}
+.acc{border:1px solid var(--sel-border);border-radius:12px;margin-top:10px;overflow:hidden;background:var(--bg-card)}
+.acc-h{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--bg-soft)}
+.acc-t{flex:1;display:flex;align-items:center;gap:10px;border:0;background:transparent;cursor:pointer;text-align:left;padding:2px 0;min-width:0}
+.acc-t svg{width:16px;height:16px;color:var(--tx-2);transition:transform .15s;flex-shrink:0}
+.acc-t[aria-expanded=true] svg{transform:rotate(90deg)}
+.acc-t b{color:var(--tx);font-size:14px}.acc-t .muted{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acc-b{padding:12px 14px;border-top:1px solid var(--border)}
+.acc-b .tgrid{columns:2}
+.empty .btn svg{width:16px;height:16px;color:currentColor}
+@media (max-width:1100px){.sb .logo{display:none}}
+html.app-dark .rchip .rk,html.app-dark .rtag::before{background:var(--tx-2)}
+
+/* ---- artboard 03 ---- */
+.rtool{display:flex;align-items:center;gap:12px;padding:14px 16px;flex-wrap:wrap}
+.rtool.in{border-bottom:1px solid var(--border)}
+.seg{display:inline-flex;border:1px solid var(--sel-border);border-radius:10px;overflow:hidden}
+.seg button{border:0;background:var(--bg-card);padding:7px 12px;font-size:13px;cursor:pointer;color:var(--tx-body);border-right:1px solid var(--border);display:inline-flex;align-items:center;gap:6px}
+.seg button svg{width:15px;height:15px}
+.seg button:last-child{border-right:0}.seg button[aria-checked=true]{background:var(--sh-bg);color:#ffffff;font-weight:600}
+.admin-only{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--tx-2)}.admin-only svg{width:14px;height:14px}
+#r-body{margin-top:16px}
+/* tarjetas */
+.rcards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.rc{background:var(--bg-card);border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,0.1);border:1px solid var(--border);display:flex;flex-direction:column}
+.rc.off{background:var(--bg-soft);border-style:dashed;border-color:var(--sel-border)}
+.rc-h{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:16px 16px 4px}
+.rc-h h3{margin:0;font-size:16px;color:var(--tx)}.rc.off h3{color:var(--tx-2)}
+.rc-d{padding:0 16px;font-size:13px;color:var(--tx-2);min-height:20px}
+.rc-s{display:flex;gap:16px;align-items:center;padding:12px 16px}
+.rc-s .big{font-size:22px;font-weight:700;color:var(--tx);line-height:1}.rc-s small{display:block;font-size:12px;color:var(--tx-2)}
+.stack{display:flex;margin-left:auto}.stack .av{width:28px;height:28px;font-size:11px;border:2px solid var(--bg-card);margin-left:-8px;background:var(--sh-bg)}
+.stack .more{background:var(--bg-soft);color:var(--tx);border:2px solid var(--bg-card)}
+.bars{padding:4px 16px 12px;display:flex;flex-direction:column;gap:6px}
+.brow{display:grid;grid-template-columns:118px 1fr 44px;gap:8px;align-items:center;font-size:12px;color:var(--tx-2)}
+.btrack{height:6px;border-radius:999px;background:var(--border);overflow:hidden}.btrack i{display:block;height:100%;background:var(--sh-active);border-radius:999px}
+html.app-dark .btrack i{background:var(--tx-2)}
+.rc.off .btrack i{background:var(--tx-muted)}
+.rc-f{display:flex;gap:6px;align-items:center;padding:10px 16px;border-top:1px solid var(--border);margin-top:auto}
+.rc-f .why{font-size:11.5px;color:var(--tx-2);margin-left:auto;text-align:right;line-height:1.25;max-width:150px}
+.rc.add{border:2px dashed var(--sel-border);background:transparent;box-shadow:none;align-items:center;justify-content:center;gap:8px;min-height:240px;cursor:pointer;color:var(--tx-2);font-weight:600}
+.rc.add:hover{border-color:#c40300;color:var(--brand-medium)}.rc.add svg{width:26px;height:26px}
+/* matriz */
+.mx-wrap{overflow:auto;max-height:640px;border-radius:12px}
+table.mx{border-collapse:separate;border-spacing:0;font-size:13px;width:100%;table-layout:fixed}
+table.mx th,table.mx td{border-bottom:1px solid var(--border-soft);padding:6px 10px;background:var(--bg-card)}
+table.mx thead th{position:sticky;top:0;z-index:3;background:var(--bg-soft);border-bottom:1px solid var(--border);vertical-align:bottom;text-align:center;width:132px;font-weight:600}
+table.mx thead th:first-child{left:0;z-index:4;text-align:left;width:270px}
+table.mx tbody th{position:sticky;left:0;z-index:2;text-align:left;font-weight:400;color:var(--tx);border-right:1px solid var(--border)}
+table.mx td{text-align:center}
+.mh b{display:block;color:var(--tx);font-size:13px;line-height:1.25}.mh small{display:block;color:var(--tx-2);font-size:11.5px;font-weight:400}
+.mh .pill{margin:3px 0}
+table.mx .off-col{background:var(--bg-app)}
+table.mx tr.srow th,table.mx tr.srow td{background:var(--bg-soft);font-weight:700;color:var(--tx);border-top:1px solid var(--border)}
+table.mx tr.srow td{font-weight:600;color:var(--tx-2);font-size:12px}
+table.mx tr.grow th{font-weight:600;padding-left:28px}
+table.mx tr.grow td .cnt{display:block;font-size:11px}
+table.mx tr.irow th{padding-left:46px;color:var(--tx-body)}
+table.mx td.chg{box-shadow:inset 0 0 0 2px var(--sh-active)}
+html.app-dark table.mx td.chg{box-shadow:inset 0 0 0 2px var(--tx-2)}
+.stog{display:inline-flex;align-items:center;gap:8px;border:0;background:transparent;cursor:pointer;font-weight:700;color:var(--tx);padding:0}
+.stog svg{width:15px;height:15px;transition:transform .15s}.stog[aria-expanded=true] svg{transform:rotate(90deg)}
+.mx-bar{display:flex;align-items:center;gap:10px;padding:12px 16px;border-top:1px solid var(--border)}
+/* usuarios */
+.utable{margin-top:16px}
+.rtag{display:inline-flex;align-items:center;gap:5px;font-size:12px;border:1px solid var(--sel-border);border-radius:6px;padding:0 7px;margin:1px 4px 1px 0;background:var(--bg-soft);color:var(--tx);white-space:nowrap}
+.rtag::before{content:"";width:6px;height:6px;background:var(--sh-active);transform:rotate(45deg)}
+.rtag.off{color:var(--tx-2);border-style:dashed}.rtag.off::before{background:var(--tx-muted)}
+/* drawer */
+.drawer-ov{place-items:stretch end;padding:0}
+.drawer{background:var(--bg-card);width:min(760px,100%);height:100vh;display:flex;flex-direction:column;box-shadow:0 25px 50px -12px rgba(0,0,0,0.25)}
+.dr-h{display:flex;align-items:center;gap:12px;padding:16px 20px;border-bottom:1px solid var(--border)}
+.dr-h h3{margin:0;font-size:18px;color:var(--brand-strong)}
+.dr-b{flex:1;overflow:auto;padding:16px 20px;display:flex;flex-direction:column;gap:14px}
+.dr-f{display:flex;align-items:center;gap:10px;padding:12px 20px;border-top:1px solid var(--border)}
+.f2{display:grid;grid-template-columns:1fr 1.3fr;gap:14px}
+.rtoggles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.rt{display:flex;gap:10px;align-items:center;border:1px solid var(--border);border-radius:10px;padding:8px 10px;cursor:pointer}
+.rt:has(input:checked){border-color:#c40300;box-shadow:inset 0 0 0 1px #c40300}
+.rt.off{background:var(--bg-soft);cursor:not-allowed}
+.rt b{display:block;color:var(--tx);font-size:13px}.rt small{display:block;color:var(--tx-2);font-size:11.5px}
+.rt .sw{margin-left:auto}
+.tag{font-size:11px;font-weight:700;border-radius:6px;padding:0 6px;white-space:nowrap}
+.tag.new{background:var(--bg-soft);color:var(--tx);border:1px solid var(--sel-border)}
+.tag.lost{background:var(--danger-soft-alt);color:var(--brand-strong)}
+table.om{width:100%;border-collapse:collapse;font-size:12.5px}
+table.om th,table.om td{padding:5px 8px;border-bottom:1px solid var(--border-soft);text-align:center}
+table.om thead th{position:sticky;top:0;background:var(--bg-soft);font-size:11.5px;color:var(--tx-2);font-weight:600;border-bottom:1px solid var(--border);z-index:1}
+table.om thead th.q{text-decoration:line-through}
+table.om th:first-child,table.om td:first-child{text-align:left}
+table.om tr.g td{background:var(--bg-soft);font-weight:700;color:var(--tx);font-size:12px;text-align:left}
+table.om .yes{color:var(--tx);font-weight:700}
+table.om .yes svg{width:15px;height:15px;vertical-align:-3px}
+table.om td.ef .org{font-size:11px}
+table.om tr.lost td:first-child{text-decoration:line-through;color:var(--tx-2)}
+.om-wrap{border:1px solid var(--border);border-radius:10px;max-height:420px;overflow:auto}
+.dr-b h4{margin:0;font-size:14px;color:var(--brand-strong);display:flex;gap:8px;align-items:baseline}
+@media (max-width:1100px){.rcards{grid-template-columns:repeat(2,minmax(0,1fr))}.rtoggles{grid-template-columns:1fr}}
+
+</style></head><body><div class="app">
+<nav class="sb" aria-label="Menú principal"><div class="logo"><b>VEO-REGULATOR</b><small>Veolia · Tarificador</small></div>
+<a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg><span>Inicio</span></a><div class="sec">OPERACIÓN</div><a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4Z"/><path d="M3 7v10l9 4 9-4V7"/></svg><span>Suministros</span></a><a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/></svg><span>Procesos</span></a><a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 20h16"/></svg><span>Cargue de Información</span></a><a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v6h6"/><path d="M4.5 15a8 8 0 1 0 1.9-8.3L4 10"/></svg><span>Reversiones</span></a>
+<div class="sec">INFORMES</div><a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><span>Informes Comerciales</span></a><a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/></svg><span>Informes Gerenciales</span></a><a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span>Sui</span></a><a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.5-4.5L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.5 4.5L20 16"/><path d="M20 20v-4h-4"/></svg><span>PGIRS</span></a>
+<div class="sec">PLANEACIÓN</div><a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span>Proyecciones</span></a><a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6Z"/><path d="M14 3v4h4"/></svg><span>Informes Proyecciones</span></a>
+<div class="sec">SISTEMA</div><a href="#" class="parent-on" aria-expanded="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Configuración</span></a><div class="sub"><a href="#"><span>APS</span></a><a href="#"><span>Empresas</span></a><a href="#"><span>Rellenos</span></a><a href="#" data-nav="usuarios"><span>Usuarios</span></a><a href="#"><span>Módulo de Seguridad</span></a><a href="#" data-nav="roles" class="on" aria-current="page"><span>Roles</span><span class="new">NUEVO</span></a></div>
+<a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6Z"/></svg><span>Superadministrador</span></a>
+<div class="me"><span class="av">SP</span><div>soporte@example.com<small>Sesión activa</small></div></div></nav>
+<main><header class="top"><div><div class="crumb" id="top-crumb">Configuración</div><h1 id="top-title">Roles</h1></div>
+<div class="top-actions"><button type="button" class="theme-btn" data-theme aria-label="Cambiar tema claro / oscuro" title="Cambiar tema"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/></svg></button><span class="sys-btn">VEO-REGULATOR ▾</span><span class="profile"><span class="av">SP</span>Soporte</span></div></header>
+<div class="content">
+<!-- (a) Configuración › Roles: tarjetas o matriz roles × menús -->
+<div id="v-roles">
+  <div class="card rtool">
+    <div class="search" style="width:260px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="q-rol" placeholder="Buscar rol o ítem de menú" aria-label="Buscar rol o ítem de menú"></div>
+    <div class="seg" role="radiogroup" aria-label="Filtrar por estado" id="f-estado"></div>
+    <span class="sp"></span>
+    <span class="admin-only"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="11" width="15" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg> Solo administradores</span>
+    <div class="seg" role="radiogroup" aria-label="Vista: tarjetas o matriz roles × menús" id="f-vista">
+      <button type="button" role="radio" data-vista="cards" aria-checked="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg> Tarjetas</button>
+      <button type="button" role="radio" data-vista="matriz" aria-checked="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M9 9.5v10"/></svg> Matriz</button>
+    </div>
+    <button type="button" class="btn btn-primary" id="btn-nuevo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Nuevo rol</button>
+  </div>
+  <div id="r-body"></div>
+</div>
+
+<!-- (b) Configuración › Usuarios (pestaña Usuarios) con columna Roles -->
+<div id="v-usuarios" hidden>
+  <div class="tabs" role="tablist" aria-label="Secciones de Usuarios">
+    <button type="button" role="tab" aria-selected="true">Usuarios</button>
+    <button type="button" role="tab" aria-selected="false" disabled>APS</button>
+    <button type="button" role="tab" aria-selected="false" disabled>Sistemas</button>
+    <button type="button" role="tab" aria-selected="false" disabled>Permisos</button>
+  </div>
+  <div class="card utable">
+    <div class="rtool in"><div class="search" style="width:300px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="q-user" placeholder="Buscar usuario, correo o rol" aria-label="Buscar usuario"></div><span class="sp"></span><span class="hint">Usá <b>Roles y accesos</b> (ícono de escudo) para asignar roles y ver de dónde sale cada ítem del menú.</span></div>
+    <div id="u-table"></div>
+  </div>
+</div>
+</div>
+
+<!-- panel lateral: crear/editar rol o roles y accesos del usuario -->
+<div class="overlay drawer-ov" id="drawer" hidden><aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="dr-title" id="dr"></aside></div>
+
+</main></div>
+<script>
+/* ---------- íconos (SVG de línea, sin recursos externos) ---------- */
+const P = {
+  pencil: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  trash: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>',
+  ban: '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',
+  play: '<circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
+  x: '<path d="M18 6L6 18M6 6l12 12"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7"/><path d="M18 14a6.5 6.5 0 0 1 3.5 6"/>',
+  shield: '<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6Z"/>',
+  lock: '<rect x="4.5" y="11" width="15" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  alert: '<path d="M12 3l10 18H2Z"/><path d="M12 10v4M12 17.5h.01"/>',
+  chev: '<path d="M9 6l6 6-6 6"/>',
+  down: '<path d="M6 9l6 6 6-6"/>',
+  moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+  grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+  table: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M9 9.5v10"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/>'
+};
+function ic(n, extra) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"' + (extra || '') + '>' + P[n] + '</svg>'; }
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function $(s, r) { return (r || document).querySelector(s); }
+function $$(s, r) { return [...(r || document).querySelectorAll(s)]; }
+
+/* ---------- árbol AUGE_MENU (etiquetas reales del sidebar; datos de ejemplo) ---------- */
+const SISTEMAS = [
+  { id: 1, nombre: 'VEO-REGULATOR', desc: 'Cálculo de tarifas CRA 720', grupos: [
+    { id: 'g100', label: 'Inicio', sec: '', items: [[100, 'Inicio']] },
+    { id: 'g300', label: 'Suministros', sec: 'OPERACIÓN', items: [[301, 'Índices CRA'], [302, 'Subsidios y Contribuciones'], [303, 'Ajuste Productividad'], [304, 'Descuentos en Costos'], [307, 'Verificación'], [308, 'Activar Aprovechamiento'], [309, 'Costo de Poda'], [311, 'Cargue Productividad']] },
+    { id: 'g400', label: 'Procesos', sec: 'OPERACIÓN', items: [[401, 'Cálculo Tarifas']] },
+    { id: 'g700', label: 'Cargue de Información', sec: 'OPERACIÓN', items: [[701, 'Cargue Mensual'], [702, 'Cargue Semestral']] },
+    { id: 'g3000', label: 'Reversiones', sec: 'OPERACIÓN', items: [[3001, 'Ejecutar Reversión'], [3002, 'Histórico Reversión'], [3003, 'Autorización Reversiones'], [3004, 'Detallado Autorización']] },
+    { id: 'g500', label: 'Informes Comerciales', sec: 'INFORMES', items: [[501, 'Detallado Tarifas'], [502, 'Detallado Facturación'], [503, 'Historial de Certificación'], [504, 'Historial de Productividad']] },
+    { id: 'g600', label: 'Informes Gerenciales', sec: 'INFORMES', items: [[601, 'Detallado Tarifas'], [602, 'Detallado de Costos'], [603, 'Detallado Sub y Aportes'], [604, 'Dashboard'], [605, 'Act. Descuento Costos'], [606, 'Costo de Poda']] },
+    { id: 'g800', label: 'Sui', sec: 'INFORMES', items: [[801, 'Formatos y Formularios'], [802, 'Cargue Complementario'], [803, 'SUI Dashboard'], [804, 'Resumen Formatos y Formularios'], [805, 'SUI Reversiones']] },
+    { id: 'g2000', label: 'PGIRS', sec: 'INFORMES', items: [[2001, 'Variables PGIRS'], [2002, 'Informe PGIRS'], [2003, 'Resumen variables PGIRS']] },
+    { id: 'g900', label: 'Proyecciones', sec: 'PLANEACIÓN', items: [[901, 'Crear Proyección'], [902, 'Líneas de Tiempo'], [903, 'Crecimiento Variables Programadas'], [904, 'Proyectar'], [905, 'Subsidios y Contribuciones']] },
+    { id: 'g1000', label: 'Informes Proyecciones', sec: 'PLANEACIÓN', items: [[1001, 'Información Generales']] },
+    { id: 'g200', label: 'Configuración', sec: 'SISTEMA', items: [[201, 'APS'], [202, 'Empresas'], [203, 'Rellenos'], [204, 'Usuarios'], [205, 'Módulo de Seguridad']] }
+  ] },
+  { id: 2, nombre: 'RELIQUIDACIONES', desc: 'Reliquidaciones de tarifas CRA 720', grupos: [
+    { id: 'g5000', label: 'Reliquidación', sec: 'OPERACIÓN', items: [[5001, 'Reliquidación - Crear'], [5002, 'Reliquidación - Cargue'], [5003, 'Reliquidación - Comparar Costo'], [5004, 'Reliquidación - Comparar Tarifas']] },
+    { id: 'g6000', label: 'Tarificador', sec: 'OPERACIÓN', items: [[6001, 'Verificación de Cambios'], [6002, 'Aplicar en Tarifas']] }
+  ] },
+  { id: 3, nombre: 'SUI 853', desc: 'Cargues e informes de la resolución 853', grupos: [
+    { id: 'g30000', label: 'Cargues', sec: 'OPERACIÓN', items: [[30001, 'APS Empresa'], [30002, 'APS Documentos'], [30003, 'Formularios'], [30004, 'Cargue Residuos'], [30005, 'Cargue Facturación'], [30007, 'Cargue Facturación Mes'], [30006, 'Carga genérica']] },
+    { id: 'g20000', label: 'Residuos', sec: 'OPERACIÓN', items: [[20001, 'Residuos Generados']] },
+    { id: 'g7000', label: 'Costos', sec: 'INFORMES', items: [[7001, 'CSS Aprovechamiento'], [7002, 'CRLUS'], [7003, 'CBLS'], [7004, 'CBLUS Mínimo'], [7005, 'CBLUS Máximo'], [7006, 'CBLUS'], [7010, 'CBICS Mínimo y Máximo'], [7011, 'CFT']] },
+    { id: 'g8000', label: 'Tarifas', sec: 'INFORMES', items: [[8001, 'CRTs Mínimo'], [8002, 'CRTs Máximo'], [8008, 'CRT'], [8009, 'CVNA'], [9001, 'CVA'], [8010, 'CDFT']] },
+    { id: 'g10000', label: 'Facturación', sec: 'INFORMES', items: [[40001, 'FAC'], [10001, 'Comercial']] }
+  ] }
+];
+const ITEM = new Map();
+SISTEMAS.forEach(s => s.grupos.forEach(g => g.items.forEach(([id, label]) => ITEM.set(id, { id, label, gid: g.id, glabel: g.label, sid: s.id, snombre: s.nombre }))));
+const gItems = g => g.items.map(i => i[0]);
+const sItems = s => s.grupos.flatMap(gItems);
+const SIS = id => SISTEMAS.find(s => s.id === id);
+
+/* ---------- roles y usuarios de ejemplo ---------- */
+let ROLES = [
+  { id: 1, nombre: 'Administrador regulatorio', desc: 'Configuración y procesos críticos de VEO-REGULATOR', activo: true, items: new Set([100, 201, 202, 203, 204, 205, 401, 701, 702, 3001, 3002, 3003, 3004, 601, 602, 603, 604, 605, 606]) },
+  { id: 2, nombre: 'Analista tarifas', desc: 'Cálculo y consulta de tarifas CRA 720', activo: true, items: new Set([100, 301, 302, 303, 304, 309, 311, 401, 701, 501, 502, 601, 5003, 5004]) },
+  { id: 3, nombre: 'Consulta SUI', desc: 'Consulta de formatos SUI y tarifas SUI 853', activo: true, items: new Set([801, 803, 804, 8001, 8002, 8008, 8009, 9001, 8010, 30001, 30002]) },
+  { id: 4, nombre: 'Reliquidaciones', desc: 'Proceso completo de reliquidación y tarificador', activo: true, items: new Set([5001, 5002, 5003, 5004, 6001, 6002]) },
+  { id: 5, nombre: 'Planeación y PGIRS', desc: 'Proyecciones y variables PGIRS', activo: true, items: new Set([100, 901, 902, 903, 904, 905, 1001, 2001, 2002, 2003]) },
+  { id: 6, nombre: 'Auditor histórico', desc: 'Consulta de históricos (en revisión)', activo: false, items: new Set([100, 3002, 3004, 503, 504]) }
+];
+let USERS = [
+  { id: 'u1', nombre: 'Ana María Ríos', correo: 'ana.rios@example.com', sistemas: [1, 2], roles: [2, 3], directos: new Set([801, 805, 604, 3002]) },
+  { id: 'u2', nombre: 'Carlos Méndez', correo: 'carlos.mendez@example.com', sistemas: [1, 2, 3], roles: [1], directos: new Set() },
+  { id: 'u3', nombre: 'Laura Gómez', correo: 'laura.gomez@example.com', sistemas: [1, 3], roles: [2], directos: new Set([401, 8008, 8009]) },
+  { id: 'u4', nombre: 'Jorge Patiño', correo: 'jorge.patino@example.com', sistemas: [1, 3], roles: [3, 6], directos: new Set() },
+  { id: 'u5', nombre: 'Diana Castro', correo: 'diana.castro@example.com', sistemas: [1], roles: [], directos: new Set([100, 301, 401, 501]) },
+  { id: 'u6', nombre: 'Andrés Valencia', correo: 'andres.valencia@example.com', sistemas: [1, 2], roles: [1, 4], directos: new Set() },
+  { id: 'u7', nombre: 'Paula Rincón', correo: 'paula.rincon@example.com', sistemas: [1], roles: [2], directos: new Set([100]) },
+  { id: 'u8', nombre: 'Mateo Herrera', correo: 'mateo.herrera@example.com', sistemas: [3], roles: [3], directos: new Set() }
+];
+const ROL = id => ROLES.find(r => r.id === id);
+const iniciales = n => n.split(' ').filter(Boolean).map(p => p[0]).slice(0, 2).join('').toUpperCase();
+const usuariosDe = rid => USERS.filter(u => u.roles.includes(rid));
+const plural = (n, s, p) => n + ' ' + (n === 1 ? s : (p || s + 's'));
+function porSistema(set) { return SISTEMAS.map(s => ({ s, n: sItems(s).filter(i => set.has(i)).length, t: sItems(s).length })); }
+
+/* ---------- reglas ---------- */
+function normNombre(s) { return String(s).trim().replace(/\s+/g, ' ').toLocaleLowerCase('es'); }
+/* RF-F1-1: nombre único sin distinguir mayúsculas */
+function validarNombre(nombre, exceptoId) {
+  const n = normNombre(nombre);
+  if (!n) return 'El nombre es obligatorio';
+  if (ROLES.some(r => r.id !== exceptoId && normNombre(r.nombre) === n)) return 'Ya existe un rol con ese nombre';
+  return '';
+}
+/* RF-F1-8: unión de roles ACTIVOS + permisos directos; solo sistemas asignados al usuario */
+function efectivo(user, roleIds, directos) {
+  roleIds = roleIds || user.roles; directos = directos || user.directos;
+  const map = new Map(); const ocultos = new Set();
+  const add = (id, src) => {
+    const it = ITEM.get(id); if (!it) return;
+    if (!user.sistemas.includes(it.sid)) { ocultos.add(id); return; }
+    let e = map.get(id); if (!e) { e = { roles: [], directo: false }; map.set(id, e); }
+    if (src === null) e.directo = true; else if (!e.roles.includes(src)) e.roles.push(src);
+  };
+  roleIds.forEach(rid => { const r = ROL(rid); if (r && r.activo) r.items.forEach(id => add(id, r.nombre)); });
+  directos.forEach(id => add(id, null));
+  return { map, ocultos };
+}
+function origenDe(e) { return e.directo && e.roles.length ? 'amb' : (e.directo ? 'dir' : 'rol'); }
+function badgeOrigen(e) {
+  const o = origenDe(e);
+  if (o === 'dir') return '<span class="org dir" title="Permiso directo del usuario"><i></i>Directo</span>';
+  if (o === 'rol') return '<span class="org rol" title="Otorgado por rol"><i></i>' + (e.roles.length > 1 ? 'Roles: ' : 'Rol: ') + esc(e.roles.join(', ')) + '</span>';
+  return '<span class="org amb" title="Otorgado por rol y también como permiso directo"><i></i>Ambos: ' + esc(e.roles.join(', ')) + ' + directo</span>';
+}
+
+/* ---------- diálogo de confirmación (equivale a p-confirmDialog) ---------- */
+function confirmar(o) {
+  const prev = document.activeElement;
+  const ov = document.createElement('div'); ov.className = 'overlay';
+  ov.innerHTML = '<div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlg-t" aria-describedby="dlg-b">' +
+    '<div class="dh">' + ic(o.icono || 'alert') + '<h3 id="dlg-t">' + esc(o.titulo) + '</h3></div>' +
+    '<div class="db" id="dlg-b">' + o.html + '</div>' +
+    '<div class="df"><button type="button" class="btn btn-ghost" data-no>' + esc(o.cancelar || 'Cancelar') + '</button>' +
+    (o.aceptar ? '<button type="button" class="btn ' + (o.peligro ? 'btn-primary' : 'btn-primary') + '" data-si>' + esc(o.aceptar) + '</button>' : '') + '</div></div>';
+  document.body.appendChild(ov);
+  const cerrar = () => { ov.remove(); document.removeEventListener('keydown', esc_); if (prev && prev.focus) prev.focus(); };
+  const esc_ = e => { if (e.key === 'Escape') cerrar(); };
+  document.addEventListener('keydown', esc_);
+  ov.addEventListener('click', e => { if (e.target === ov) cerrar(); });
+  $('[data-no]', ov).addEventListener('click', cerrar);
+  const si = $('[data-si]', ov); if (si) si.addEventListener('click', () => { cerrar(); o.onAceptar && o.onAceptar(); });
+  ($('[data-no]', ov)).focus();
+  return cerrar;
+}
+let toastT;
+function toast(msg) {
+  let t = $('#toast'); if (!t) { t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
+  t.textContent = '✓ ' + msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 2600);
+}
+/* reglas de desactivar / eliminar (RF-F1-4, RF-F1-5, RF-F1-6) */
+function pedirDesactivar(r, despues) {
+  const us = usuariosDe(r.id);
+  const exclusivos = us.reduce((acc, u) => acc + [...r.items].filter(id => !efectivo(u, u.roles.filter(x => x !== r.id)).map.has(id) && u.sistemas.includes(ITEM.get(id).sid)).length, 0);
+  confirmar({ titulo: 'Desactivar rol', aceptar: 'Desactivar rol', peligro: true,
+    html: '<p>«' + esc(r.nombre) + '» deja de otorgar acceso a ' + plural(us.length, 'usuario') + ' desde su próximo inicio de sesión o consulta de menú.</p>' +
+      (us.length ? '<p class="muted">' + exclusivos + ' ítems de menú que solo daba este rol dejarán de verse. Los permisos directos y los demás roles no cambian.</p>' : '') +
+      '<p class="muted">El rol se conserva y se puede reactivar.</p>',
+    onAceptar: () => { r.activo = false; toast('Rol «' + r.nombre + '» desactivado'); despues && despues(); } });
+}
+function reactivar(r, despues) { r.activo = true; toast('Rol «' + r.nombre + '» reactivado'); despues && despues(); }
+function pedirEliminar(r, despues) {
+  const us = usuariosDe(r.id);
+  if (us.length) {
+    confirmar({ titulo: 'No se puede eliminar el rol', icono: 'lock', aceptar: r.activo ? 'Desactivar rol' : null, cancelar: r.activo ? 'Cancelar' : 'Entendido',
+      html: '<p>«' + esc(r.nombre) + '» está asignado a ' + plural(us.length, 'usuario') + ' (' + esc(us.map(u => u.nombre).join(', ')) + ').</p>' +
+        '<p>Un rol con usuarios no se elimina: ' + (r.activo ? 'desactivalo para que deje de otorgar acceso; se conserva y se puede reactivar.' : 'ya está desactivado y no otorga acceso.') + '</p>',
+      onAceptar: () => { r.activo = false; toast('Rol «' + r.nombre + '» desactivado'); despues && despues(); } });
+    return;
+  }
+  confirmar({ titulo: 'Eliminar rol', icono: 'trash', aceptar: 'Eliminar', peligro: true,
+    html: '<p>¿Seguro que querés eliminar «' + esc(r.nombre) + '»? No tiene usuarios asignados.</p>',
+    onAceptar: () => { ROLES = ROLES.filter(x => x !== r); toast('Rol «' + r.nombre + '» eliminado'); despues && despues(); } });
+}
+
+/* ---------- árbol de selección de ítems de menú (tri-estado) ---------- */
+let treeSeq = 0;
+function Arbol(host, sel, opts) {
+  opts = opts || {};
+  const pre = 't' + (++treeSeq);
+  const st = { sis: 1, q: '', abiertos: new Set([1]) };
+  const vis = it => !st.q || normNombre(it[1]).includes(normNombre(st.q)) || normNombre(ITEM.get(it[0]).glabel).includes(normNombre(st.q));
+  const hl = t => { if (!st.q) return esc(t); const i = normNombre(t).indexOf(normNombre(st.q)); return i < 0 ? esc(t) : esc(t.slice(0, i)) + '<mark>' + esc(t.slice(i, i + st.q.trim().length)) + '</mark>' + esc(t.slice(i + st.q.trim().length)); };
+  function grupoHtml(g) {
+    const its = g.items.filter(vis); if (!its.length) return '';
+    return '<section class="tg" data-g="' + g.id + '"><header><label><input type="checkbox" data-grp="' + g.id + '" aria-label="Todo ' + esc(g.label) + '">' + esc(g.label) + '</label><span class="cnt" data-cnt-g="' + g.id + '"></span></header><div class="tops">' +
+      its.map(([id, l]) => '<label class="top-item" for="' + pre + id + '"><input type="checkbox" id="' + pre + id + '" data-it="' + id + '"' + (sel.has(id) ? ' checked' : '') + '><span>' + hl(l) + '</span></label>').join('') + '</div></section>';
+  }
+  function cuerpoSistema(s) {
+    let html = '', sec = null, n = 0;
+    s.grupos.forEach(g => { const h = grupoHtml(g); if (!h) return; n++; if (g.sec !== sec) { sec = g.sec; if (sec) html += '<h5 class="tsec">' + sec + '</h5>'; } html += h; });
+    return n ? '<div class="tgrid">' + html + '</div>' : '<div class="empty" style="padding:24px"><p>Ningún ítem de ' + esc(s.nombre) + ' coincide con «' + esc(st.q) + '».</p></div>';
+  }
+  function render() {
+    if (opts.layout === 'acc') {
+      host.innerHTML = '<div class="tree-tools"><div class="search">' + ic('search') + '<input type="search" data-q placeholder="Buscar ítem de menú" aria-label="Buscar ítem de menú" value="' + esc(st.q) + '"></div><span class="cnt" data-cnt-all></span></div>' +
+        SISTEMAS.map(s => { const open = st.q ? s.grupos.some(g => g.items.some(vis)) : st.abiertos.has(s.id);
+          return '<section class="acc" data-s="' + s.id + '"><header class="acc-h"><input type="checkbox" data-sys="' + s.id + '" aria-label="Todo ' + esc(s.nombre) + '"><button type="button" class="acc-t" data-toggle="' + s.id + '" aria-expanded="' + open + '">' + ic('chev') + '<b>' + esc(s.nombre) + '</b><span class="muted">' + esc(s.desc) + '</span></button><span class="cnt" data-cnt-s="' + s.id + '"></span></header>' +
+            (open ? '<div class="acc-b">' + cuerpoSistema(s) + '</div>' : '') + '</section>'; }).join('');
+    } else {
+      const s = SIS(st.sis);
+      host.innerHTML = '<div class="tree-tools"><div class="sys-chips" role="tablist" aria-label="Sistema">' + SISTEMAS.map(x => '<button type="button" role="tab" class="chip" data-tab="' + x.id + '" aria-selected="' + (x.id === st.sis) + '">' + esc(x.nombre) + ' <span class="num" data-cnt-chip="' + x.id + '"></span></button>').join('') + '</div>' +
+        '<div class="search">' + ic('search') + '<input type="search" data-q placeholder="Buscar en ' + esc(s.nombre) + '" aria-label="Buscar ítem de menú" value="' + esc(st.q) + '"></div></div>' +
+        '<div class="sys-all"><label><input type="checkbox" data-sys="' + s.id + '"> Todo ' + esc(s.nombre) + '</label><span class="cnt" data-cnt-s="' + s.id + '"></span><span class="sp"></span><span class="cnt" data-cnt-all></span></div>' +
+        '<div role="tabpanel">' + cuerpoSistema(s) + '</div>';
+    }
+    estados();
+  }
+  function tri(cb, ids) { if (!cb) return; const on = ids.filter(i => sel.has(i)).length; cb.checked = ids.length > 0 && on === ids.length; cb.indeterminate = on > 0 && on < ids.length; }
+  function estados() {
+    SISTEMAS.forEach(s => {
+      const ids = sItems(s), on = ids.filter(i => sel.has(i)).length;
+      $$('[data-cnt-s="' + s.id + '"]', host).forEach(e => { e.textContent = on + ' de ' + ids.length; e.classList.toggle('full', on > 0); });
+      $$('[data-cnt-chip="' + s.id + '"]', host).forEach(e => { e.textContent = on + '/' + ids.length; });
+      tri($('[data-sys="' + s.id + '"]', host), s.grupos.flatMap(g => g.items.filter(vis).map(i => i[0])));
+      s.grupos.forEach(g => { const gi = gItems(g), o = gi.filter(i => sel.has(i)).length;
+        const c = $('[data-cnt-g="' + g.id + '"]', host); if (c) { c.textContent = o + ' de ' + gi.length; c.classList.toggle('full', o === gi.length); }
+        tri($('[data-grp="' + g.id + '"]', host), g.items.filter(vis).map(i => i[0])); });
+    });
+    $$('[data-it]', host).forEach(cb => { cb.checked = sel.has(+cb.dataset.it); });
+    const n = sel.size, ns = SISTEMAS.filter(s => sItems(s).some(i => sel.has(i))).length;
+    $$('[data-cnt-all]', host).forEach(e => { e.textContent = n ? plural(n, 'ítem seleccionado', 'ítems seleccionados') + ' en ' + plural(ns, 'sistema') : 'Ningún ítem seleccionado'; });
+  }
+  host.addEventListener('change', e => {
+    const t = e.target; let ids = null;
+    if (t.dataset.it) ids = [+t.dataset.it];
+    else if (t.dataset.grp) { const g = SISTEMAS.flatMap(s => s.grupos).find(x => x.id === t.dataset.grp); ids = g.items.filter(vis).map(i => i[0]); }
+    else if (t.dataset.sys) ids = SIS(+t.dataset.sys).grupos.flatMap(g => g.items.filter(vis).map(i => i[0]));
+    if (!ids) return;
+    ids.forEach(i => t.checked ? sel.add(i) : sel.delete(i));
+    estados(); opts.onChange && opts.onChange();
+  });
+  host.addEventListener('input', e => { if (e.target.matches('[data-q]')) { st.q = e.target.value; const pos = e.target.selectionStart; render(); const q = $('[data-q]', host); q.focus(); try { q.setSelectionRange(pos, pos); } catch (_) {} } });
+  host.addEventListener('click', e => {
+    const tab = e.target.closest('[data-tab]'); if (tab) { st.sis = +tab.dataset.tab; render(); $('[data-tab="' + st.sis + '"]', host).focus(); return; }
+    const tg = e.target.closest('[data-toggle]'); if (tg) { const id = +tg.dataset.toggle; st.abiertos.has(id) ? st.abiertos.delete(id) : st.abiertos.add(id); render(); $('[data-toggle="' + id + '"]', host).focus(); }
+  });
+  render();
+  return { render, estados, set(s) { sel = s; st.q = ''; st.sis = 1; st.abiertos = new Set([1]); render(); }, get sel() { return sel; } };
+}
+
+/* re-render conservando el foco (por data-fid) */
+function conFoco(fn) {
+  const a = document.activeElement, fid = a && a.dataset ? a.dataset.fid : null;
+  fn();
+  if (fid) { const n = document.querySelector('[data-fid="' + fid + '"]'); if (n) n.focus(); }
+}
+function clonarDatos() {
+  return { roles: ROLES.map(r => Object.assign({}, r, { items: new Set(r.items) })), users: USERS.map(u => Object.assign({}, u, { roles: [...u.roles], directos: new Set(u.directos), sistemas: [...u.sistemas] })) };
+}
+function restaurarDatos(s) { const c = { roles: s.roles.map(r => Object.assign({}, r, { items: new Set(r.items) })), users: s.users.map(u => Object.assign({}, u, { roles: [...u.roles], directos: new Set(u.directos), sistemas: [...u.sistemas] })) }; ROLES = c.roles; USERS = c.users; }
+
+/* ---------- tema y panel de demo ---------- */
+document.addEventListener('click', e => { if (e.target.closest('[data-theme]')) document.documentElement.classList.toggle('app-dark'); });
+function panelDemo(grupos) {
+  const d = document.createElement('div'); d.className = 'demo'; d.setAttribute('role', 'group'); d.setAttribute('aria-label', 'Controles de demo (no forman parte de la pantalla)');
+  d.innerHTML = grupos.map((g, gi) => (gi ? '<span class="sepd"></span>' : '') + '<b>' + esc(g.label) + '</b>' + g.opts.map((o, oi) => '<button type="button" data-dg="' + gi + '" data-do="' + oi + '" aria-pressed="false">' + esc(o.t) + '</button>').join('')).join('');
+  document.body.insertBefore(d, document.body.firstChild);
+  d.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const g = grupos[+b.dataset.dg]; g.opts[+b.dataset.do].fn(); marcar(+b.dataset.dg, +b.dataset.do); });
+  function marcar(gi, oi) { $$('[data-dg="' + gi + '"]', d).forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.do === oi))); }
+  /* #demo=0.1,1.2 aplica estados al cargar (útil para capturas) */
+  queueMicrotask(() => { if (/oscuro/.test(location.hash)) document.documentElement.classList.add('app-dark'); const m = /demo=([\d.,]+)/.exec(location.hash); if (m) m[1].split(',').forEach(p => { const [g, o] = p.split('.').map(Number); const b = $('[data-dg="' + g + '"][data-do="' + o + '"]', d); if (b) b.click(); }); });
+  return { marcar };
+}
+
+/* ---- artboard 03 ---- */
+const SNAP = clonarDatos();
+const ui = { view: 'roles', vista: 'cards', q: '', estado: 'todos', abiertos: new Set([1]), mx: null, uq: '', dr: null };
+
+/* ---------- navegación ---------- */
+function ir(view) {
+  ui.view = view; $('#v-roles').hidden = view !== 'roles'; $('#v-usuarios').hidden = view !== 'usuarios';
+  $('#top-title').textContent = view === 'roles' ? 'Roles' : 'Usuarios';
+  $$('[data-nav]').forEach(a => { const on = a.dataset.nav === view; a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
+  view === 'roles' ? renderRoles() : renderUsuarios();
+}
+$$('[data-nav]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); ir(a.dataset.nav); }));
+
+/* ---------- (a) roles: filtros ---------- */
+function rolesVisibles() {
+  const q = normNombre(ui.q);
+  return ROLES.filter(r => (ui.estado === 'todos' || (ui.estado === 'activos') === r.activo) &&
+    (!q || normNombre(r.nombre + ' ' + r.desc).includes(q) || [...r.items].some(i => normNombre(ITEM.get(i).label).includes(q))));
+}
+function renderRoles() {
+  const act = ROLES.filter(r => r.activo).length;
+  $('#f-estado').innerHTML = [['todos', 'Todos', ROLES.length], ['activos', 'Activos', act], ['inactivos', 'Inactivos', ROLES.length - act]]
+    .map(([k, t, n]) => '<button type="button" role="radio" data-fid="fe' + k + '" data-estado="' + k + '" aria-checked="' + (ui.estado === k) + '">' + t + ' <span class="num">' + n + '</span></button>').join('');
+  $$('[data-vista]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.vista === ui.vista)));
+  ui.vista === 'cards' ? renderCards() : renderMatriz();
+}
+
+/* ---------- (a) tarjetas ---------- */
+function renderCards() {
+  const host = $('#r-body');
+  if (!ROLES.length) { host.innerHTML = '<div class="card"><div class="empty" style="padding:64px 20px">' + ic('shield') + '<h4>Todavía no hay roles</h4><p>Un rol agrupa ítems del menú para asignarlos a varios usuarios de una vez. Los permisos directos de cada usuario siguen funcionando igual.</p><button type="button" class="btn btn-primary" data-nuevo>' + ic('plus') + ' Crear el primer rol</button></div></div>'; return; }
+  const rs = rolesVisibles();
+  if (!rs.length) { host.innerHTML = '<div class="card"><div class="empty">' + ic('search') + '<h4>Ningún rol coincide</h4><p>No hay roles ' + (ui.estado === 'todos' ? '' : ui.estado + ' ') + 'con «' + esc(ui.q) + '» en el nombre, la descripción o sus ítems de menú.</p><button type="button" class="btn btn-ghost" data-limpiar>Limpiar búsqueda y filtros</button></div></div>'; return; }
+  host.innerHTML = '<div class="rcards">' + rs.map(r => {
+    const us = usuariosDe(r.id);
+    return '<article class="rc' + (r.activo ? '' : ' off') + '" aria-label="Rol ' + esc(r.nombre) + '"><div class="rc-h"><h3>' + esc(r.nombre) + '</h3><span class="pill ' + (r.activo ? 'activo">Activo' : 'inactivo">Inactivo') + '</span></div>' +
+      '<p class="rc-d" style="margin:0">' + esc(r.desc || 'Sin descripción') + '</p>' +
+      '<div class="rc-s"><div><span class="big num">' + us.length + '</span><small>' + (us.length === 1 ? 'usuario' : 'usuarios') + '</small></div><div><span class="big num">' + r.items.size + '</span><small>ítems de menú</small></div>' +
+      '<div class="stack" aria-label="' + esc(us.map(u => u.nombre).join(', ') || 'Sin usuarios') + '" title="' + esc(us.map(u => u.nombre).join(', ') || 'Sin usuarios') + '">' + us.slice(0, 4).map(u => '<span class="av">' + iniciales(u.nombre) + '</span>').join('') + (us.length > 4 ? '<span class="av more">+' + (us.length - 4) + '</span>' : '') + '</div></div>' +
+      '<div class="bars">' + porSistema(r.items).map(x => '<div class="brow"><span>' + esc(x.s.nombre) + '</span><span class="btrack" role="img" aria-label="' + x.n + ' de ' + x.t + '"><i style="width:' + Math.round(100 * x.n / x.t) + '%"></i></span><span class="num text-right">' + x.n + '/' + x.t + '</span></div>').join('') + '</div>' +
+      '<div class="rc-f"><button type="button" class="btn btn-ghost btn-sm" data-fid="ed' + r.id + '" data-editar="' + r.id + '">' + ic('pencil') + ' Editar</button>' +
+      (r.activo ? '<button type="button" class="ibtn" data-fid="ac' + r.id + '" data-desactivar="' + r.id + '" aria-label="Desactivar ' + esc(r.nombre) + '" title="Desactivar">' + ic('ban') + '</button>' : '<button type="button" class="ibtn" data-fid="ac' + r.id + '" data-reactivar="' + r.id + '" aria-label="Reactivar ' + esc(r.nombre) + '" title="Reactivar">' + ic('play') + '</button>') +
+      '<button type="button" class="ibtn danger" data-fid="el' + r.id + '" data-eliminar="' + r.id + '"' + (us.length ? ' aria-disabled="true"' : '') + ' aria-label="Eliminar ' + esc(r.nombre) + '" title="' + (us.length ? 'Tiene usuarios: solo se puede desactivar' : 'Eliminar') + '">' + ic('trash') + '</button>' +
+      (us.length ? '<span class="why">Con usuarios: no se elimina, se desactiva</span>' : '<span class="why">Sin usuarios: se puede eliminar</span>') + '</div></article>';
+  }).join('') + '<button type="button" class="rc add" data-nuevo>' + ic('plus') + 'Nuevo rol</button></div>';
+}
+
+/* ---------- (a) matriz roles × menús ---------- */
+function mxReset() { ui.mx = new Map(ROLES.map(r => [r.id, new Set(r.items)])); }
+function mxCambios() { let n = 0; const rs = new Set(); ROLES.forEach(r => { const p = ui.mx.get(r.id); if (!p) return; const d = [...p].filter(i => !r.items.has(i)).length + [...r.items].filter(i => !p.has(i)).length; if (d) { n += d; rs.add(r); } }); return { n, rs: [...rs] }; }
+function renderMatriz() {
+  const host = $('#r-body');
+  if (!ui.mx) mxReset();
+  if (!ROLES.length) { host.innerHTML = '<div class="card"><div class="empty" style="padding:64px 20px">' + ic('table') + '<h4>La matriz está vacía</h4><p>Creá un rol para ver aquí sus ítems de menú en columnas.</p><button type="button" class="btn btn-primary" data-nuevo>' + ic('plus') + ' Nuevo rol</button></div></div>'; return; }
+  const rs = ROLES.filter(r => ui.estado === 'todos' || (ui.estado === 'activos') === r.activo);
+  const q = normNombre(ui.q), visI = (id, l, g) => !q || normNombre(l + ' ' + g.label).includes(q);
+  let body = '';
+  SISTEMAS.forEach(s => {
+    const open = q ? true : ui.abiertos.has(s.id);
+    body += '<tr class="srow"><th scope="rowgroup"><button type="button" class="stog" data-fid="st' + s.id + '" data-stog="' + s.id + '" aria-expanded="' + open + '">' + ic('chev') + esc(s.nombre) + '</button></th>' +
+      rs.map(r => '<td class="' + (r.activo ? '' : 'off-col') + '">' + sItems(s).filter(i => ui.mx.get(r.id).has(i)).length + ' de ' + sItems(s).length + '</td>').join('') + '</tr>';
+    if (!open) return;
+    s.grupos.forEach(g => {
+      const its = g.items.filter(([id, l]) => visI(id, l, g)); if (!its.length) return;
+      body += '<tr class="grow"><th scope="row">' + esc(g.label) + '</th>' + rs.map(r => { const p = ui.mx.get(r.id), on = gItems(g).filter(i => p.has(i)).length;
+        return '<td class="' + (r.activo ? '' : 'off-col') + '"><input type="checkbox" data-fid="gc' + r.id + g.id + '" data-gcell="' + r.id + ':' + g.id + '" aria-label="' + esc(r.nombre) + ': todo ' + esc(g.label) + '"' + (on === g.items.length ? ' checked' : '') + ' data-ind="' + (on > 0 && on < g.items.length ? 1 : 0) + '"><span class="cnt">' + on + '/' + g.items.length + '</span></td>'; }).join('') + '</tr>';
+      its.forEach(([id, l]) => {
+        body += '<tr class="irow"><th scope="row">' + esc(l) + '</th>' + rs.map(r => { const p = ui.mx.get(r.id), on = p.has(id), chg = on !== r.items.has(id);
+          return '<td class="' + (r.activo ? '' : 'off-col') + (chg ? ' chg' : '') + '"><input type="checkbox" data-fid="c' + r.id + '-' + id + '" data-cell="' + r.id + ':' + id + '" aria-label="' + esc(r.nombre) + ': ' + esc(l) + '"' + (on ? ' checked' : '') + '></td>'; }).join('') + '</tr>';
+      });
+    });
+  });
+  const c = mxCambios(), afect = new Set(c.rs.flatMap(r => usuariosDe(r.id).map(u => u.id))).size;
+  host.innerHTML = '<div class="card"><div class="mx-wrap"><table class="mx"><caption class="sr">Matriz de roles por ítems de menú</caption><thead><tr><th scope="col">Ítem de menú <span class="hint">(fila de grupo = marcar todo)</span></th>' +
+    rs.map(r => '<th scope="col" class="mh' + (r.activo ? '' : ' off-col') + '"><b>' + esc(r.nombre) + '</b><span class="pill ' + (r.activo ? 'activo">Activo' : 'inactivo">Inactivo') + '</span><small>' + plural(usuariosDe(r.id).length, 'usuario') + ' · ' + ui.mx.get(r.id).size + ' ítems</small></th>').join('') + '</tr></thead><tbody>' + body + '</tbody></table></div>' +
+    '<div class="mx-bar"><span class="muted">' + (c.n ? plural(c.n, 'cambio sin guardar', 'cambios sin guardar') + ' en ' + c.rs.map(r => '«' + esc(r.nombre) + '»').join(', ') + ' · afecta a ' + plural(afect, 'usuario') + ' en su próximo inicio de sesión' : 'Sin cambios · los cambios se marcan con borde y se guardan juntos') + '</span><span class="sp"></span>' +
+    '<button type="button" class="btn btn-ghost" data-mxdesc' + (c.n ? '' : ' disabled') + '>Descartar</button><button type="button" class="btn btn-primary" data-mxok' + (c.n ? '' : ' disabled') + '>Guardar matriz</button></div></div>';
+  $$('[data-ind="1"]', host).forEach(cb => { cb.indeterminate = true; });
+}
+const rr = () => conFoco(renderRoles);
+$('#q-rol').addEventListener('input', e => { ui.q = e.target.value; renderRoles(); });
+$('#v-roles').addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.estado) { ui.estado = t.dataset.estado; rr(); }
+  else if (t.dataset.vista) { ui.vista = t.dataset.vista; mxReset(); renderRoles(); $('[data-vista="' + ui.vista + '"]').focus(); }
+  else if (t.dataset.editar) abrirRol(ROL(+t.dataset.editar));
+  else if (t.dataset.desactivar) pedirDesactivar(ROL(+t.dataset.desactivar), rr);
+  else if (t.dataset.reactivar) reactivar(ROL(+t.dataset.reactivar), rr);
+  else if (t.dataset.eliminar) pedirEliminar(ROL(+t.dataset.eliminar), () => { mxReset(); rr(); });
+  else if ('nuevo' in t.dataset || t.id === 'btn-nuevo') abrirRol(null);
+  else if ('limpiar' in t.dataset) { ui.q = ''; ui.estado = 'todos'; $('#q-rol').value = ''; renderRoles(); }
+  else if (t.dataset.stog) { const id = +t.dataset.stog; ui.abiertos.has(id) ? ui.abiertos.delete(id) : ui.abiertos.add(id); rr(); }
+  else if ('mxdesc' in t.dataset) { mxReset(); rr(); }
+  else if ('mxok' in t.dataset) { const c = mxCambios(); c.rs.forEach(r => { r.items = new Set(ui.mx.get(r.id)); }); mxReset(); toast('Matriz guardada: ' + plural(c.rs.length, 'rol', 'roles') + ' actualizados'); rr(); }
+});
+$('#v-roles').addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.cell) { const [rid, id] = t.dataset.cell.split(':').map(Number); const p = ui.mx.get(rid); t.checked ? p.add(id) : p.delete(id); rr(); }
+  else if (t.dataset.gcell) { const [rid, gid] = t.dataset.gcell.split(':'); const p = ui.mx.get(+rid), g = SISTEMAS.flatMap(s => s.grupos).find(x => x.id === gid); gItems(g).forEach(i => t.checked ? p.add(i) : p.delete(i)); rr(); }
+});
+
+/* ---------- panel lateral ---------- */
+let drPrev = null;
+function abrirDrawer(html) { drPrev = document.activeElement; $('#dr').innerHTML = html; $('#drawer').hidden = false; }
+function cerrarDrawer() { $('#drawer').hidden = true; ui.dr = null; if (drPrev && drPrev.focus) drPrev.focus(); }
+$('#drawer').addEventListener('click', e => { if (e.target.id === 'drawer' || e.target.closest('[data-drclose]')) cerrarDrawer(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#drawer').hidden && !$('.dialog')) cerrarDrawer(); });
+
+/* crear / editar rol */
+function abrirRol(r, nombre, preset) {
+  ui.dr = { tipo: 'rol', r, items: new Set(preset || (r ? r.items : [])), tocado: !!preset };
+  const us = r ? usuariosDe(r.id) : [];
+  abrirDrawer('<header class="dr-h"><h3 id="dr-title">' + (r ? 'Editar rol' : 'Nuevo rol') + '</h3>' + (r ? '<span class="pill ' + (r.activo ? 'activo">Activo' : 'inactivo">Inactivo') + '</span>' : '') + '<span class="sp"></span><button type="button" class="ibtn" data-drclose aria-label="Cerrar">' + ic('x') + '</button></header>' +
+    '<form class="dr-b" id="dr-form" novalidate>' + (us.length ? '<div class="info-message">' + ic('users') + '<span>Asignado a <b>' + plural(us.length, 'usuario') + '</b> (' + esc(us.map(u => u.nombre).join(', ')) + '). Los cambios se aplican en su próximo inicio de sesión o consulta de menú.</span></div>' : '') +
+    '<div class="f2"><div class="field"><label for="dr-nombre">Nombre <span class="req" aria-hidden="true">*</span></label><input class="input" id="dr-nombre" maxlength="60" autocomplete="off" required aria-describedby="dr-msg" value="' + esc(nombre != null ? nombre : (r ? r.nombre : '')) + '"><div id="dr-msg"></div></div>' +
+    '<div class="field"><label for="dr-desc">Descripción <span class="hint">(opcional)</span></label><input class="input" id="dr-desc" maxlength="200" value="' + esc(r ? r.desc : '') + '"></div></div>' +
+    '<div id="dr-tree"></div></form>' +
+    '<footer class="dr-f"><span class="muted" id="dr-res"></span><span class="sp"></span><button type="button" class="btn btn-ghost" data-drclose>Cancelar</button><button type="submit" form="dr-form" class="btn btn-primary">' + (r ? 'Guardar cambios' : 'Crear rol') + '</button></footer>');
+  Arbol($('#dr-tree'), ui.dr.items, { layout: 'acc', onChange: drEstado });
+  drEstado(); $('#dr-nombre').focus();
+}
+function drEstado() {
+  const d = ui.dr; if (!d || d.tipo !== 'rol') return;
+  const err = validarNombre($('#dr-nombre').value, d.r ? d.r.id : null), show = err && (d.tocado || err !== 'El nombre es obligatorio');
+  $('#dr-nombre').setAttribute('aria-invalid', String(!!show));
+  $('#dr-msg').innerHTML = show ? '<span class="field-error" role="alert">' + ic('alert') + esc(err) + '</span>' : '<span class="hint">Único; no distingue mayúsculas de minúsculas.</span>';
+  const ns = SISTEMAS.filter(s => sItems(s).some(i => d.items.has(i))).length;
+  $('#dr-res').textContent = d.items.size ? plural(d.items.size, 'ítem') + ' en ' + plural(ns, 'sistema') : 'Sin ítems: el rol no otorgará acceso';
+  return err;
+}
+$('#dr').addEventListener('input', e => { if (e.target.id === 'dr-nombre') drEstado(); });
+$('#dr').addEventListener('focusout', e => { if (e.target.id === 'dr-nombre' && ui.dr) { ui.dr.tocado = true; drEstado(); } });
+$('#dr').addEventListener('submit', e => {
+  e.preventDefault(); const d = ui.dr; if (!d || d.tipo !== 'rol') return; d.tocado = true;
+  if (drEstado()) { $('#dr-nombre').focus(); return; }
+  const nombre = $('#dr-nombre').value.trim().replace(/\s+/g, ' '), desc = $('#dr-desc').value.trim();
+  if (d.r) { Object.assign(d.r, { nombre, desc, items: new Set(d.items) }); toast('Cambios guardados en «' + nombre + '»'); }
+  else { ROLES.push({ id: Math.max(0, ...ROLES.map(x => x.id)) + 1, nombre, desc, activo: true, items: new Set(d.items) }); toast('Rol «' + nombre + '» creado'); }
+  cerrarDrawer(); mxReset(); ui.view === 'roles' ? rr() : renderUsuarios();
+});
+
+/* ---------- (b) Usuarios: columna Roles + panel «Roles y accesos» ---------- */
+function renderUsuarios() {
+  const q = normNombre(ui.uq);
+  const us = USERS.filter(u => !q || normNombre(u.nombre + ' ' + u.correo + ' ' + u.roles.map(r => ROL(r) ? ROL(r).nombre : '').join(' ')).includes(q));
+  $('#u-table').innerHTML = us.length ? '<table class="t"><thead><tr><th>Nombre</th><th>Correo</th><th>Estado</th><th>Roles</th><th class="text-right">Permisos directos</th><th>Acciones</th></tr></thead><tbody>' + us.map(u =>
+    '<tr><td class="rn">' + esc(u.nombre) + '</td><td>' + esc(u.correo) + '</td><td><span class="pill activo">Activo</span></td><td>' +
+    (u.roles.length ? u.roles.map(ROL).filter(Boolean).map(r => '<span class="rtag' + (r.activo ? '' : ' off') + '" title="' + (r.activo ? '' : 'Inactivo: no otorga acceso') + '">' + esc(r.nombre) + '</span>').join('') : '<span class="muted">Sin roles</span>') + '</td>' +
+    '<td class="text-right num">' + u.directos.size + '</td><td><div class="actions-cell"><button type="button" class="ibtn" aria-label="Editar ' + esc(u.nombre) + '" title="Editar">' + ic('pencil') + '</button><button type="button" class="ibtn" aria-label="Resetear contraseña de ' + esc(u.nombre) + '" title="Resetear contraseña">' + ic('key') + '</button>' +
+    '<button type="button" class="ibtn" data-fid="ua' + u.id + '" data-acc="' + u.id + '" aria-label="Roles y accesos de ' + esc(u.nombre) + '" title="Roles y accesos">' + ic('shield') + '</button></div></td></tr>').join('') + '</tbody></table>'
+    : '<div class="empty"><p>Ningún usuario coincide con «' + esc(ui.uq) + '».</p></div>';
+}
+$('#q-user').addEventListener('input', e => { ui.uq = e.target.value; renderUsuarios(); });
+$('#u-table').addEventListener('click', e => { const b = e.target.closest('[data-acc]'); if (b) abrirUsuario(b.dataset.acc); });
+function abrirUsuario(uid, pendRoles) {
+  const u = USERS.find(x => x.id === uid);
+  ui.dr = { tipo: 'user', u, roles: pendRoles || [...u.roles], directos: new Set(u.directos), todos: false };
+  abrirDrawer('<header class="dr-h"><span class="av" style="background:var(--sh-bg)">' + iniciales(u.nombre) + '</span><div><h3 id="dr-title">Roles y accesos · ' + esc(u.nombre) + '</h3><span class="muted">' + esc(u.correo) + ' · ' + esc(u.sistemas.map(x => SIS(x).nombre).join(', ')) + '</span></div><span class="sp"></span><button type="button" class="ibtn" data-drclose aria-label="Cerrar">' + ic('x') + '</button></header><div class="dr-b" id="dr-u"></div><footer class="dr-f" id="dr-uf"></footer>');
+  renderUser();
+}
+function renderUser() { conFoco(renderUser_); }
+function renderUser_() {
+  const d = ui.dr, u = d.u, E0 = efectivo(u), E1 = efectivo(u, d.roles, d.directos), nom = u.nombre.split(' ')[0];
+  const toggles = ROLES.length ? '<div class="rtoggles">' + ROLES.map(r => {
+    const on = d.roles.includes(r.id), antes = u.roles.includes(r.id), dis = !r.activo && !on;
+    return '<label class="rt' + (r.activo ? '' : ' off') + '"><span><b>' + esc(r.nombre) + '</b><small>' + (r.activo ? plural(r.items.size, 'ítem') : 'Inactivo · no otorga acceso') + '</small></span>' +
+      (on && !antes ? '<span class="tag new">Nuevo</span>' : (!on && antes ? '<span class="tag lost">Se quita</span>' : '')) +
+      '<span class="sw"><input type="checkbox" data-fid="rt' + r.id + '" data-rsel="' + r.id + '"' + (on ? ' checked' : '') + (dis ? ' disabled' : '') + ' aria-label="Asignar rol ' + esc(r.nombre) + '"><span></span></span></label>';
+  }).join('') + '</div>' : '<div class="info-message">' + ic('info') + '<span>Todavía no hay roles. Se crean en Configuración › Roles; los permisos directos funcionan igual.</span></div>';
+  const perdidos = [...E0.map.keys()].filter(id => !E1.map.has(id)), quitados = u.roles.filter(x => !d.roles.includes(x)).map(ROL).filter(Boolean);
+  const cols = [...new Set([...u.roles, ...d.roles])].map(ROL).filter(Boolean);
+  let filas = '';
+  u.sistemas.map(SIS).forEach(s => s.grupos.forEach(g => {
+    let gf = '';
+    g.items.forEach(([id, l]) => {
+      const e = E1.map.get(id), lost = E0.map.has(id) && !e;
+      if (!d.todos && !e && !lost) return;
+      gf += '<tr class="' + (lost ? 'lost' : '') + '"><td>' + esc(l) + '</td>' + cols.map(r => { const tiene = r.items.has(id), cuenta = tiene && r.activo && d.roles.includes(r.id);
+        return '<td>' + (tiene ? (cuenta ? '<span class="yes" title="Lo otorga ' + esc(r.nombre) + '">' + ic('check') + '<span class="sr">sí</span></span>' : '<span class="hint" title="' + (r.activo ? 'Se quita al guardar' : 'Rol inactivo') + '">(sí)</span>') : '<span class="hint" aria-label="no">·</span>') + '</td>'; }).join('') +
+        '<td><span class="sw"><input type="checkbox" data-fid="d' + id + '" data-dir="' + id + '"' + (d.directos.has(id) ? ' checked' : '') + ' aria-label="Permiso directo: ' + esc(l) + '"><span></span></span></td>' +
+        '<td class="ef">' + (e ? badgeOrigen(e).replace(/(Rol|Roles|Ambos): [^<]*/, m => m.split(':')[0]) : (lost ? '<span class="tag lost">Se pierde</span>' : '<span class="hint">—</span>')) + '</td></tr>';
+    });
+    if (gf) filas += '<tr class="g"><td colspan="' + (cols.length + 3) + '">' + esc(s.nombre) + ' · ' + esc(g.label) + '</td></tr>' + gf;
+  }));
+  if (!filas) filas = '<tr><td colspan="' + (cols.length + 3) + '"><div class="empty" style="padding:20px"><p>' + esc(nom) + ' no tiene acceso a ningún ítem.</p></div></td></tr>';
+  $('#dr-u').innerHTML = '<h4>Roles <span class="cnt">' + d.roles.length + ' asignados · puede tener varios</span></h4>' + toggles +
+    (perdidos.length ? '<div class="danger-note" role="status">' + ic('alert') + '<span>Al guardar, ' + esc(nom) + ' deja de ver <b>' + plural(perdidos.length, 'ítem') + '</b>' + (quitados.length ? ' que solo le daba ' + quitados.map(r => '«' + esc(r.nombre) + '»').join(' y ') + '. Sus ' + plural(d.directos.size, 'permiso directo', 'permisos directos') + ' se mantienen' : '') + '.</span></div>' : '') +
+    (E1.ocultos.size ? '<div class="info-message">' + ic('info') + '<span>' + plural(E1.ocultos.size, 'ítem') + ' de sus roles no se muestran: son de ' + esc([...new Set([...E1.ocultos].map(id => ITEM.get(id).snombre))].join(', ')) + ', sistema que no tiene asignado.</span></div>' : '') +
+    '<div class="efh" style="display:flex;align-items:center;gap:10px"><h4>De dónde sale cada ítem <span class="cnt">' + plural(E1.map.size, 'ítem efectivo', 'ítems efectivos') + '</span></h4><span class="sp"></span>' +
+    '<div class="seg" role="radiogroup" aria-label="Filas"><button type="button" role="radio" data-fid="ftodos0" data-todos="0" aria-checked="' + !d.todos + '">Con acceso</button><button type="button" role="radio" data-fid="ftodos1" data-todos="1" aria-checked="' + d.todos + '">Todos los ítems</button></div></div>' +
+    '<p class="hint" style="margin:0">Efectivo = unión de las columnas: cualquier ✓ de un rol activo o el permiso directo encendido. <b>Quitar un rol nunca apaga la columna Directo.</b></p>' +
+    '<div class="om-wrap"><table class="om"><thead><tr><th>Ítem de menú</th>' + cols.map(r => '<th class="' + (d.roles.includes(r.id) ? '' : 'q') + '" title="' + (r.activo ? '' : 'Inactivo') + '">' + esc(r.nombre) + (r.activo ? '' : ' (inactivo)') + '</th>').join('') + '<th>Directo</th><th>Efectivo</th></tr></thead><tbody>' + filas + '</tbody></table></div>';
+  const u0 = d.u, n = d.roles.filter(x => !u0.roles.includes(x)).length + u0.roles.filter(x => !d.roles.includes(x)).length + [...d.directos].filter(x => !u0.directos.has(x)).length + [...u0.directos].filter(x => !d.directos.has(x)).length;
+  $('#dr-uf').innerHTML = '<span class="muted">' + (n ? plural(n, 'cambio sin guardar', 'cambios sin guardar') : 'Sin cambios') + '</span><span class="sp"></span><button type="button" class="btn btn-ghost" data-drclose>Cancelar</button><button type="button" class="btn btn-primary" data-uok' + (n ? '' : ' disabled') + '>Guardar</button>';
+}
+$('#dr').addEventListener('change', e => {
+  const d = ui.dr, t = e.target; if (!d || d.tipo !== 'user') return;
+  if (t.dataset.rsel) { const id = +t.dataset.rsel; d.roles = t.checked ? [...d.roles, id] : d.roles.filter(x => x !== id); renderUser(); }
+  else if (t.dataset.dir) { t.checked ? d.directos.add(+t.dataset.dir) : d.directos.delete(+t.dataset.dir); renderUser(); }
+});
+$('#dr').addEventListener('click', e => {
+  const d = ui.dr, t = e.target.closest('button'); if (!d || d.tipo !== 'user' || !t) return;
+  if (t.dataset.todos) { d.todos = t.dataset.todos === '1'; renderUser(); }
+  else if ('uok' in t.dataset) { d.u.roles = [...d.roles]; d.u.directos = new Set(d.directos); toast('Roles y accesos de ' + d.u.nombre + ' guardados'); cerrarDrawer(); renderUsuarios(); }
+});
+
+/* ---------- demo ---------- */
+function reset() { restaurarDatos(SNAP); Object.assign(ui, { q: '', estado: 'todos', uq: '', vista: 'cards', abiertos: new Set([1]) }); $('#q-rol').value = ''; $('#q-user').value = ''; $$('.overlay:not(#drawer)').forEach(o => o.remove()); $('#drawer').hidden = true; ui.dr = null; mxReset(); }
+const demo = panelDemo([
+  { label: 'Pantalla', opts: [{ t: '(a) Roles · tarjetas', fn: () => { ui.vista = 'cards'; ir('roles'); } }, { t: '(a) Roles · matriz', fn: () => { ui.vista = 'matriz'; mxReset(); ir('roles'); } }, { t: '(b) Usuarios › Roles y accesos', fn: () => { ir('usuarios'); abrirUsuario('u1'); } }] },
+  { label: 'Estado', opts: [
+    { t: 'Datos de ejemplo', fn: () => { const v = ui.vista; reset(); ui.vista = v; ir(ui.view); } },
+    { t: 'Sin roles', fn: () => { reset(); ROLES = []; USERS.forEach(u => { u.roles = []; }); mxReset(); ir(ui.view); } },
+    { t: 'Nombre duplicado', fn: () => { reset(); ir('roles'); demo.marcar(0, 0); abrirRol(null, 'analista Tarifas', [5001, 5002, 6001, 100]); } },
+    { t: 'Quitar un rol', fn: () => { reset(); ir('usuarios'); demo.marcar(0, 2); abrirUsuario('u1', [2]); } }
+  ] }
+]);
+mxReset(); ir('roles'); demo.marcar(0, 0); demo.marcar(1, 0);
+
+</script></body></html>
