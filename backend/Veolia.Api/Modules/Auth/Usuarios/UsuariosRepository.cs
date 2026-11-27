@@ -124,7 +124,7 @@ WHERE SISU_ID = :sisuId
                 return (403, "Contraseña actual inválida", "Contraseña actual inválida");
             }
 
-            var hashedNewPass = BCrypt.Net.BCrypt.HashPassword(newPass, workFactor: 10);
+            var hashedNewPass = UsuarioEscritura.HashClave(newPass);
             using var transaction = connection.BeginTransaction();
             var rowsAffected = await connection.ExecuteAsync(
                 new CommandDefinition(updateSql, new { newPass = hashedNewPass, sisuId }, transaction, cancellationToken: cancellationToken));
@@ -159,7 +159,7 @@ WHERE SISU_ID = :sisuId
             return new UserMutationRepositoryResult(true, null, DuplicateEmailMessage);
         }
 
-        var hashedPassword = BCrypt.Net.BCrypt.HashPassword(password, workFactor: 10);
+        var hashedPassword = UsuarioEscritura.HashClave(password);
         using var connection = await OpenConnectionAsync(cancellationToken);
         using var transaction = connection.BeginTransaction();
         var id = await connection.ExecuteScalarAsync<long>(new CommandDefinition(NextIdSql, transaction: transaction, cancellationToken: cancellationToken));
@@ -219,17 +219,10 @@ WHERE SISU_ID = :sisuId
         // non-active boundary is an activation or deactivation and touches the deactivation date; a change
         // between two non-active values (e.g. 0 -> 2 via the API) is a plain modification of "Estado".
         var desactivacion = string.Empty;
-        if (estadoAnterior != estado)
+        if (UsuarioEscritura.CalcularCambioEstado(estadoAnterior, estado, actorSisuId, id) is { } cambioEstado)
         {
-            var cruzaActivo = (estadoAnterior == 1) != (estado == 1);
-            var tipo = !cruzaActivo ? AuditoriaTipos.UsuarioModificado
-                : estado == 1 ? AuditoriaTipos.UsuarioActivado : AuditoriaTipos.UsuarioDesactivado;
-            cambios.Add(new RegistroAuditoria(tipo, actorSisuId, id, "Estado",
-                AuditoriaEscritura.Estado(estadoAnterior), AuditoriaEscritura.Estado(estado)));
-            if (cruzaActivo)
-            {
-                desactivacion = estado == 1 ? ", SISU_FECHA_DESACTIVACION = NULL" : ", SISU_FECHA_DESACTIVACION = SYSDATE";
-            }
+            cambios.Add(cambioEstado.Auditoria);
+            desactivacion = cambioEstado.FechaDesactivacionSql;
         }
 
         if (cambios.Count == 0)
@@ -284,31 +277,19 @@ WHERE SISU_ID = :id";
 
     public async Task ResetPassAsync(long id, string newPass, long actorSisuId, CancellationToken cancellationToken)
     {
-        const string sql = @"
-UPDATE AUGE_SISUSUARIO
-SET SISU_PASS = :newPass, SISU_FECHA_MODIFICACION = SYSDATE
-WHERE SISU_ID = :id";
-
-        var hashedNewPass = BCrypt.Net.BCrypt.HashPassword(newPass, workFactor: 10);
+        var hashedNewPass = UsuarioEscritura.HashClave(newPass);
 
         using var connection = await OpenConnectionAsync(cancellationToken);
         using var transaction = connection.BeginTransaction();
         await SuperAdminProteccion.ExigirPermisoSobreObjetivoAsync(connection, transaction, id, actorSisuId, cancellationToken);
-        var rowsAffected = await connection.ExecuteAsync(
-            new CommandDefinition(sql, new { id, newPass = hashedNewPass }, transaction, cancellationToken: cancellationToken));
 
         // F5: the reset is audited as "Contraseña" without values; neither the password nor its hash.
-        if (rowsAffected > 0)
-        {
-            await AuditoriaEscritura.InsertarAsync(connection, transaction,
-                new RegistroAuditoria(AuditoriaTipos.ClaveRestablecida, actorSisuId, id, CampoContrasena, null, null), logger, cancellationToken);
-        }
-
+        await UsuarioEscritura.RestablecerClaveAsync(connection, transaction, id, hashedNewPass, actorSisuId, logger, cancellationToken);
         transaction.Commit();
     }
 
     private const string DuplicateEmailMessage = "El correo ya se encuentra registrado";
-    private const string CampoContrasena = "Contraseña";
+    private const string CampoContrasena = UsuarioEscritura.CampoContrasena;
 
     private static void AgregarCambio(List<RegistroAuditoria> cambios, long actorSisuId, long id, string campo, string? anterior, string nuevo)
     {

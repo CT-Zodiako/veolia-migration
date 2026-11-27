@@ -396,6 +396,19 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
             Calls.Enqueue($"Cambiar:{objetivoSisuId}:{superAdmin}:{actorSisuId}");
             return Task.FromResult(Resultado);
         }
+
+        // T8b account actions are covered by SuperAdminCuentasContractTests.
+        public Task<CuentaSuperAdminResultado> RestablecerClaveAsync(long objetivoSisuId, string nuevaClave, long actorSisuId, CancellationToken cancellationToken)
+        {
+            Calls.Enqueue($"Clave:{objetivoSisuId}:{actorSisuId}");
+            return Task.FromResult(CuentaSuperAdminResultado.Aplicado);
+        }
+
+        public Task<CuentaSuperAdminResultado> CambiarEstadoAsync(long objetivoSisuId, bool activo, long actorSisuId, CancellationToken cancellationToken)
+        {
+            Calls.Enqueue($"Estado:{objetivoSisuId}:{activo}:{actorSisuId}");
+            return Task.FromResult(CuentaSuperAdminResultado.Aplicado);
+        }
     }
 
     /// <summary>Emulates the row lock of the real repository: one decision at a time on the current set.</summary>
@@ -431,5 +444,11 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
                 bloqueo.Release();
             }
         }
+
+        public Task<CuentaSuperAdminResultado> RestablecerClaveAsync(long objetivoSisuId, string nuevaClave, long actorSisuId, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
+
+        public Task<CuentaSuperAdminResultado> CambiarEstadoAsync(long objetivoSisuId, bool activo, long actorSisuId, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
     }
 }

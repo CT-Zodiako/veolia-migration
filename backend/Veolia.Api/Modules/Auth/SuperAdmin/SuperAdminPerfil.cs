@@ -14,6 +14,23 @@ public enum CambioPerfilResultado
     ActorNoSuperAdmin
 }
 
+/// <summary>
+/// T8b (odd/tasks/seguridad.md S1, S4, S6; L57): outcome of a password reset or a deactivation/reactivation of a
+/// superadmin account from the Superadministradores screen, decided on locked rows.
+/// </summary>
+public enum CuentaSuperAdminResultado
+{
+    Aplicado,
+    SinCambio,
+    UsuarioNoEncontrado,
+    /// <summary>The target is a normal account: it stays with the admins in Usuarios.</summary>
+    ObjetivoNoSuperAdmin,
+    /// <summary>Password reset of the caller's own account: Cambiar contraseña (current password) applies.</summary>
+    MismaCuenta,
+    UltimoSuperAdmin,
+    ActorNoSuperAdmin
+}
+
 public sealed record UsuarioPerfil(long SisuId, string Nombre, string Apellido, string Correo, bool Activo, bool SuperAdmin);
 
 /// <summary>
@@ -25,6 +42,12 @@ public interface ISuperAdminPerfilRepository
     Task<IReadOnlyList<UsuarioPerfil>> ListarUsuariosAsync(CancellationToken cancellationToken);
 
     Task<CambioPerfilResultado> CambiarPerfilAsync(long objetivoSisuId, bool superAdmin, long actorSisuId, CancellationToken cancellationToken);
+
+    /// <summary>T8b: stores the bcrypt hash of <paramref name="nuevaClave"/> (already checked against the F2 policy) on another superadmin account; audited without values.</summary>
+    Task<CuentaSuperAdminResultado> RestablecerClaveAsync(long objetivoSisuId, string nuevaClave, long actorSisuId, CancellationToken cancellationToken);
+
+    /// <summary>T8b: deactivates (<paramref name="activo"/> false) or reactivates a superadmin account; RF-F6-5 keeps one active superadmin.</summary>
+    Task<CuentaSuperAdminResultado> CambiarEstadoAsync(long objetivoSisuId, bool activo, long actorSisuId, CancellationToken cancellationToken);
 }
 
 public static class SuperAdminMensajes
@@ -43,6 +66,15 @@ public static class SuperAdminMensajes
     // RF-F6-5: "siempre debe existir al menos un superadministrador activo ... con un mensaje claro".
     public const string UltimoRetiro = "No se puede retirar el perfil al último superadministrador activo: otorgue el perfil a otro usuario antes de retirarlo.";
     public const string UltimaDesactivacion = "No se puede desactivar al último superadministrador activo: otorgue el perfil a otro usuario antes de desactivarlo.";
+
+    // T8b (L57): superadmin accounts managed from the Superadministradores screen.
+    public const string ClaveRestablecida = "Contraseña restablecida";
+    public const string Desactivado = "Superadministrador desactivado";
+    public const string Reactivado = "Superadministrador reactivado";
+    public const string YaInactivo = "El superadministrador ya estaba inactivo";
+    public const string YaActivo = "El superadministrador ya estaba activo";
+    public const string ObjetivoNoSuperAdmin = "El usuario no es superadministrador: su cuenta se administra desde Usuarios.";
+    public const string MismaCuentaClave = "Para su propia cuenta use Cambiar contraseña, que pide la contraseña actual.";
 }
 
 /// <summary>

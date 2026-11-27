@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Veolia.Api.Infrastructure.Auth;
+using Veolia.Api.Modules.Auth.Seguridad;
 
 namespace Veolia.Api.Modules.Auth.SuperAdmin;
 
@@ -8,13 +9,17 @@ namespace Veolia.Api.Modules.Auth.SuperAdmin;
 /// odd/tasks/seguridad.md S1, S4): list users with their flag and grant or revoke it. Every endpoint
 /// checks the superadmin flag server-side first (an admin gets 403 and nothing changes, RF-F6-4); the
 /// last-superadmin rule and the audit row are decided in the repository's locked transaction.
+/// T8b (S1, S4, S6; L57 "Desde Superadministradores"): a superadmin also resets the password of another superadmin
+/// account (F2 policy, RF-F2-5) and deactivates or reactivates superadmin accounts here; normal accounts stay with the
+/// admins in Usuarios, which stays closed to superadmins.
 /// </summary>
 [ApiController]
 [Route("api/v1/auth/superadmin")]
 [PermitirSuperAdmin] // T8 (S6): superadmin section.
 public class SuperAdminController(
     ISuperAdminPerfilRepository perfilRepository,
-    ISuperAdminAuthorization superAdminAuthorization) : ControllerBase
+    ISuperAdminAuthorization superAdminAuthorization,
+    IPoliticaClaveRepository politicaClaveRepository) : ControllerBase
 {
     [HttpGet("usuarios")]
     public async Task<IActionResult> Usuarios(CancellationToken cancellationToken)
@@ -63,6 +68,84 @@ public class SuperAdminController(
             _ => StatusCode(StatusCodes.Status403Forbidden, new { message = SuperAdminAuthorization.NotSuperAdminMessage })
         };
     }
+
+    [HttpPost("restablecerClave")]
+    public async Task<IActionResult> RestablecerClave([FromBody] SuperAdminClaveRequest? request, CancellationToken cancellationToken)
+    {
+        var (rechazo, actorSisuId) = await AutorizarAsync(request?.sisuId, cancellationToken);
+        if (rechazo is not null)
+        {
+            return rechazo;
+        }
+
+        // F2 (RF-F2-5, RF-F2-8): a password that breaks the active policy never reaches the repository.
+        var politica = await politicaClaveRepository.GetAsync(cancellationToken);
+        var incumplimientos = PoliticaClaveValidator.Incumplimientos(request!.password, politica);
+        if (incumplimientos.Count > 0)
+        {
+            return BadRequest(new { message = PoliticaClaveValidator.MensajeRechazo(incumplimientos), incumplimientos });
+        }
+
+        var resultado = await perfilRepository.RestablecerClaveAsync(request.sisuId!.Value, request.password!, actorSisuId, cancellationToken);
+        return Mapear(resultado, SuperAdminMensajes.ClaveRestablecida, SuperAdminMensajes.ClaveRestablecida);
+    }
+
+    [HttpPost("desactivar")]
+    public Task<IActionResult> Desactivar([FromBody] SuperAdminCambioRequest? request, CancellationToken cancellationToken)
+        => CambiarEstadoAsync(request, activo: false, cancellationToken);
+
+    [HttpPost("reactivar")]
+    public Task<IActionResult> Reactivar([FromBody] SuperAdminCambioRequest? request, CancellationToken cancellationToken)
+        => CambiarEstadoAsync(request, activo: true, cancellationToken);
+
+    private async Task<IActionResult> CambiarEstadoAsync(SuperAdminCambioRequest? request, bool activo, CancellationToken cancellationToken)
+    {
+        var (rechazo, actorSisuId) = await AutorizarAsync(request?.sisuId, cancellationToken);
+        if (rechazo is not null)
+        {
+            return rechazo;
+        }
+
+        var resultado = await perfilRepository.CambiarEstadoAsync(request!.sisuId!.Value, activo, actorSisuId, cancellationToken);
+        return activo
+            ? Mapear(resultado, SuperAdminMensajes.Reactivado, SuperAdminMensajes.YaActivo)
+            : Mapear(resultado, SuperAdminMensajes.Desactivado, SuperAdminMensajes.YaInactivo);
+    }
+
+    /// <summary>
+    /// Superadmin guard first (403, nothing read), then the token's caller and the target id. Returns a rejection to
+    /// answer as is, or no rejection and the caller's SISU_ID.
+    /// </summary>
+    private async Task<(IActionResult? Rechazo, long ActorSisuId)> AutorizarAsync(long? sisuId, CancellationToken cancellationToken)
+    {
+        if (await superAdminAuthorization.RequireSuperAdminAsync(Request, cancellationToken) is { } denied)
+        {
+            return (denied, 0);
+        }
+
+        if (!AuthTokenContextAccessor.TryReadCaller(Request, out var caller))
+        {
+            return (Unauthorized(new { message = "No Autorizado!" }), 0);
+        }
+
+        return sisuId is not > 0
+            ? (BadRequest(new { message = SuperAdminMensajes.UsuarioObligatorio }), 0)
+            : (null, caller.SisuId);
+    }
+
+    private IActionResult Mapear(CuentaSuperAdminResultado resultado, string aplicado, string sinCambio) => resultado switch
+    {
+        CuentaSuperAdminResultado.Aplicado => Ok(new { message = aplicado }),
+        CuentaSuperAdminResultado.SinCambio => Ok(new { message = sinCambio }),
+        CuentaSuperAdminResultado.UsuarioNoEncontrado => NotFound(new { message = SuperAdminMensajes.UsuarioNoEncontrado }),
+        CuentaSuperAdminResultado.ObjetivoNoSuperAdmin => BadRequest(new { message = SuperAdminMensajes.ObjetivoNoSuperAdmin }),
+        CuentaSuperAdminResultado.MismaCuenta => BadRequest(new { message = SuperAdminMensajes.MismaCuentaClave }),
+        CuentaSuperAdminResultado.UltimoSuperAdmin => Conflict(new { message = SuperAdminMensajes.UltimaDesactivacion }),
+        _ => StatusCode(StatusCodes.Status403Forbidden, new { message = SuperAdminAuthorization.NotSuperAdminMessage })
+    };
 }
 
 public sealed record SuperAdminCambioRequest(long? sisuId);
+
+// password is nullable so a missing value gets the F2 policy message instead of a generic model error.
+public sealed record SuperAdminClaveRequest(long? sisuId, string? password);

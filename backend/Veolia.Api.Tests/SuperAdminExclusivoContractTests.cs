@@ -64,7 +64,10 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
             "POST api/v1/auth/login",
             "POST api/v1/auth/logout",
             "POST api/v1/auth/setChangePass",
+            "POST api/v1/auth/superadmin/desactivar",
             "POST api/v1/auth/superadmin/otorgar",
+            "POST api/v1/auth/superadmin/reactivar",
+            "POST api/v1/auth/superadmin/restablecerClave",
             "POST api/v1/auth/superadmin/retirar",
             "POST api/v1/auth/switchSistema",
             "POST api/v1/auth/validate-credentials"

@@ -1,0 +1,86 @@
+using System.Data;
+using Dapper;
+using Veolia.Api.Modules.Auth.Auditoria;
+
+namespace Veolia.Api.Modules.Auth.Usuarios;
+
+/// <summary>
+/// User writes shared by the admin users screen (<see cref="UsuariosRepository"/>) and the Superadministradores screen
+/// (SuperAdminPerfilRepository, odd/tasks/seguridad.md T8b): the bcrypt hash of a reset password, the reset statement
+/// with its audit row (field name only, never values; RNF seguridad F2/F5), and the estado change with its dates and
+/// audit type (RF-F5-3..5, D11). Callers run them inside their own transaction after their own locks and checks.
+/// </summary>
+public static class UsuarioEscritura
+{
+    /// <summary>bcrypt cost of every stored password (registro, cambio, restablecimiento).</summary>
+    public const int BcryptWorkFactor = 10;
+
+    public const string CampoContrasena = "Contraseña";
+    public const string CampoEstado = "Estado";
+
+    // F5 RF-F5-3: a reset is a change of the user (last-change date).
+    public const string RestablecerClaveSql = @"
+UPDATE AUGE_SISUSUARIO
+SET SISU_PASS = :newPass, SISU_FECHA_MODIFICACION = SYSDATE
+WHERE SISU_ID = :id";
+
+    public static string HashClave(string clave) => BCrypt.Net.BCrypt.HashPassword(clave, workFactor: BcryptWorkFactor);
+
+    /// <summary>
+    /// Stores <paramref name="hash"/> (from <see cref="HashClave"/>, computed before the transaction so no lock waits on
+    /// bcrypt) and audits CLAVE_RESTABLECIDA as "Contraseña" without values. Returns the rows updated.
+    /// </summary>
+    public static async Task<int> RestablecerClaveAsync(IDbConnection connection, IDbTransaction transaction, long id, string hash, long actorSisuId, ILogger logger, CancellationToken cancellationToken)
+    {
+        var rowsAffected = await connection.ExecuteAsync(
+            new CommandDefinition(RestablecerClaveSql, new { id, newPass = hash }, transaction, cancellationToken: cancellationToken));
+        if (rowsAffected > 0)
+        {
+            await AuditoriaEscritura.InsertarAsync(connection, transaction,
+                new RegistroAuditoria(AuditoriaTipos.ClaveRestablecida, actorSisuId, id, CampoContrasena, null, null), logger, cancellationToken);
+        }
+
+        return rowsAffected;
+    }
+
+    /// <summary>
+    /// The audit row and the deactivation-date clause of an estado change, or null when the estado does not change. Only
+    /// crossing the active/non-active boundary is an activation (date cleared, D11) or a deactivation (date set); a change
+    /// between two non-active values is a plain USUARIO_MODIFICADO of "Estado" (T4 verifier A1).
+    /// </summary>
+    public static CambioEstado? CalcularCambioEstado(int estadoAnterior, int estado, long actorSisuId, long id)
+    {
+        if (estadoAnterior == estado)
+        {
+            return null;
+        }
+
+        var cruzaActivo = (estadoAnterior == 1) != (estado == 1);
+        var tipo = !cruzaActivo ? AuditoriaTipos.UsuarioModificado
+            : estado == 1 ? AuditoriaTipos.UsuarioActivado : AuditoriaTipos.UsuarioDesactivado;
+        var desactivacion = !cruzaActivo ? string.Empty
+            : estado == 1 ? ", SISU_FECHA_DESACTIVACION = NULL" : ", SISU_FECHA_DESACTIVACION = SYSDATE";
+        return new CambioEstado(
+            new RegistroAuditoria(tipo, actorSisuId, id, CampoEstado, AuditoriaEscritura.Estado(estadoAnterior), AuditoriaEscritura.Estado(estado)),
+            desactivacion);
+    }
+
+    /// <summary>
+    /// Writes only the estado change (Superadministradores screen): SISU_ESTADO, last-change date, deactivation date and
+    /// the audit row, in the caller's transaction.
+    /// </summary>
+    public static async Task CambiarEstadoAsync(IDbConnection connection, IDbTransaction transaction, long id, int estado, CambioEstado cambio, ILogger logger, CancellationToken cancellationToken)
+    {
+        var sql = @"
+UPDATE AUGE_SISUSUARIO
+SET SISU_ESTADO = :estado, SISU_FECHA_MODIFICACION = SYSDATE" + cambio.FechaDesactivacionSql + @"
+WHERE SISU_ID = :id";
+
+        await connection.ExecuteAsync(new CommandDefinition(sql, new { id, estado }, transaction, cancellationToken: cancellationToken));
+        await AuditoriaEscritura.InsertarAsync(connection, transaction, cambio.Auditoria, logger, cancellationToken);
+    }
+}
+
+/// <param name="Auditoria">USUARIO_ACTIVADO / USUARIO_DESACTIVADO / USUARIO_MODIFICADO row of "Estado".</param>
+/// <param name="FechaDesactivacionSql">", SISU_FECHA_DESACTIVACION = SYSDATE|NULL" or empty, appended to the SET list.</param>
+public sealed record CambioEstado(RegistroAuditoria Auditoria, string FechaDesactivacionSql);
