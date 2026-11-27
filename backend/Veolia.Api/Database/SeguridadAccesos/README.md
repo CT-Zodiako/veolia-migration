@@ -1,6 +1,6 @@
 # Scripts de seguridad y accesos (rama `seguridad`)
 
-Scripts versionados de F2 (contraseñas seguras), F4 (logs de acceso), F5 (auditoría y fechas de usuario) y F6 (superadministrador). Ver `odd/tasks/seguridad.md` (T7, L35; esquema aparte de T5, L20). F1 (roles): `F1-T2-ROLES.sql`, ver `odd/tasks/roles.md` (T2).
+Scripts versionados de F2 (contraseñas seguras), F4 (logs de acceso), F5 (auditoría y fechas de usuario) y F6 (superadministrador). Ver `odd/tasks/seguridad.md` (T7, L35; esquema aparte de T5, L20). F1 (roles): `F1-T2-ROLES.sql` y `F1-T2b-MENU_ROLES.sql`, ver `odd/tasks/roles.md` (T2, T2b).
 
 - Se ejecutan conectado como **TARIFICADOR_ADMIN**, el usuario administrador, uno por uno y en el orden de abajo. TARIFICADOR_ADMIN tiene el **rol DBA** (`USER_ROLE_PRIVS`, ver [BITACORA-BD.md](BITACORA-BD.md)), que ya incluye todos los privilegios que piden los scripts (verificación 3 de F0). Debe conservar ese rol (o esos privilegios) para ejecutarlos.
 - En SQL Developer: abrir cada archivo y usar **Run Script (F5)**. En DBeaver Community: use las versiones de la carpeta [dbeaver/](dbeaver/), una sentencia por vez (sección "DBeaver: una sentencia por vez").
@@ -47,6 +47,11 @@ En la base de pruebas ya se hizo el 2026-11-26 (ver [BITACORA-BD.md](BITACORA-BD
    - Antes de crear nada falla sin cambiar nada con ORA-20801, ORA-20802 u ORA-20803 (ver "Si aparece un error ORA-").
    - Verificaciones: 1, las tres tablas y la secuencia en TARIFICADOR; 2, claves primarias, foráneas y `CK_ROL_ESTADO` ENABLED, las foráneas con `DELETE_RULE = NO ACTION`; 3, seis índices, `UX_ROL_NOMBRE` UNIQUE con la expresión `UPPER("ROL_NOMBRE")`; 4, las tres tablas vacías (0, 0, 0) en el despliegue.
    - Aplíquelo antes de desplegar la API de roles (`odd/tasks/roles.md` T3).
+9. `F1-T2b-MENU_ROLES.sql`: opción de menú 206 "Roles" (ruta `/roles`) en `TARIFICADOR.AUGE_MENU`, bajo el mismo padre y sistema que la 204 "Usuarios" (Configuración; los lee de la fila 204), asignada a quienes hoy tienen la 204 activa (`odd/tasks/roles.md` T2b).
+   - Solo agrega filas: la opción 206 si el id está libre y las asignaciones que faltan en `AUGE_USUAMENU` (una asignación de la 206 desactivada a propósito sigue desactivada). No modifica ninguna fila existente.
+   - Falla sin cambiar nada con ORA-20811 si el `MENU_ID` 206 ya es otra opción, o con ORA-20812 si no existe la 204.
+   - Verificaciones: 1, las filas 204 y 206 con el mismo `MENU_PADRE` y `MENU_SISTEMA` (ninguna otra con ruta `/roles`); 2, 0 filas (todo administrador activo tiene la 206); 3, informativa, asignaciones de la 206 desactivadas.
+   - Aplíquelo después de `F1-T2-ROLES.sql` y antes de desplegar la pantalla de roles (`odd/tasks/roles.md` T4).
 
 Después de cada script revise sus consultas de verificación del final: tablas, índices, secuencias y triggers con `OWNER = VEOLIA_SEG` y triggers con `STATUS = ENABLED`; permisos de TARIFICADOR exactamente los indicados arriba; sinónimos de TARIFICADOR apuntando a VEOLIA_SEG.
 
@@ -122,6 +127,7 @@ Errores esperables:
 | ORA-00054 | `TARIFICADOR.AUGE_SISUSUARIO` siguió ocupada más de 30 segundos: reintente fuera del horario laboral. En `F1-T2-ROLES.sql` los objetos creados antes de la clave foránea que falló pueden quedar creados: vuelva a ejecutar el script (o, en DBeaver, repita desde la sentencia que falló) y complete el resto. |
 | ORA-20601, ORA-20602 | Carga del superadministrador: ya existe uno, o el `SISU_ID` no existe o está inactivo. |
 | ORA-20621 | El `MENU_ID` 205 ya lo usa otra opción de menú. |
+| ORA-20811, ORA-20812 | Menú Roles (`F1-T2b-MENU_ROLES.sql`), no se cambió nada: 20811, el `MENU_ID` 206 ya lo usa otra opción de menú; 20812, no existe la opción 204 "Usuarios". Envíe el resultado de la comprobación previa de `dbeaver/F1-T2b-MENU_ROLES.dbeaver.sql`. |
 | ORA-20801, ORA-20802, ORA-20803 | Roles (`F1-T2-ROLES.sql`), no se cambió nada: 20801, `AUGE_ROL`, `AUGE_ROLMENU`, `AUGE_USUAROL` o `SAUGE_ROL` ya existe en TARIFICADOR como otro tipo de objeto; 20802, ya hay una tabla con ese nombre sin las columnas de roles; 20803, `AUGE_MENU.MENU_ID` o `AUGE_SISUSUARIO.SISU_ID` no es clave. Envíe la comprobación previa 1 o 2 de `dbeaver/F1-T2-ROLES.dbeaver.sql`. |
 
 ## Opcional: retirar privilegios del usuario administrador

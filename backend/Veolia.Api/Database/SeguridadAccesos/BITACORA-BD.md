@@ -41,5 +41,6 @@ Actualizado el 2026-11-26 (L36-L51): F0 y los 6 scripts de despliegue ya están 
 2. Confirmar que el menú 205 muestra bien el nombre "Módulo de Seguridad" (tilde).
 3. Después de la aceptación de la aplicación: borrar las tablas `BK_` (README, "Después de verificar el despliegue: borrar los respaldos").
 4. ~~Roles de F1 (`odd/tasks/roles.md` T2, agregado el 2026-11-27): `F1-T2-ROLES.sql` (o `dbeaver/F1-T2-ROLES.dbeaver.sql`, una sentencia por vez), conectado como TARIFICADOR_ADMIN, fuera del horario laboral y antes de desplegar la API de roles.~~ Hecho el 2026-11-27 en `192.168.13.35:1521` (fila de L5/L6 arriba). En otras bases sigue pendiente antes de desplegar la API de roles.
+5. Menú Roles de F1 (`odd/tasks/roles.md` T2b, agregado el 2026-11-27): `F1-T2b-MENU_ROLES.sql` (o `dbeaver/F1-T2b-MENU_ROLES.dbeaver.sql`, una sentencia por vez), conectado como TARIFICADOR_ADMIN, después de `F1-T2-ROLES.sql` y antes de desplegar la pantalla de roles (T4). Crea la opción 206 "Roles" bajo Configuración y la asigna a quienes tienen la 204 activa.
 
 `F6-T1-SEED_SUPERADMIN.sql` no se usó en esta base: el superadministrador de pruebas se creó con sentencias simples (fila de L49). Queda para otras bases, cuando se decida el primer superadministrador. La depuración de logs no se ejecuta ahora (ver README).

@@ -23,14 +23,15 @@ public sealed class SeguridadAccesosT5ScriptTests
     private const string Fechas = "F5-T4-SISU_FECHAS.sql";
     private const string Auditoria = "F5-T4-AUDITORIA.sql";
     private const string Roles = "F1-T2-ROLES.sql";
+    private const string MenuRoles = "F1-T2b-MENU_ROLES.sql";
     private const string RevokeNoteHeading = "## Opcional: retirar privilegios del usuario administrador";
     private const string AdminUser = "TARIFICADOR_ADMIN";
 
-    private static readonly string[] AllScripts = [F0, SuperAdmin, Seed, Politica, Menu, LogAcceso, Purga, Fechas, Auditoria, Roles];
+    private static readonly string[] AllScripts = [F0, SuperAdmin, Seed, Politica, Menu, LogAcceso, Purga, Fechas, Auditoria, Roles, MenuRoles];
 
     public static TheoryData<string> Scripts() => new(AllScripts);
 
-    public static TheoryData<string> TarificadorScripts() => new([SuperAdmin, Seed, Menu, Fechas]);
+    public static TheoryData<string> TarificadorScripts() => new([SuperAdmin, Seed, Menu, Fechas, MenuRoles]);
 
     public static TheoryData<string> VeoliaSegTableScripts() => new([Politica, LogAcceso, Auditoria]);
 
@@ -70,7 +71,7 @@ public sealed class SeguridadAccesosT5ScriptTests
         .ToHashSet();
 
     [Fact]
-    public void F0SchemaScript_IsBack_AndOnlyTheTenScriptsExist()
+    public void F0SchemaScript_IsBack_AndOnlyTheElevenScriptsExist()
     {
         Assert.True(File.Exists(Path.Combine(Folder, F0)), $"{F0} missing");
         Assert.Equal(
@@ -335,7 +336,7 @@ public sealed class SeguridadAccesosT5ScriptTests
             ["SELECT ON VEOLIA_SEG.SAUGE_AUDITORIA TO TARIFICADOR", "SELECT, INSERT ON VEOLIA_SEG.AUGE_AUDITORIA TO TARIFICADOR"],
             Grants(Auditoria).OrderBy(grant => grant, StringComparer.Ordinal));
 
-        foreach (var name in new[] { F0, SuperAdmin, Seed, Menu, Purga, Fechas })
+        foreach (var name in new[] { F0, SuperAdmin, Seed, Menu, Purga, Fechas, MenuRoles })
         {
             Assert.Empty(Grants(name));
         }
@@ -367,7 +368,7 @@ public sealed class SeguridadAccesosT5ScriptTests
             ["TARIFICADOR.AUGE_AUDITORIA FOR VEOLIA_SEG.AUGE_AUDITORIA", "TARIFICADOR.SAUGE_AUDITORIA FOR VEOLIA_SEG.SAUGE_AUDITORIA"],
             Synonyms(Auditoria).OrderBy(synonym => synonym, StringComparer.Ordinal));
 
-        foreach (var name in new[] { F0, SuperAdmin, Seed, Menu, Purga, Fechas })
+        foreach (var name in new[] { F0, SuperAdmin, Seed, Menu, Purga, Fechas, MenuRoles })
         {
             Assert.Empty(Synonyms(name));
         }
