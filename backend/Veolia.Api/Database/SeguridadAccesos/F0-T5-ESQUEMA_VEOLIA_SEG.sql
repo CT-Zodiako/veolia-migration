@@ -13,16 +13,28 @@
 --
 -- VEOLIA_SEG es una cuenta "solo esquema" (NO AUTHENTICATION): no
 -- tiene contrasena, nadie puede iniciar sesion con ella y no recibe
--- ningun privilegio. Sus objetos los crea ADMIN. Cuota en el
--- tablespace DATA (el de datos de Autonomous Database) para que las
--- tablas puedan crecer con los INSERT de la aplicacion.
+-- ningun privilegio. Sus objetos los crea el usuario administrador
+-- que ejecuta los scripts. Cuota en el tablespace USERS (el
+-- tablespace por defecto de TARIFICADOR) para que las tablas puedan
+-- crecer con los INSERT de la aplicacion.
+--
+-- NO AUTHENTICATION requiere Oracle 18c o posterior. En una version
+-- anterior, reemplazar la sentencia CREATE USER del bloque por esta
+-- alternativa (cuenta bloqueada; la contrasena es solo un valor
+-- aleatorio que nadie usa ni guarda):
+--   CREATE USER VEOLIA_SEG IDENTIFIED BY "<valor aleatorio>" ACCOUNT LOCK
+--     DEFAULT TABLESPACE USERS QUOTA UNLIMITED ON USERS
+-- En ese caso la verificacion 1 muestra AUTHENTICATION_TYPE = PASSWORD
+-- y ACCOUNT_STATUS = LOCKED.
 --
 -- Este script va PRIMERO: los demas scripts fallan con un mensaje
 -- claro si VEOLIA_SEG no existe.
 --
 -- Idempotente: si la cuenta ya existe solo se reafirma la cuota.
--- Ejecutar como ADMIN (SQL Developer, Run Script F5). No depende de
--- CURRENT_SCHEMA: todos los nombres van calificados.
+-- Ejecutar como un usuario administrador con privilegios ANY (por
+-- ejemplo TARIFICADOR_ADMIN), los de la verificacion 3, en SQL
+-- Developer (Run Script F5) o en DBeaver (ver README.md). No depende
+-- de CURRENT_SCHEMA: todos los nombres van calificados.
 -- Script versionado: su aplicacion en cada base de datos es una
 -- decision humana aparte.
 -- ============================================================
@@ -41,25 +53,26 @@ BEGIN
 
     SELECT COUNT(*) INTO v_existe FROM ALL_USERS WHERE USERNAME = 'VEOLIA_SEG';
     IF v_existe = 0 THEN
-        EXECUTE IMMEDIATE 'CREATE USER VEOLIA_SEG NO AUTHENTICATION DEFAULT TABLESPACE DATA QUOTA UNLIMITED ON DATA';
+        EXECUTE IMMEDIATE 'CREATE USER VEOLIA_SEG NO AUTHENTICATION DEFAULT TABLESPACE USERS QUOTA UNLIMITED ON USERS';
         DBMS_OUTPUT.PUT_LINE('Cuenta de solo esquema VEOLIA_SEG creada.');
     ELSE
-        EXECUTE IMMEDIATE 'ALTER USER VEOLIA_SEG QUOTA UNLIMITED ON DATA';
-        DBMS_OUTPUT.PUT_LINE('VEOLIA_SEG ya existia; cuota en DATA confirmada.');
+        EXECUTE IMMEDIATE 'ALTER USER VEOLIA_SEG QUOTA UNLIMITED ON USERS';
+        DBMS_OUTPUT.PUT_LINE('VEOLIA_SEG ya existia; cuota en USERS confirmada.');
     END IF;
 END;
 /
 
 -- Verificacion 1: una fila; AUTHENTICATION_TYPE = NONE (sin
--- contrasena) y DEFAULT_TABLESPACE = DATA.
+-- contrasena) y DEFAULT_TABLESPACE = USERS.
 SELECT USERNAME, AUTHENTICATION_TYPE, ACCOUNT_STATUS, DEFAULT_TABLESPACE
 FROM DBA_USERS WHERE USERNAME = 'VEOLIA_SEG';
 
--- Verificacion 2: cuota en DATA (MAX_BYTES = -1 es ilimitada).
+-- Verificacion 2: cuota en USERS (MAX_BYTES = -1 es ilimitada).
 SELECT USERNAME, TABLESPACE_NAME, MAX_BYTES
 FROM DBA_TS_QUOTAS WHERE USERNAME = 'VEOLIA_SEG';
 
--- Verificacion 3: privilegios que ADMIN necesita para los scripts
+-- Verificacion 3: privilegios que el usuario administrador conectado
+-- (por ejemplo TARIFICADOR_ADMIN) necesita para los scripts
 -- siguientes (DELETE ANY TABLE solo para F4-T3-LOGACCESO_PURGA.sql).
 -- Debe devolver 0 filas; si lista alguno, enviar el resultado antes de
 -- seguir.
@@ -86,10 +99,12 @@ WHERE p.PRIVILEGE NOT IN (SELECT PRIVILEGE FROM SESSION_PRIVS);
 -- ejecucion debe devolver 0 filas. En una ejecucion posterior es
 -- normal ver objetos de VEOLIA_SEG y sinonimos (SYNONYM) de
 -- TARIFICADOR. Detenerse y enviar el resultado solo si aparece un
--- objeto de ADMIN o un objeto de TARIFICADOR que no sea SYNONYM.
+-- objeto del usuario conectado (el administrador que ejecuta el
+-- script, por ejemplo TARIFICADOR_ADMIN) o un objeto de TARIFICADOR
+-- que no sea SYNONYM.
 SELECT OWNER, OBJECT_NAME, OBJECT_TYPE
 FROM ALL_OBJECTS
-WHERE OWNER IN ('ADMIN', 'TARIFICADOR', 'VEOLIA_SEG')
+WHERE OWNER IN ('TARIFICADOR', 'VEOLIA_SEG', SYS_CONTEXT('USERENV', 'SESSION_USER'))
   AND OBJECT_NAME IN ('AUGE_POLITICACLAVE', 'AUGE_LOGACCESO', 'SAUGE_LOGACCESO',
                       'AUGE_AUDITORIA', 'SAUGE_AUDITORIA',
                       'TRG_LOGACCESO_SOLO_INSERCION', 'TRG_AUDITORIA_SOLO_INSERCION')

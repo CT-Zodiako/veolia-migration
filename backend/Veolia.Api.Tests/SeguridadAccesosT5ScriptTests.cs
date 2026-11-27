@@ -51,15 +51,23 @@ public sealed class SeguridadAccesosT5ScriptTests
         .Select(m => $"{m.Groups[1].Value} FOR {m.Groups[2].Value}")
         .ToHashSet();
 
+    // Real database (user report): TARIFICADOR's default tablespace is USERS and there is no DATA tablespace
+    // (not an Autonomous Database); the scripts run as an administrator user such as TARIFICADOR_ADMIN.
     [Fact]
-    public void F0_CreatesVeoliaSegAsSchemaOnlyAccount_Idempotently_WithQuotaOnData()
+    public void F0_CreatesVeoliaSegAsSchemaOnlyAccount_Idempotently_WithQuotaOnUsers()
     {
         var sql = Executable(F0);
+        var comments = Comments(F0);
 
         Assert.Contains("FROM ALL_USERS WHERE USERNAME = 'VEOLIA_SEG'", sql);
-        Assert.Contains("'CREATE USER VEOLIA_SEG NO AUTHENTICATION DEFAULT TABLESPACE DATA QUOTA UNLIMITED ON DATA'", sql);
-        Assert.Contains("'ALTER USER VEOLIA_SEG QUOTA UNLIMITED ON DATA'", sql);
+        Assert.Contains("'CREATE USER VEOLIA_SEG NO AUTHENTICATION DEFAULT TABLESPACE USERS QUOTA UNLIMITED ON USERS'", sql);
+        Assert.Contains("'ALTER USER VEOLIA_SEG QUOTA UNLIMITED ON USERS'", sql);
+        Assert.DoesNotMatch(@"\bDATA\b", sql);
         Assert.DoesNotContain("IDENTIFIED", sql);
+        Assert.Matches(@"-- .*IDENTIFIED BY .*ACCOUNT LOCK", comments);
+        Assert.Contains("usuario administrador con privilegios ANY (por ejemplo TARIFICADOR_ADMIN)", Collapse(comments.Replace("--", " ")));
+        Assert.DoesNotContain("Autonomous", comments);
+        Assert.DoesNotMatch(@"\bDATA\b", comments);
         Assert.DoesNotMatch(@"\bGRANT\s+[A-Z, ]+\s+TO\s+VEOLIA_SEG\b", sql);
         Assert.Contains("FROM ALL_USERS WHERE USERNAME = 'TARIFICADOR'", sql);
     }
@@ -79,6 +87,18 @@ public sealed class SeguridadAccesosT5ScriptTests
         }
 
         Assert.Contains("-- DROP USER VEOLIA_SEG CASCADE;", Comments(F0));
+        Assert.Contains("DEFAULT_TABLESPACE = USERS", Comments(F0));
+        Assert.Contains("Verificacion 2: cuota en USERS", Comments(F0));
+    }
+
+    // Verification 4 lists objects of whoever runs the script (e.g. TARIFICADOR_ADMIN), not a literal ADMIN.
+    [Fact]
+    public void F0_Verification4_ListsObjectsOfTheConnectedUser()
+    {
+        var sql = Executable(F0);
+
+        Assert.Contains("WHERE OWNER IN ('TARIFICADOR', 'VEOLIA_SEG', SYS_CONTEXT('USERENV', 'SESSION_USER'))", sql);
+        Assert.DoesNotContain("'ADMIN'", sql);
     }
 
     [Theory]
@@ -123,7 +143,8 @@ public sealed class SeguridadAccesosT5ScriptTests
     [MemberData(nameof(Scripts))]
     public void EveryScript_SaysItRunsAsAdmin_AndNeverDropsOrRevokesOutsideTheCommentedRollback(string name)
     {
-        Assert.Contains("Ejecutar como ADMIN", Comments(name));
+        // F0 names the administrator generically (the real database runs them as TARIFICADOR_ADMIN).
+        Assert.Contains(name == F0 ? "Ejecutar como un usuario administrador con privilegios ANY" : "Ejecutar como ADMIN", Comments(name));
         // 'DROP ANY TABLE' and similar quoted system privilege names in verification queries are not statements.
         Assert.DoesNotMatch(@"\b(DROP|REVOKE|TRUNCATE)\s+(?!ANY\b)", Executable(name));
         Assert.DoesNotContain("PUBLIC", Executable(name));
@@ -327,6 +348,10 @@ public sealed class SeguridadAccesosT5ScriptTests
         Assert.Contains("fuera del horario laboral", readme);
         Assert.Contains("DDL_LOCK_TIMEOUT", readme);
         Assert.Contains("AUTHENTICATION_TYPE = NONE", readme);
+        Assert.Contains("DEFAULT_TABLESPACE = USERS", readme);
+        Assert.DoesNotContain("DEFAULT_TABLESPACE = DATA", readme);
+        Assert.Contains("TARIFICADOR_ADMIN", readme);
+        Assert.Contains("Run Script (F5)", readme);
         Assert.Contains("solo en la primera ejecución", readme);
         Assert.Contains("ORA-20700", readme);
         Assert.Matches(@"\| ORA-01031 \|[^\n]*DELETE ANY TABLE", readme);
@@ -337,5 +362,25 @@ public sealed class SeguridadAccesosT5ScriptTests
         Assert.Contains("Si la aplicación se conecta como ADMIN", readme);
         Assert.Contains("TARIFICADOR", readme);
         Assert.Contains("ORA-", readme);
+    }
+
+    // DBeaver Community (how the user runs them): strip the SQL*Plus-only lines without saving, Alt+X, Stop on error.
+    [Fact]
+    public void Readme_ExplainsDBeaverCommunityExecution()
+    {
+        var readme = File.ReadAllText(Path.Combine(Folder, "README.md"));
+        var start = readme.IndexOf("## DBeaver Community", StringComparison.Ordinal);
+        Assert.True(start >= 0, "README: missing '## DBeaver Community' section");
+        var next = readme.IndexOf("\n## ", start + 1, StringComparison.Ordinal);
+        var section = readme[start..(next < 0 ? readme.Length : next)];
+
+        Assert.Contains("TARIFICADOR_ADMIN", section);
+        Assert.Contains("`SET SERVEROUTPUT ON`", section);
+        Assert.Contains("`WHENEVER SQLERROR", section);
+        Assert.Contains("no guarde", section);
+        Assert.Contains("Alt+X", section);
+        Assert.Contains("Execute SQL Script", section);
+        Assert.Contains("Stop", section);
+        Assert.Contains("`/`", section);
     }
 }
