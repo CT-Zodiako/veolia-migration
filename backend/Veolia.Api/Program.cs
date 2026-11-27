@@ -110,6 +110,8 @@ var app = builder.Build();
 
 // Fail fast: without a strong Auth:JwtSecret no token can be issued or verified.
 AuthJwtSecret.EnsureConfigured(app.Configuration);
+// F3 (odd/tasks/doble-factor.md T3, S7): the TOTP secrets cannot be encrypted or read without the external key.
+Veolia.Api.Modules.Auth.SegundoFactor.SegundoFactorClave.EnsureConfigured(app.Configuration);
 
 // Outermost for /api: any exception left by a controller becomes the logged error envelope.
 app.UseGlobalErrorHandling();
