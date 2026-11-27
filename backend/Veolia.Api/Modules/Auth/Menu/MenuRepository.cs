@@ -1,22 +1,53 @@
 using Dapper;
 using System.Data.Common;
+using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Infrastructure.Data;
 using Microsoft.Extensions.Logging.Abstractions;
+using Oracle.ManagedDataAccess.Client;
 using Veolia.Api.Modules.Auth.Auditoria;
 using Veolia.Api.Modules.Auth.SuperAdmin;
 
 namespace Veolia.Api.Modules.Auth.Menu;
 
-public class MenuRepository(IOracleConnectionFactory connectionFactory, ILogger<MenuRepository> logger) : IMenuRepository
+public class MenuRepository(IOracleConnectionFactory connectionFactory, ILogger<MenuRepository> logger, OnceWarningLatch missingRoleTablesWarning) : IMenuRepository
 {
+    private static readonly OnceWarningLatch ProcessMissingRoleTablesWarning = new();
+
+    public MenuRepository(IOracleConnectionFactory connectionFactory, ILogger<MenuRepository> logger)
+        : this(connectionFactory, logger, ProcessMissingRoleTablesWarning)
+    {
+    }
+
     public MenuRepository(IOracleConnectionFactory connectionFactory)
         : this(connectionFactory, NullLogger<MenuRepository>.Instance)
     {
     }
 
-    public async Task<IReadOnlyList<long>> GetUserMenuAsync(long sisuId, int idSistema, CancellationToken cancellationToken)
-    {
-        const string sql = @"
+    /// <summary>
+    /// F1 RF-F1-8 (odd/tasks/roles.md S1, S2): effective menu = direct permissions (AUGE_USUAMENU, USME_ESTADO = 1)
+    /// UNION the items of the user's ACTIVE roles (AUGE_ROL.ROL_ESTADO = 1); UNION counts an item granted twice once.
+    /// A deactivated role stops granting at the next call (RF-F1-6). One statement: AUGE_USUAROL by its key prefix
+    /// SISU_ID (PK_AUGE_USUAROL), AUGE_ROL by PK, AUGE_ROLMENU by its key prefix ROL_ID (PK_AUGE_ROLMENU).
+    /// </summary>
+    public const string MenuEfectivoSql = @"
+SELECT m.MENU_ID
+FROM AUGE_MENU m
+INNER JOIN (
+    SELECT um.MENU_ID
+    FROM AUGE_USUAMENU um
+    WHERE um.SISU_ID = :sisuId AND um.USME_ESTADO = 1
+    UNION
+    SELECT rm.MENU_ID
+    FROM AUGE_USUAROL ur
+    INNER JOIN AUGE_ROL r ON r.ROL_ID = ur.ROL_ID
+    INNER JOIN AUGE_ROLMENU rm ON rm.ROL_ID = ur.ROL_ID
+    WHERE ur.SISU_ID = :sisuId AND r.ROL_ESTADO = 1
+) efectivo ON efectivo.MENU_ID = m.MENU_ID
+WHERE m.MENU_ESTADO = 1 AND m.MENU_SISTEMA = :idSistema
+ORDER BY m.MENU_ID";
+
+    // Direct permissions only: the pre-F1 getUserMenu query, used while the role tables do not exist yet.
+    private const string MenuDirectoSql = @"
 SELECT um.MENU_ID
 FROM AUGE_USUAMENU um
 INNER JOIN AUGE_MENU m ON m.MENU_ID = um.MENU_ID
@@ -26,9 +57,34 @@ WHERE um.SISU_ID = :sisuId
   AND m.MENU_SISTEMA = :idSistema
 ORDER BY um.MENU_ID";
 
+    // ORA-00942 "table or view does not exist": Database/SeguridadAccesos/F1-T2-ROLES.sql not applied yet.
+    private const int TablaInexistenteOraCode = 942;
+
+    // Used by getUserMenu (layout/dashboard menu after login) and by UserAdminAuthorization (menu 204 = admin), so
+    // both decide on the effective permissions.
+    public async Task<IReadOnlyList<long>> GetUserMenuAsync(long sisuId, int idSistema, CancellationToken cancellationToken)
+    {
         using var connection = await OpenConnectionAsync(cancellationToken);
-        var rows = await connection.QueryAsync<long>(sql, new { sisuId, idSistema });
-        return rows.ToList();
+        try
+        {
+            var rows = await connection.QueryAsync<long>(
+                new CommandDefinition(MenuEfectivoSql, new { sisuId, idSistema }, cancellationToken: cancellationToken));
+            return rows.ToList();
+        }
+        catch (OracleException ex) when (ex.Number == TablaInexistenteOraCode)
+        {
+            // Compatibility (RNF): before the roles script nobody has roles, so the direct permissions are the whole
+            // effective menu; never more access than before. Logged once per process.
+            if (missingRoleTablesWarning.TryFire())
+            {
+                logger.LogWarning(
+                    "Las tablas de roles AUGE_ROL, AUGE_ROLMENU o AUGE_USUAROL no existen (ORA-00942): aplique el script Database/SeguridadAccesos/F1-T2-ROLES.sql. Mientras tanto el menú y la verificación de administrador usan solo los permisos directos (AUGE_USUAMENU). Este aviso se registra una sola vez por proceso.");
+            }
+
+            var rows = await connection.QueryAsync<long>(
+                new CommandDefinition(MenuDirectoSql, new { sisuId, idSistema }, cancellationToken: cancellationToken));
+            return rows.ToList();
+        }
     }
 
     public async Task<IReadOnlyList<object>> GetGeneralMenuTreeAsync(long sisuId, int idSistema, CancellationToken cancellationToken)
@@ -68,6 +124,8 @@ ORDER BY MENU_ID";
         return roots.Select(node => (object)node).ToList();
     }
 
+    // MenuxUsuario screen: shows and edits (uptUserMenu) the DIRECT permissions only, so it never reads role items
+    // (saving would otherwise turn them into direct permissions; S2).
     public async Task<IReadOnlyList<long>> GetMenuByUserAsync(int idSistema, long sisuId, CancellationToken cancellationToken)
     {
         const string sql = @"
@@ -85,6 +143,7 @@ ORDER BY um.MENU_ID";
         return rows.ToList();
     }
 
+    // Permisos screen: DIRECT permissions only, saved with uptUserMenu (same reason as GetMenuByUserAsync).
     public async Task<IReadOnlyList<long>> GetMenuUserOptionsAsync(long id, CancellationToken cancellationToken)
     {
         const string sql = @"
