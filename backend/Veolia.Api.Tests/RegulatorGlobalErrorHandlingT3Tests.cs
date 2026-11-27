@@ -256,6 +256,7 @@ public sealed class RegulatorGlobalErrorHandlingT3Tests
             builder.ConfigureLogging(logging => logging.AddProvider(Logs));
             builder.ConfigureServices(services =>
             {
+                services.SinSuperAdmins(); // T8: no caller of this host is a superadmin (TestSuperAdmins).
                 services.RemoveAll<IOracleConnectionFactory>();
                 services.AddSingleton<IOracleConnectionFactory>(new SqliteOracleConnectionFactory());
                 Throwing<IInformesRepository>(services);

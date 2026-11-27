@@ -1,0 +1,17 @@
+namespace Veolia.Api.Infrastructure.Auth;
+
+/// <summary>
+/// odd/tasks/seguridad.md T8, S6: marks a controller or action a superadministrator may call. The superadmin
+/// profile is exclusive, so every endpoint WITHOUT this attribute answers 403 to a superadmin
+/// (<see cref="SuperAdminExclusivoFilter"/>); new endpoints are denied by default. It grants nothing by itself:
+/// the endpoint keeps its own checks (superadmin guard, token, self-only), and callers that are not superadmin
+/// are not affected by it.
+/// The allowlist (pinned by SuperAdminExclusivoContractTests): session routes (validate-credentials, login,
+/// switchSistema, allSistemas, getSistemasByCorreo, logout), own password change (setChangePass), policy read
+/// (politicaClave), the layout's menu calls (getUserMenu, getGeneralMenuTree, both empty for a superadmin) and the
+/// superadmin section (logsAcceso, auditoria, panel, superadmin).
+/// </summary>
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = true, AllowMultiple = false)]
+public sealed class PermitirSuperAdminAttribute : Attribute
+{
+}

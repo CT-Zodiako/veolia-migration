@@ -295,7 +295,9 @@ public sealed class RolesContractTests(AuthApiSmokeFactory factory) : IClassFixt
         Assert.Contains($"Asignar:{Otro}:7:{TestJwt.AdminSisuId}", Roles.Calls);
     }
 
-    // T4b (L17): only a superadmin changes a superadmin's assignments; an admin gets 403 and nothing changes.
+    // T4b (L17): an admin who is not superadmin cannot change a superadmin's assignments (403, nothing changes).
+    // T8 (S6, supersedes the old "admin + superadmin may" half): a superadmin caller is denied every roles endpoint
+    // by the exclusive profile, even when it also holds menu 204, so nothing reaches the repository either.
     [Theory]
     [InlineData("asignar")]
     [InlineData("retirar")]
@@ -311,9 +313,10 @@ public sealed class RolesContractTests(AuthApiSmokeFactory factory) : IClassFixt
             (await JsonAsync(denied)).GetProperty("message").GetString());
         Assert.DoesNotContain($"{operacion}:{TestJwt.SuperAdminSisuId}:7:{TestJwt.AdminSisuId}", Roles.Calls);
 
-        var allowed = await SendAsync("POST", url, "{\"rolId\":7}", TestJwt.Build(TestJwt.AdminSuperAdminSisuId));
-        Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
-        Assert.Contains($"{operacion}:{TestJwt.SuperAdminSisuId}:7:{TestJwt.AdminSuperAdminSisuId}", Roles.Calls);
+        var exclusivo = await SendAsync("POST", url, "{\"rolId\":7}", TestJwt.Build(TestJwt.AdminSuperAdminSisuId));
+        Assert.Equal(HttpStatusCode.Forbidden, exclusivo.StatusCode);
+        Assert.Equal("El perfil superadministrador solo puede acceder a la sección de superadministración.", (await JsonAsync(exclusivo)).GetProperty("message").GetString());
+        Assert.DoesNotContain($"{operacion}:{TestJwt.SuperAdminSisuId}:7:{TestJwt.AdminSuperAdminSisuId}", Roles.Calls);
     }
 
     // S4: the Auditoría screen's type filter (GET auditoria/tipos) lists the role types with their labels.

@@ -12,6 +12,7 @@ namespace Veolia.Api.Modules.Auth.LogAcceso;
 /// </summary>
 [ApiController]
 [Route("api/v1/auth/logsAcceso")]
+[PermitirSuperAdmin] // T8 (S6): superadmin section.
 public class LogAccesoController(
     ILogAccesoRepository logAccesoRepository,
     ISuperAdminAuthorization superAdminAuthorization) : ControllerBase

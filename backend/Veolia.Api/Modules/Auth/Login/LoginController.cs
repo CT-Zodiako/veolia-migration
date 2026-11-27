@@ -7,6 +7,7 @@ namespace Veolia.Api.Modules.Auth.Login;
 
 [ApiController]
 [Route("api/v1/auth")]
+[PermitirSuperAdmin] // T8 (S6): every session route (login, switchSistema, systems lists, logout).
 public class LoginController(
     ILoginRepository loginRepository,
     AuthContractMapper contractMapper,

@@ -11,14 +11,29 @@ namespace Veolia.Api.Modules.Auth.Menu;
 public class MenuController(
     IMenuRepository menuRepository,
     AuthContractMapper contractMapper,
-    IUserAdminAuthorization userAdminAuthorization) : ControllerBase
+    IUserAdminAuthorization userAdminAuthorization,
+    ISuperAdminAuthorization superAdminAuthorization,
+    ILogger<MenuController> logger) : ControllerBase
 {
+    // T8 (S6): a superadmin has no normal menu items (exclusive profile); the frontend shows only its static
+    // superadmin section. Everyone else keeps the union of direct permissions and active roles.
     [HttpPost("getUserMenu")]
+    [PermitirSuperAdmin]
     public async Task<IActionResult> GetUserMenu(CancellationToken cancellationToken)
     {
         if (!TryReadTokenContext(out var tokenContext))
         {
             return Unauthorized(new { message = "No Autorizado!" });
+        }
+
+        if (await EsSuperAdminAsync(tokenContext.SisuId, cancellationToken) is not { } esSuperAdmin)
+        {
+            return SuperAdminExclusivoFilter.VerificacionNoDisponible();
+        }
+
+        if (esSuperAdmin)
+        {
+            return Ok(contractMapper.MapUserMenuIds([]));
         }
 
         var menuIds = await menuRepository.GetUserMenuAsync(tokenContext.SisuId, tokenContext.IdSistema, cancellationToken);
@@ -40,7 +55,9 @@ public class MenuController(
     // Legacy MenuxUsuario.vue loads the tree of the system selected on screen. Only a user
     // administrator may read another system's tree; anyone else gets the session system's tree,
     // which is what the layout and dashboard request.
+    // T8 (S6): the layout requests it on every page, so it is allowlisted; a superadmin gets an empty tree.
     [HttpPost("getGeneralMenuTree")]
+    [PermitirSuperAdmin]
     public async Task<IActionResult> GetGeneralMenuTree(
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] GetGeneralMenuTreeRequest? request,
         CancellationToken cancellationToken)
@@ -48,6 +65,16 @@ public class MenuController(
         if (!TryReadTokenContext(out var tokenContext))
         {
             return Unauthorized(new { message = "No Autorizado!" });
+        }
+
+        if (await EsSuperAdminAsync(tokenContext.SisuId, cancellationToken) is not { } esSuperAdmin)
+        {
+            return SuperAdminExclusivoFilter.VerificacionNoDisponible();
+        }
+
+        if (esSuperAdmin)
+        {
+            return Ok(Array.Empty<object>());
         }
 
         var idSistema = tokenContext.IdSistema;
@@ -95,6 +122,27 @@ public class MenuController(
     {
         var catalog = await menuRepository.GetMenuCatalogAsync(cancellationToken);
         return Ok(catalog);
+    }
+
+    // Fail closed like SuperAdminExclusivoFilter: null (logged; the action answers 503) when the flag cannot be
+    // read, so a possible superadmin never gets the normal menu; a cancelled request propagates.
+    private async Task<bool?> EsSuperAdminAsync(long sisuId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await superAdminAuthorization.IsSuperAdminAsync(sisuId, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex,
+                "No se pudo leer el perfil superadministrador de SISU_ID {SisuId}; se rechaza {Ruta} con 503 (fail closed).",
+                sisuId, Request.Path.Value);
+            return null;
+        }
     }
 
     private bool TryReadTokenContext(out AuthTokenContext tokenContext)

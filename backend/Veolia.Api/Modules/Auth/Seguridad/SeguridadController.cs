@@ -23,6 +23,7 @@ public class SeguridadController(
     // RF-F2-6: hint for the registro / cambio de contraseña forms (any authenticated user; the
     // token middleware already rejects anonymous calls).
     [HttpGet("politicaClave")]
+    [PermitirSuperAdmin] // T8 (S6): the own password change form reads the policy.
     public async Task<IActionResult> GetPoliticaVigente(CancellationToken cancellationToken)
         => Ok(ToResponse(await politicaClaveRepository.GetAsync(cancellationToken)));
 

@@ -18,7 +18,6 @@ namespace Veolia.Api.Tests;
 public sealed class SuperAdminAuthorizationContractTests(AuthApiSmokeFactory factory) : IClassFixture<AuthApiSmokeFactory>
 {
     private const string NotSuperAdminMessage = "Acceso denegado: esta opción es exclusiva del superadministrador";
-    private const string NotAdminMessage = "No tiene permisos para administrar usuarios";
 
     private readonly HttpClient client = factory.CreateClient();
 
@@ -71,9 +70,9 @@ public sealed class SuperAdminAuthorizationContractTests(AuthApiSmokeFactory fac
         Assert.Contains($"IsSuperAdmin:{TestJwt.AdminSisuId}", factory.SuperAdminRepository.Calls);
     }
 
-    // S5: being superadmin grants no admin rights (the superadmin test user has no menu 204).
+    // S5: being superadmin grants no admin rights. T8 (S6, exclusive profile) answers first, before the admin check.
     [Fact]
-    public async Task AdminOnlyEndpoint_SuperAdminWithoutMenu204_Returns403NotAdmin()
+    public async Task AdminOnlyEndpoint_SuperAdminWithoutMenu204_Returns403ExclusiveProfile()
     {
         var callsBefore = factory.UsuariosRepository.Calls.Count(call => call == "GetAllUsers");
 
@@ -83,7 +82,7 @@ public sealed class SuperAdminAuthorizationContractTests(AuthApiSmokeFactory fac
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.Equal(NotAdminMessage, payload.GetProperty("message").GetString());
+        Assert.Equal(SuperAdminExclusivoFilter.ExclusivoMessage, payload.GetProperty("message").GetString());
         Assert.Equal(callsBefore, factory.UsuariosRepository.Calls.Count(call => call == "GetAllUsers"));
     }
 

@@ -13,6 +13,7 @@ namespace Veolia.Api.Modules.Auth.Auditoria;
 /// </summary>
 [ApiController]
 [Route("api/v1/auth/auditoria")]
+[PermitirSuperAdmin] // T8 (S6): superadmin section.
 public class AuditoriaController(
     IAuditoriaRepository auditoriaRepository,
     ISuperAdminAuthorization superAdminAuthorization) : ControllerBase

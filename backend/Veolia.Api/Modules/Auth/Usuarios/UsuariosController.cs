@@ -90,6 +90,7 @@ public class UsuariosController(
     }
 
     [HttpPost("setChangePass")]
+    [PermitirSuperAdmin] // T8 (S6): own password only (the token's SISU_ID).
     public async Task<IActionResult> SetChangePass([FromBody] SetChangePassRequest request, CancellationToken cancellationToken)
     {
         if (!TryReadTokenContext(out var tokenContext))

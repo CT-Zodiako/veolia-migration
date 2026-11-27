@@ -11,6 +11,7 @@ namespace Veolia.Api.Modules.Auth.SuperAdmin;
 /// </summary>
 [ApiController]
 [Route("api/v1/auth/superadmin")]
+[PermitirSuperAdmin] // T8 (S6): superadmin section.
 public class SuperAdminController(
     ISuperAdminPerfilRepository perfilRepository,
     ISuperAdminAuthorization superAdminAuthorization) : ControllerBase

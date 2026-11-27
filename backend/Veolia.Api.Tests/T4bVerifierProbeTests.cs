@@ -106,14 +106,17 @@ public sealed class T4bVerifierProbeTests(AuthApiSmokeFactory factory) : IClassF
         Assert.Equal(5, db.Commands.Count(c => c.Binds.ContainsKey("sistema"))); // before, disable, 2 merges, after
     }
 
-    // HTTP: admin+superadmin may change a superadmin; admin may not; list marking follows the caller.
+    // HTTP: an admin may not change a superadmin (L17). T8 (S6) supersedes the old "admin+superadmin may" half:
+    // a superadmin caller is denied the users screen endpoints by the exclusive profile, even with menu 204.
     [Fact]
-    public async Task P7_Http_AdminSuperAdmin_ResetsSuperAdmin_AdminGets403()
+    public async Task P7_Http_AdminSuperAdmin_DeniedByExclusiveProfile_AdminGets403()
     {
         var client = factory.CreateClient();
+        const string exclusivo = "El perfil superadministrador solo puede acceder a la sección de superadministración.";
 
-        var ok = await Send(client, "/api/v1/auth/resetPass", new { id = TestJwt.SuperAdminSisuId, password = TestPasswords.Compliant() }, TestJwt.AdminSuperAdminSisuId);
-        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        var reset = await Send(client, "/api/v1/auth/resetPass", new { id = TestJwt.SuperAdminSisuId, password = TestPasswords.Compliant() }, TestJwt.AdminSuperAdminSisuId);
+        Assert.Equal(HttpStatusCode.Forbidden, reset.StatusCode);
+        Assert.Equal(exclusivo, JsonDocument.Parse(await reset.Content.ReadAsStringAsync()).RootElement.GetProperty("message").GetString());
 
         var denied = await Send(client, "/api/v1/auth/updateUsuario", new { id = TestJwt.SuperAdminSisuId, nombre = "S", apellido = "A", correo = "superadmin@veolia.com", estado = 1 }, TestJwt.AdminSisuId);
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
@@ -122,8 +125,7 @@ public sealed class T4bVerifierProbeTests(AuthApiSmokeFactory factory) : IClassF
 
         using var get = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/getAllUsers");
         get.Headers.Add("x-access-token", TestJwt.Build(TestJwt.AdminSuperAdminSisuId, idSistema: 1));
-        Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(get)).StatusCode);
-        Assert.False(factory.UsuariosRepository.UltimoMarcarProtegidos);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.SendAsync(get)).StatusCode);
     }
 
     private static async Task<HttpResponseMessage> Send(HttpClient client, string url, object body, long sisuId)

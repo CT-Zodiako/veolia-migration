@@ -564,6 +564,7 @@ file sealed class LegacyT1DapperApiFactory(RecordingDbConnection connection) : W
         builder.UseSetting("Auth:JwtSecret", TestJwt.Secret);
         builder.ConfigureServices(services =>
         {
+            services.SinSuperAdmins(); // T8: no caller of this host is a superadmin (TestSuperAdmins).
             // The token middleware keeps its own dead-token store; only the repositories see the recording connection.
             services.RemoveAll<IOracleConnectionFactory>();
             services.AddSingleton<IOracleConnectionFactory>(new SqliteOracleConnectionFactory());

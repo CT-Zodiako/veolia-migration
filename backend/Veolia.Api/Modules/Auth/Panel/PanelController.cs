@@ -55,6 +55,7 @@ namespace Veolia.Api.Modules.Auth.Panel;
 /// </summary>
 [ApiController]
 [Route("api/v1/auth/panel")]
+[PermitirSuperAdmin] // T8 (S6): superadmin section.
 public class PanelController(
     IPanelRepository panelRepository,
     ISuperAdminAuthorization superAdminAuthorization,

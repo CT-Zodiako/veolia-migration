@@ -244,18 +244,19 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
 
     // ---------- Cambios de usuario desde la pantalla de usuarios (RF-F5-3..5, RF-F6-5) ----------
 
-    // Criterio: con un único superadministrador activo, desactivarlo desde la pantalla de usuarios se impide
-    // (the caller is admin and superadmin: since T4b only a superadmin may change a superadmin at all).
+    // Criterio: con un único superadministrador activo, desactivarlo desde la pantalla de usuarios se impide.
+    // T4b: only a superadmin may change a superadmin; T8 (S6, exclusive profile) denies the users screen to every
+    // superadmin, so even an admin + superadmin caller is refused (403) before the repository and its 409 rule.
     [Fact]
-    public async Task UpdateUsuario_DeactivatingLastSuperAdmin_Returns409WithClearMessage()
+    public async Task UpdateUsuario_DeactivatingLastSuperAdmin_IsRefused()
     {
         var (client, _, _) = Build();
 
         var response = await SendAsync(client, "POST", "/api/v1/auth/updateUsuario",
             new { id = TestJwt.SuperAdminSisuId, nombre = "Sara", apellido = "Admin", correo = "superadmin@veolia.com", estado = 0 }, TestJwt.Build(TestJwt.AdminSuperAdminSisuId, idSistema: 1));
 
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Equal(SuperAdminMensajes.UltimaDesactivacion, (await ReadJsonAsync(response)).GetProperty("message").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("El perfil superadministrador solo puede acceder a la sección de superadministración.", (await ReadJsonAsync(response)).GetProperty("message").GetString());
     }
 
     // T4b (L17): "Solo un superadmin edita/resetea superadmins" — an admin's write on a superadmin target

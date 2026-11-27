@@ -50,7 +50,9 @@ builder.Logging.AddSimpleConsole(options =>
 // camelCase por defecto que el frontend ya consume. Los pocos DTOs que
 // exponen el nombre de columna Oracle en mayúsculas (ej. RellenoResponse)
 // fijan su propio contrato con [JsonPropertyName] en vez de cambiar esto acá.
-builder.Services.AddControllers();
+// T8 (odd/tasks/seguridad.md S6): the superadmin profile is exclusive. Every controller action runs this
+// check after the token middleware; a superadmin only reaches actions marked [PermitirSuperAdmin].
+builder.Services.AddControllers(options => options.Filters.Add<SuperAdminExclusivoFilter>());
 builder.Services.AddGlobalErrorHandling();
 
 builder.Services.AddCors(options =>
