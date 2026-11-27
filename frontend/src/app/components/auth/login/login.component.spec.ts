@@ -75,6 +75,26 @@ describe('LoginComponent (legacy views/Auth/Login.vue)', () => {
     expect(router.navigate).toHaveBeenCalledWith(['/']);
   });
 
+  // odd/tasks/seguridad.md T8, S6: the superadmin profile is exclusive, so a superadmin lands on its Panel.
+  it('sends a superadmin (usuario.esSuperAdmin) to /panel after login', () => {
+    const { component, router } = validated({
+      login: vi.fn(() => of({ auth_token: 'tok', usuario: { SISU_ID: 70, esSuperAdmin: true }, sistema: SISTEMAS[0] }))
+    });
+    component.selectSistema(1);
+    expect(localStorage.getItem('jwtOken')).toBe('tok');
+    expect(router.navigate).toHaveBeenCalledTimes(1);
+    expect(router.navigate).toHaveBeenCalledWith(['/panel']);
+  });
+
+  it('keeps sending everyone else to "/" (esSuperAdmin false or missing)', () => {
+    const { component, router } = validated({
+      login: vi.fn(() => of({ auth_token: 'tok', usuario: { SISU_ID: 9, esSuperAdmin: false }, sistema: SISTEMAS[0] }))
+    });
+    component.selectSistema(1);
+    expect(router.navigate).toHaveBeenCalledWith(['/']);
+    expect(router.navigate).not.toHaveBeenCalledWith(['/panel']);
+  });
+
   // Legacy Login.vue:96-98: 401 -> "Usuario o Pass Incorrecto" and the password is cleared.
   it('shows "Usuario o Pass Incorrecto" on 401 from login and clears the password', () => {
     const { fixture, component, el, router } = validated({ login: vi.fn(() => throwError(() => ({ status: 401 }))) });

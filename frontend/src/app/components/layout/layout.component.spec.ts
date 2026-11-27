@@ -199,25 +199,47 @@ describe('LayoutComponent (legacy App.vue + MenuService.js)', () => {
   });
 
   // F6 (RF-F6-8, odd/tasks/seguridad.md S1): the superadmin group comes from the session flag, not from AUGE_MENU.
-  it('adds the Superadministrador group last, under SISTEMA, only for a superadmin', () => {
+  // T8 (S6, supersedes the S5 "group added on top of the normal menu"): the profile is exclusive, so a superadmin
+  // sees only the Superadministrador group, even when the menu API returned normal items.
+  it('shows a superadmin only the Superadministrador group, under SISTEMA, even if the menu API returned items', () => {
     const { component } = setup({ auth: { isSuperAdmin: vi.fn(() => true) } });
-    expect(component.menuGroups.map((g) => g.label)).toEqual(['Inicio', 'Configuración', 'Superadministrador']);
+    expect(component.menuGroups.map((g) => g.label)).toEqual(['Superadministrador']);
     expect(component.menuSections.map((s) => [s.label, s.groups.map((g) => g.label)])).toEqual([
-      [null, ['Inicio']],
-      ['SISTEMA', ['Configuración', 'Superadministrador']]
+      ['SISTEMA', ['Superadministrador']]
     ]);
-    TestBed.resetTestingModule();
-    expect(setup().component.menuGroups.map((g) => g.label)).not.toContain('Superadministrador');
   });
 
-  // T4b (L16): a superadmin who revokes their own profile loses the group without reloading the page.
-  it('removes the superadmin group when the session flag changes', () => {
+  it('keeps the normal menu, without the superadmin group, for everyone else', () => {
+    const { component } = setup();
+    expect(component.menuGroups.map((g) => g.label)).toEqual(['Inicio', 'Configuración']);
+  });
+
+  // T8 (S6): Inicio of a superadmin is its Panel; everyone else keeps "/".
+  it('uses /panel as the home route of a superadmin and "/" for everyone else', () => {
+    expect(setup({ auth: { isSuperAdmin: vi.fn(() => true) } }).component.rutaInicio).toBe('/panel');
+    TestBed.resetTestingModule();
+    expect(setup().component.rutaInicio).toBe('/');
+  });
+
+  // T8 (S6): the system selector stays (the session needs a system) but never leads a superadmin to a normal page.
+  it('returns a superadmin to /panel after switching system', () => {
+    const { component, router } = setup({ auth: { isSuperAdmin: vi.fn(() => true) } });
+    component.cambiarSistema(3);
+    expect(router.navigate).toHaveBeenCalledWith(['/panel']);
+    expect(router.navigate).not.toHaveBeenCalledWith(['/']);
+    expect(component.menuGroups.map((g) => g.label)).toEqual(['Superadministrador']);
+  });
+
+  // T4b (L16): a superadmin who revokes their own profile loses the group without reloading the page;
+  // T8 (S6): the normal menu is read again, since the superadmin session had none.
+  it('removes the superadmin group and reloads the normal menu when the session flag changes', () => {
     const esSuperAdmin = vi.fn(() => true);
     const { component, authService } = setup({ auth: { isSuperAdmin: esSuperAdmin } });
     esSuperAdmin.mockReturnValue(false);
 
     (authService.perfilSesionCambiado$ as Subject<void>).next();
 
+    expect(authService.getUserMenu).toHaveBeenCalledTimes(2);
     expect(component.menuGroups.map((g) => g.label)).toEqual(['Inicio', 'Configuración']);
     expect(component.menuSections.flatMap((s) => s.groups.map((g) => g.label))).not.toContain('Superadministrador');
   });
@@ -310,6 +332,25 @@ describe('LayoutComponent shell (rendered)', () => {
     expect(superAdmin.texts('.menu-section .nav-label')).toContain('Superadministrador');
     expect(superAdmin.texts('.submenu-item.active')).toEqual(['Logs de Acceso']);
     expect(superAdmin.texts('.top-bar-title')).toEqual(['Logs de Acceso']);
+  });
+
+  // T8 (S6): a superadmin's sidebar is only the Superadministrador section (no Inicio, no AUGE_MENU groups).
+  it('renders only the Superadministrador section for a superadmin', async () => {
+    const { texts } = await render('/panel', true);
+    expect(texts('.menu-section-title')).toEqual(['SISTEMA']);
+    expect(texts('.menu-section .nav-label')).toEqual(['Superadministrador']);
+    expect(texts('.submenu-item')).toEqual(['Panel', 'Logs de Acceso', 'Auditoría', 'Superadministradores']);
+  });
+
+  // T8 (S6): the logo is the superadmin's way back to its Panel; for everyone else the header is unchanged.
+  it('links the logo to /panel for a superadmin only', async () => {
+    const superAdmin = await render('/auditoria', true);
+    expect(superAdmin.el.querySelector('a.sidebar-home-link')?.getAttribute('href')).toBe('/panel');
+    expect(superAdmin.el.querySelector('a.sidebar-home-link img.sidebar-logo')).not.toBeNull();
+    TestBed.resetTestingModule();
+    const normal = await render('/');
+    expect(normal.el.querySelector('a.sidebar-home-link')).toBeNull();
+    expect(normal.el.querySelector('img.sidebar-logo')).not.toBeNull();
   });
 
   it('has no floating help button', async () => {

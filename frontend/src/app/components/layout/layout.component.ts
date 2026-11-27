@@ -11,6 +11,7 @@ import { ThemeService } from '../../services/theme.service';
 import { ProfileComponent } from './profile/profile.component';
 import { SupportErrorLogPanelComponent } from '../shared/support-error-log-panel.component';
 import { AyudaFlotanteComponent } from '../shared/ayuda-flotante.component';
+import { RUTA_INICIO_SUPERADMIN } from '../../guards/super-admin-exclusivo.guard';
 
 @Component({
   selector: 'app-layout',
@@ -62,11 +63,18 @@ export class LayoutComponent implements OnInit {
     this.router.events?.subscribe((event) => {
       if (event instanceof NavigationEnd) this.expandirGrupoActivo();
     });
-    // T4b (L16): own superadmin revocation drops the group without a new login.
+    // T4b (L16): own superadmin revocation drops the group without a new login. T8 (S6): the menu is read
+    // again, since the API gives a superadmin no normal items.
     this.authService.perfilSesionCambiado$.subscribe(() => {
       this.setMenuGroups(this.gruposMenu);
+      this.loadMenu();
       this.cdr.detectChanges();
     });
+  }
+
+  /** T8 (S6): Inicio of a superadmin is its Panel (exclusive profile); everyone else keeps "/". */
+  get rutaInicio(): string {
+    return this.authService.isSuperAdmin() ? RUTA_INICIO_SUPERADMIN : '/';
   }
 
   get usuarioNombre(): string {
@@ -110,7 +118,7 @@ export class LayoutComponent implements OnInit {
       next: () => {
         this.cambiandoSistema = false;
         this.sistemaSeleccionadoId = idSistema;
-        this.router.navigate(['/']).then(() => this.loadMenu());
+        this.router.navigate([this.rutaInicio]).then(() => this.loadMenu());
         this.cdr.detectChanges();
       },
       error: () => {
@@ -151,11 +159,12 @@ export class LayoutComponent implements OnInit {
   }
 
   // Sections are computed once per menu load (not per change detection) and share the group objects.
-  // F6: the superadmin group comes from the session flag, not from AUGE_MENU, so it is added even when
+  // F6: the superadmin group comes from the session flag, not from AUGE_MENU, so it is shown even when
   // the menu request fails; the route guard and the server check the flag again.
+  // T8 (S6): a superadmin sees only that group, never AUGE_MENU groups.
   private setMenuGroups(groups: MenuGroup[]): void {
     this.gruposMenu = groups;
-    this.menuGroups = [...groups, ...this.sidebarMenuService.gruposSuperAdmin(this.authService.isSuperAdmin())];
+    this.menuGroups = this.sidebarMenuService.gruposVisibles(groups, this.authService.isSuperAdmin());
     this.menuSections = this.sidebarMenuService.groupIntoSections(this.menuGroups);
   }
 

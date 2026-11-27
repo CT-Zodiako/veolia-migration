@@ -6,6 +6,7 @@ import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { CommonPrimeNgModules } from '../../../shared/primeng-imports';
 import { AuthService, Sistema } from '../../../services/auth.service';
+import { RUTA_INICIO_SUPERADMIN } from '../../../guards/super-admin-exclusivo.guard';
 
 @Component({
   selector: 'app-login',
@@ -202,7 +203,8 @@ export class LoginComponent {
           localStorage.setItem('jwtOken', response.auth_token);
           localStorage.setItem('usuario', JSON.stringify(response.usuario));
           localStorage.setItem('sistema', JSON.stringify(response.sistema));
-          this.router.navigate(['/']);
+          // T8 (S6): the superadmin profile is exclusive, so it lands on its Panel instead of Inicio.
+          this.router.navigate([response.usuario?.esSuperAdmin === true ? RUTA_INICIO_SUPERADMIN : '/']);
         } else {
           this.error = response.message || 'Error en login';
         }

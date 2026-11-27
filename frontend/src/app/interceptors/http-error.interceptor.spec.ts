@@ -172,6 +172,21 @@ describe('httpErrorInterceptor', () => {
       expect(notification.error).toHaveBeenCalledWith(esperado);
     });
 
+    // odd/tasks/seguridad.md T8, S6: the exclusive-profile 403 and the fail-closed 503 of the profile check are
+    // shown once with the server text; the session stays and nothing navigates (no redirect loop).
+    it.each([
+      ['403 exclusive profile', 403, 'El perfil superadministrador solo puede acceder a la sección de superadministración.'],
+      ['503 profile check unavailable', 503, 'No se pudo verificar el perfil del usuario. Intente de nuevo en unos minutos.']
+    ])('toasts the %s message once, keeps the session and does not navigate', (_caso, status, message) => {
+      const { navigate, sesion, notification, received } = deny('/api/v1/auth/getAllUsers', status, { message });
+
+      expect(sesion).toBe('tok');
+      expect(navigate).not.toHaveBeenCalled();
+      expect(notification.error).toHaveBeenCalledTimes(1);
+      expect(notification.error).toHaveBeenCalledWith(message);
+      expect(received).toBeDefined();
+    });
+
     it('keeps /auth/login 401s as invalid credentials, not a session end', () => {
       const { navigate, sesion, notification } = deny('/api/v1/auth/login', 401, { message: 'Correo o contraseña inválida' });
 

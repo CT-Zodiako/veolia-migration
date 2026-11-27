@@ -184,6 +184,15 @@ export class SidebarMenuService {
     }];
   }
 
+  /**
+   * odd/tasks/seguridad.md T8, S6 (supersedes the S5 "flag on top of normal permissions" default): the superadmin
+   * profile is exclusive, so a superadmin sees only the Superadministrador group, whatever AUGE_MENU groups the
+   * menu API returned. Everyone else sees their AUGE_MENU groups and no superadmin group.
+   */
+  gruposVisibles(gruposMenu: MenuGroup[], esSuperAdmin: boolean): MenuGroup[] {
+    return esSuperAdmin ? this.gruposSuperAdmin(true) : [...gruposMenu];
+  }
+
   buildMenuGroups(menuTree: any[], permittedMenuIds: Set<number>): MenuGroup[] {
     if (!Array.isArray(menuTree)) {
       return [];

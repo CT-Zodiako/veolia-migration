@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 import { AuthGuard } from './guards/auth.guard';
 import { SuperAdminGuard } from './guards/super-admin.guard';
+import { SuperAdminExclusivoGuard } from './guards/super-admin-exclusivo.guard';
 import { LoginComponent } from './components/auth/login/login.component';
 import { ChangePassComponent } from './components/auth/change-pass/change-pass.component';
 import { LayoutComponent } from './components/layout/layout.component';
@@ -68,6 +69,9 @@ export const routes: Routes = [
     path: '',
     component: LayoutComponent,
     canActivate: [AuthGuard],
+    // odd/tasks/seguridad.md T8 (S6): a superadmin only opens the Superadministrador section (and the own
+    // password change); any other child URL redirects to /panel.
+    canActivateChild: [SuperAdminExclusivoGuard],
     children: [
       { path: '', component: DashboardComponent },
       { path: 'cambiar-clave', component: ChangePassComponent },
