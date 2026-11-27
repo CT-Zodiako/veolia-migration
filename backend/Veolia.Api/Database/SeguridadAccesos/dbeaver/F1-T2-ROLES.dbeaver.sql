@@ -3,6 +3,10 @@
 -- Version DBeaver de ../F1-T2-ROLES.sql
 -- odd/tasks/roles.md T2 (S1, S2, S3)
 --
+-- La primera linea es la regla comun de la carpeta dbeaver/. Este
+-- script no tiene triggers ni :OLD, asi que el dialogo de :OLD no
+-- deberia aparecer.
+--
 -- Mismos objetos que el script principal (secuencia, 3 tablas, 3
 -- indices y comentarios, todo en TARIFICADOR), solo con sentencias
 -- simples (sin bloques anonimos ni comandos de SQL*Plus). No modifica
@@ -19,8 +23,10 @@
 -- ============================================================
 
 -- Espera hasta 30 s a que terminen las transacciones en curso sobre
--- AUGE_SISUSUARIO y AUGE_MENU (si no, ORA-00054 sin cambios). Ejecutar
--- primero, en el mismo editor.
+-- AUGE_SISUSUARIO y AUGE_MENU. Si un CREATE TABLE con clave foranea
+-- falla con ORA-00054, esa sentencia no crea nada pero las anteriores
+-- ya quedaron creadas: repetir desde la que fallo. Ejecutar primero,
+-- en el mismo editor.
 ALTER SESSION SET DDL_LOCK_TIMEOUT = 30;
 
 -- Comprobacion previa 1: en la primera ejecucion debe devolver 0

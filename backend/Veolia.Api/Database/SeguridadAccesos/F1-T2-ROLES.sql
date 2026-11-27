@@ -10,9 +10,12 @@
 --                 y unico sin distinguir mayusculas (RF-F1-1: indice
 --                 unico UX_ROL_NOMBRE sobre UPPER(ROL_NOMBRE)),
 --                 ROL_DESCRIPCION opcional, ROL_ESTADO 1 = activo,
---                 0 = desactivado (RF-F1-4), y fechas y usuario de
---                 creacion/modificacion/desactivacion como las
---                 SISU_FECHA_* de F5 (el historial completo va a
+--                 0 = desactivado (RF-F1-4), fechas de creacion,
+--                 modificacion y desactivacion como las SISU_FECHA_*
+--                 de F5, y usuario de creacion y de modificacion
+--                 (no hay columna de usuario de desactivacion: quien
+--                 desactiva queda en AUGE_AUDITORIA, tipo
+--                 ROL_DESACTIVADO; el historial completo va a
 --                 AUGE_AUDITORIA, tipos ROL_*).
 --   AUGE_ROLMENU  items del arbol AUGE_MENU (MENU_ID) de cada rol
 --                 (RF-F1-3; D2: solo menu). Clave (ROL_ID, MENU_ID).
@@ -59,7 +62,11 @@ SET SERVEROUTPUT ON
 -- DDL_LOCK_TIMEOUT: las claves foraneas bloquean un instante
 -- AUGE_SISUSUARIO (la tabla del login) y AUGE_MENU; se espera hasta
 -- 30 s a que terminen las transacciones en curso en vez de fallar de
--- inmediato (ORA-00054). Ejecutar fuera del horario laboral.
+-- inmediato (ORA-00054). Si aun asi falla con ORA-00054 en el paso de
+-- una clave foranea, los objetos creados antes (la secuencia, AUGE_ROL,
+-- UX_ROL_NOMBRE y, segun el paso, AUGE_ROLMENU e IX_ROME_MENU) pueden
+-- quedar creados: volver a ejecutar el script completa el resto (cada
+-- objeto solo se crea si falta). Ejecutar fuera del horario laboral.
 WHENEVER SQLERROR EXIT SQL.SQLCODE ROLLBACK
 ALTER SESSION SET DDL_LOCK_TIMEOUT = 30;
 

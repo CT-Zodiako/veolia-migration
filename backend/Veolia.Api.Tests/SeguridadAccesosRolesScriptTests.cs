@@ -286,14 +286,53 @@ public sealed class SeguridadAccesosRolesScriptTests
         }
     }
 
-    // BITACORA-BD.md is append-only: the roles script is a pending step, never a row of a run that did not happen.
+    // T2 review advisories (L3), text only: AUGE_ROL has no deactivation-actor column (who deactivated is in the audit);
+    // the DBeaver version has no trigger, so no :OLD dialog; an ORA-00054 on the FK step may leave the objects created
+    // before it, and a re-run completes the rest (README and both script comments).
     [Fact]
-    public void Bitacora_ListsTheRolesScriptAsPending_AndHasNoRunRowForIt()
+    public void Docs_StateTheRealColumns_TheDialog_AndThePartialOra00054()
+    {
+        var header = Collapse(Comments(Raw(Roles)).Replace("--", " "));
+        Assert.DoesNotContain("usuario de creacion/modificacion/desactivacion", header);
+        Assert.Contains("no hay columna de usuario de desactivacion", header);
+        Assert.Contains("ROL_DESACTIVADO", header);
+        Assert.Contains("volver a ejecutar el script completa", header);
+
+        var dbeaverHeader = Collapse(Comments(RawDbeaver()).Replace("--", " "));
+        Assert.Contains("no tiene triggers", dbeaverHeader);
+        Assert.DoesNotContain("(si no, ORA-00054 sin cambios)", dbeaverHeader);
+
+        var readme = File.ReadAllText(Path.Combine(Folder, "README.md"));
+        var ora54 = Assert.Single(Section(readme, "## Si aparece un error ORA-").Split('\n'), line => line.StartsWith("| ORA-00054 |", StringComparison.Ordinal));
+        Assert.Contains($"`{Roles}`", ora54);
+        Assert.Contains("vuelva a ejecutar", ora54);
+        Assert.Contains($"`{Roles}` no modifica esa tabla", readme);
+        Assert.Contains("pueden quedar creados", readme);
+    }
+
+    // T3 (L5, L6): BITACORA-BD.md records the one real run of the roles script (test database, TARIFICADOR_ADMIN, DBeaver
+    // statements, 13-row final check) and the Pendiente step 4 is marked done, pointing at that run.
+    [Fact]
+    public void Bitacora_RecordsTheRolesRun_AndMarksThePendingStepDone()
     {
         var bitacora = Raw("BITACORA-BD.md");
-        var pending = Section(bitacora, "## Pendiente");
+        var run = Assert.Single(bitacora.Split('\n'), line => line.StartsWith("| 2026-", StringComparison.Ordinal) && line.Contains(Roles, StringComparison.Ordinal));
 
-        Assert.Contains(Roles, pending);
-        Assert.DoesNotContain(bitacora.Split('\n'), line => line.StartsWith("| 2026-", StringComparison.Ordinal) && line.Contains(Roles, StringComparison.Ordinal));
+        Assert.StartsWith("| 2026-11-27 | `192.168.13.35:1521` | TARIFICADOR_ADMIN |", run);
+        Assert.Contains($"dbeaver/{DbeaverRoles}", run);
+        Assert.Contains("13 filas", run);
+        foreach (var name in new[] { "AUGE_ROL", "AUGE_ROLMENU", "AUGE_USUAROL", "IX_ROME_MENU", "IX_USRO_ROL", "PK_AUGE_ROL", "PK_AUGE_ROLMENU", "PK_AUGE_USUAROL",
+                     "UX_ROL_NOMBRE", "FK_ROME_MENU", "FK_ROME_ROL", "FK_USRO_ROL", "FK_USRO_SISU", "ENABLED" })
+        {
+            Assert.Contains(name, run);
+        }
+
+        // The run is the last row of the table (chronological, append-only).
+        var rows = bitacora.Split('\n').Where(line => line.StartsWith("| 2026-", StringComparison.Ordinal)).ToList();
+        Assert.Equal(run, rows[^1]);
+
+        var step = Assert.Single(Section(bitacora, "## Pendiente").Split('\n'), line => line.StartsWith("4. ", StringComparison.Ordinal));
+        Assert.Contains(Roles, step);
+        Assert.Contains("Hecho el 2026-11-27", step);
     }
 }
