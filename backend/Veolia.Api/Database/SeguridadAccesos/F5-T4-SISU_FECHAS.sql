@@ -1,7 +1,7 @@
 -- ============================================================
 -- F5 AUDITORIA Y FECHAS DE USUARIO: FECHAS EN AUGE_SISUSUARIO
 -- docs/requerimientos-seguridad-accesos.md §7 (RF-F5-1..6, D10, D11)
--- odd/tasks/seguridad.md T4 (S4)
+-- odd/tasks/seguridad.md T4 (S4); esquema explicito en T5 (L20)
 --
 -- Tres fechas opcionales en el usuario:
 --   SISU_FECHA_CREACION      se registra al crear el usuario (RF-F5-2).
@@ -23,8 +23,12 @@
 -- T4: el alta y la edicion de usuarios escriben estas columnas y la
 -- auditoria en la misma transaccion; sin ellas fallan sin cambiar nada.
 --
+-- Las columnas quedan en la tabla de la aplicacion
+-- TARIFICADOR.AUGE_SISUSUARIO (no en VEOLIA_SEG).
+--
 -- Idempotente: cada columna solo se agrega si no existe.
--- Ejecutar con el usuario propietario de AUGE_SISUSUARIO.
+-- Ejecutar como ADMIN (SQL Developer, Run Script F5). No depende de
+-- CURRENT_SCHEMA: la tabla va calificada con TARIFICADOR.
 -- Script versionado: su aplicacion en cada base de datos es una
 -- decision humana aparte. Respaldar AUGE_SISUSUARIO antes (RT-1).
 -- ============================================================
@@ -37,12 +41,12 @@ DECLARE
         v_existe NUMBER;
     BEGIN
         SELECT COUNT(*) INTO v_existe
-        FROM USER_TAB_COLUMNS
-        WHERE TABLE_NAME = 'AUGE_SISUSUARIO' AND COLUMN_NAME = p_columna;
+        FROM ALL_TAB_COLUMNS
+        WHERE OWNER = 'TARIFICADOR' AND TABLE_NAME = 'AUGE_SISUSUARIO' AND COLUMN_NAME = p_columna;
 
         IF v_existe = 0 THEN
-            EXECUTE IMMEDIATE 'ALTER TABLE AUGE_SISUSUARIO ADD (' || p_columna || ' DATE)';
-            EXECUTE IMMEDIATE 'COMMENT ON COLUMN AUGE_SISUSUARIO.' || p_columna || ' IS ''' || p_comentario || '''';
+            EXECUTE IMMEDIATE 'ALTER TABLE TARIFICADOR.AUGE_SISUSUARIO ADD (' || p_columna || ' DATE)';
+            EXECUTE IMMEDIATE 'COMMENT ON COLUMN TARIFICADOR.AUGE_SISUSUARIO.' || p_columna || ' IS ''' || p_comentario || '''';
             DBMS_OUTPUT.PUT_LINE('Columna ' || p_columna || ' agregada.');
         ELSE
             DBMS_OUTPUT.PUT_LINE('Columna ' || p_columna || ' ya existia; no se modifico.');
@@ -57,11 +61,11 @@ END;
 
 -- Verificacion: las tres columnas, de tipo DATE y opcionales.
 SELECT COLUMN_NAME, DATA_TYPE, NULLABLE
-FROM USER_TAB_COLUMNS
-WHERE TABLE_NAME = 'AUGE_SISUSUARIO'
+FROM ALL_TAB_COLUMNS
+WHERE OWNER = 'TARIFICADOR' AND TABLE_NAME = 'AUGE_SISUSUARIO'
   AND COLUMN_NAME IN ('SISU_FECHA_CREACION', 'SISU_FECHA_MODIFICACION', 'SISU_FECHA_DESACTIVACION')
 ORDER BY COLUMN_NAME;
 
 -- Reversion (solo si se requiere deshacer el despliegue; se pierden las
 -- fechas registradas desde F5):
--- ALTER TABLE AUGE_SISUSUARIO DROP (SISU_FECHA_CREACION, SISU_FECHA_MODIFICACION, SISU_FECHA_DESACTIVACION);
+-- ALTER TABLE TARIFICADOR.AUGE_SISUSUARIO DROP (SISU_FECHA_CREACION, SISU_FECHA_MODIFICACION, SISU_FECHA_DESACTIVACION);

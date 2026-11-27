@@ -1,7 +1,7 @@
 -- ============================================================
 -- F2 CONTRASENAS SEGURAS: OPCION DE MENU "MODULO DE SEGURIDAD"
 -- docs/requerimientos-seguridad-accesos.md §4 (RF-F2-1)
--- odd/tasks/seguridad.md T2 (S2)
+-- odd/tasks/seguridad.md T2 (S2); esquema explicito en T5 (L20)
 --
 -- Crea la opcion MENU_ID 205 "Módulo de Seguridad" bajo el nodo
 -- 200 "Configuración" del sistema 1 (VEO-Regulator), ruta
@@ -30,7 +30,12 @@
 --     volver a ejecutar el script.
 --
 -- Requiere la secuencia SAUGE_USUAMENU (la misma que usa la API al
--- asignar menus). Ejecutar con el usuario propietario de AUGE_MENU.
+-- asignar menus). El menu 205 y sus asignaciones quedan en el esquema
+-- de la aplicacion TARIFICADOR (no en VEOLIA_SEG).
+--
+-- Ejecutar como ADMIN (SQL Developer, Run Script F5). No depende de
+-- CURRENT_SCHEMA: todas las tablas y la secuencia van calificadas con
+-- TARIFICADOR.
 -- Script versionado: su aplicacion en cada base de datos es una
 -- decision humana aparte.
 -- ============================================================
@@ -43,18 +48,18 @@ DECLARE
     v_propio  NUMBER;
 BEGIN
     SELECT COUNT(*) INTO v_total
-    FROM AUGE_MENU
+    FROM TARIFICADOR.AUGE_MENU
     WHERE MENU_ID = 205;
 
     SELECT COUNT(*) INTO v_propio
-    FROM AUGE_MENU
+    FROM TARIFICADOR.AUGE_MENU
     WHERE MENU_ID = 205
       AND MENU_NOMBRE = 'Módulo de Seguridad'
       AND MENU_PADRE = 200
       AND MENU_SISTEMA = 1;
 
     IF v_total = 0 THEN
-        INSERT INTO AUGE_MENU (MENU_ID, MENU_NOMBRE, MENU_PADRE, MENU_PATH, MENU_ESTADO, MENU_SISTEMA)
+        INSERT INTO TARIFICADOR.AUGE_MENU (MENU_ID, MENU_NOMBRE, MENU_PADRE, MENU_PATH, MENU_ESTADO, MENU_SISTEMA)
         VALUES (205, 'Módulo de Seguridad', 200, '/seguridad', 1, 1);
         DBMS_OUTPUT.PUT_LINE('Opcion de menu 205 "Módulo de Seguridad" creada.');
     ELSIF v_propio = 1 THEN
@@ -66,11 +71,11 @@ BEGIN
 END;
 /
 
-MERGE INTO AUGE_USUAMENU t
+MERGE INTO TARIFICADOR.AUGE_USUAMENU t
 USING (
     SELECT DISTINCT um.SISU_ID, 205 AS MENU_ID
-    FROM AUGE_USUAMENU um
-    INNER JOIN AUGE_MENU m ON m.MENU_ID = um.MENU_ID
+    FROM TARIFICADOR.AUGE_USUAMENU um
+    INNER JOIN TARIFICADOR.AUGE_MENU m ON m.MENU_ID = um.MENU_ID
     WHERE um.MENU_ID = 204
       AND um.USME_ESTADO = 1
       AND m.MENU_ESTADO = 1
@@ -79,23 +84,23 @@ USING (
 ON (t.SISU_ID = src.SISU_ID AND t.MENU_ID = src.MENU_ID)
 WHEN NOT MATCHED THEN
     INSERT (USME_ID, SISU_ID, MENU_ID, USME_ESTADO)
-    VALUES (SAUGE_USUAMENU.NEXTVAL, src.SISU_ID, src.MENU_ID, 1);
+    VALUES (TARIFICADOR.SAUGE_USUAMENU.NEXTVAL, src.SISU_ID, src.MENU_ID, 1);
 
 COMMIT;
 
 -- Verificacion 1: la opcion existe una sola vez, activa, bajo 200 del sistema 1
 SELECT MENU_ID, MENU_NOMBRE, MENU_PADRE, MENU_PATH, MENU_ESTADO, MENU_SISTEMA
-FROM AUGE_MENU
+FROM TARIFICADOR.AUGE_MENU
 WHERE MENU_ID = 205;
 
 -- Verificacion 2: debe devolver 0 filas (todo administrador activo
 -- tiene una fila de la 205; las desactivadas a proposito se respetan)
 SELECT um.SISU_ID
-FROM AUGE_USUAMENU um
+FROM TARIFICADOR.AUGE_USUAMENU um
 WHERE um.MENU_ID = 204
   AND um.USME_ESTADO = 1
   AND NOT EXISTS (
-      SELECT 1 FROM AUGE_USUAMENU s
+      SELECT 1 FROM TARIFICADOR.AUGE_USUAMENU s
       WHERE s.SISU_ID = um.SISU_ID
         AND s.MENU_ID = 205
   );
@@ -103,11 +108,11 @@ WHERE um.MENU_ID = 204
 -- Verificacion 3 (informativa): administradores con la 205
 -- desactivada; el script no las reactiva.
 SELECT s.SISU_ID
-FROM AUGE_USUAMENU s
+FROM TARIFICADOR.AUGE_USUAMENU s
 WHERE s.MENU_ID = 205
   AND s.USME_ESTADO = 0;
 
 -- Reversion (solo si se requiere deshacer el despliegue):
--- DELETE FROM AUGE_USUAMENU WHERE MENU_ID = 205;
--- DELETE FROM AUGE_MENU WHERE MENU_ID = 205;
+-- DELETE FROM TARIFICADOR.AUGE_USUAMENU WHERE MENU_ID = 205;
+-- DELETE FROM TARIFICADOR.AUGE_MENU WHERE MENU_ID = 205;
 -- COMMIT;

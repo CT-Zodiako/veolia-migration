@@ -19,7 +19,7 @@ public sealed class SeguridadAccesosF5ScriptTests
     {
         var script = Script("F5-T4-SISU_FECHAS.sql");
 
-        Assert.Contains("'ALTER TABLE AUGE_SISUSUARIO ADD (' || p_columna || ' DATE)'", script);
+        Assert.Contains("'ALTER TABLE TARIFICADOR.AUGE_SISUSUARIO ADD (' || p_columna || ' DATE)'", script);
         foreach (var column in new[] { "SISU_FECHA_CREACION", "SISU_FECHA_MODIFICACION", "SISU_FECHA_DESACTIVACION" })
         {
             Assert.Contains($"agregar('{column}',", script);
@@ -27,7 +27,7 @@ public sealed class SeguridadAccesosF5ScriptTests
 
         Assert.DoesNotContain("NOT NULL", script);
         Assert.DoesNotContain("DEFAULT", script);
-        Assert.DoesNotMatch(@"(?i)\bUPDATE\s+AUGE_SISUSUARIO\b", script);
+        Assert.DoesNotMatch(@"(?i)\bUPDATE\s+(TARIFICADOR\.)?AUGE_SISUSUARIO\b", script);
     }
 
     // RF-F5-8: who, target, change type, field, previous value, new value and date-time; no secret column.
@@ -51,9 +51,9 @@ public sealed class SeguridadAccesosF5ScriptTests
     {
         var script = Script("F5-T4-AUDITORIA.sql");
 
-        Assert.Contains("CREATE INDEX IX_AUDI_FECHA ON AUGE_AUDITORIA (AUDI_FECHA)", script);
-        Assert.Contains("CREATE INDEX IX_AUDI_ACTOR_FECHA ON AUGE_AUDITORIA (LOWER(AUDI_ACTOR_CORREO), AUDI_FECHA)", script);
-        Assert.Contains("CREATE INDEX IX_AUDI_TIPO_FECHA ON AUGE_AUDITORIA (AUDI_TIPO, AUDI_FECHA)", script);
+        Assert.Contains("CREATE INDEX VEOLIA_SEG.IX_AUDI_FECHA ON VEOLIA_SEG.AUGE_AUDITORIA (AUDI_FECHA)", script);
+        Assert.Contains("CREATE INDEX VEOLIA_SEG.IX_AUDI_ACTOR_FECHA ON VEOLIA_SEG.AUGE_AUDITORIA (LOWER(AUDI_ACTOR_CORREO), AUDI_FECHA)", script);
+        Assert.Contains("CREATE INDEX VEOLIA_SEG.IX_AUDI_TIPO_FECHA ON VEOLIA_SEG.AUGE_AUDITORIA (AUDI_TIPO, AUDI_FECHA)", script);
     }
 
     // Regla: solo inserción — every UPDATE and every DELETE is rejected (no retention window defined, D9 only a reference).
@@ -62,7 +62,17 @@ public sealed class SeguridadAccesosF5ScriptTests
     {
         var script = Script("F5-T4-AUDITORIA.sql");
 
-        Assert.Contains("CREATE OR REPLACE TRIGGER TRG_AUDITORIA_SOLO_INSERCION BEFORE UPDATE OR DELETE ON AUGE_AUDITORIA FOR EACH ROW BEGIN RAISE_APPLICATION_ERROR(", script);
+        Assert.Contains("CREATE INDEX VEOLIA_SEG.IX_AUDI_OBJETIVO_FECHA ON VEOLIA_SEG.AUGE_AUDITORIA (AUDI_SISU_OBJETIVO, AUDI_FECHA)", script);
+    }
+
+    // Regla: solo inserción (moved to VEOLIA_SEG in T5, L20).
+    [Fact]
+    public void AuditTable_TriggerInVeoliaSeg_RejectsEveryUpdateAndDelete()
+    {
+        var script = Script("F5-T4-AUDITORIA.sql");
+
+        Assert.Contains("CREATE TABLE VEOLIA_SEG.AUGE_AUDITORIA (", script);
+        Assert.Contains("CREATE OR REPLACE TRIGGER VEOLIA_SEG.TRG_AUDITORIA_SOLO_INSERCION BEFORE UPDATE OR DELETE ON VEOLIA_SEG.AUGE_AUDITORIA FOR EACH ROW BEGIN RAISE_APPLICATION_ERROR(", script);
         Assert.DoesNotContain("IF DELETING", script);
     }
 }

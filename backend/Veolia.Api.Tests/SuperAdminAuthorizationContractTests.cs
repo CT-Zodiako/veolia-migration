@@ -130,10 +130,9 @@ public sealed class SuperAdminAuthorizationContractTests(AuthApiSmokeFactory fac
         var seed = File.ReadAllText(Path.Combine(folder, "F6-T1-SEED_SUPERADMIN.sql"));
 
         Assert.Equal("SISU_SUPERADMIN", SuperAdminRepository.FlagColumn);
-        Assert.Contains("ALTER TABLE AUGE_SISUSUARIO ADD", ddl);
-        Assert.Contains("SISU_SUPERADMIN NUMBER(1,0) DEFAULT 0 NOT NULL", ddl);
+        Assert.Contains("'ALTER TABLE TARIFICADOR.AUGE_SISUSUARIO ADD (SISU_SUPERADMIN NUMBER(1,0) DEFAULT 0 NOT NULL)'", ddl);
         Assert.Contains("&&SUPERADMIN_SISU_ID", seed);
-        Assert.Contains("SET SISU_SUPERADMIN = 1", seed);
+        Assert.Contains("UPDATE TARIFICADOR.AUGE_SISUSUARIO\n    SET SISU_SUPERADMIN = 1", seed.ReplaceLineEndings("\n"));
     }
 
     private ISuperAdminAuthorization Resolve()

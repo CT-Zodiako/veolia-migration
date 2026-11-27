@@ -1,7 +1,7 @@
 -- ============================================================
 -- F4 LOGS DE ACCESO: DEPURACION POR RETENCION (12 MESES, D9)
 -- docs/requerimientos-seguridad-accesos.md §6 RNF "Retencion"
--- odd/tasks/seguridad.md T3 (S3)
+-- odd/tasks/seguridad.md T3 (S3); esquema VEOLIA_SEG en T5 (L20)
 --
 -- Proceso definido para depurar los registros de AUGE_LOGACCESO con
 -- 12 meses o mas (D9, propuesta por defecto). NO se ejecuta solo: ni
@@ -19,7 +19,14 @@
 -- Borra por lotes de 10 000 filas con COMMIT por lote para no generar
 -- un undo enorme ni bloquear los INSERT del login.
 --
--- Ejecutar con el usuario propietario de AUGE_LOGACCESO.
+-- Esquemas (T5): la tabla vive en VEOLIA_SEG.
+-- TARIFICADOR no puede borrar registros (solo tiene INSERT y SELECT),
+-- asi que la depuracion la hace ADMIN directamente sobre
+-- VEOLIA_SEG.AUGE_LOGACCESO (requiere el privilegio DELETE ANY TABLE
+-- en la sesion de ADMIN).
+--
+-- Ejecutar como ADMIN (SQL Developer, Run Script F5). No depende de
+-- CURRENT_SCHEMA: la tabla va calificada con VEOLIA_SEG.
 -- ============================================================
 
 SET SERVEROUTPUT ON
@@ -32,7 +39,7 @@ DECLARE
     v_total           NUMBER := 0;
 BEGIN
     LOOP
-        DELETE FROM AUGE_LOGACCESO
+        DELETE FROM VEOLIA_SEG.AUGE_LOGACCESO
         WHERE LOAC_FECHA < v_corte
           AND ROWNUM <= c_lote;
 
@@ -42,25 +49,27 @@ BEGIN
     END LOOP;
 
     COMMIT;
-    DBMS_OUTPUT.PUT_LINE('Registros depurados de AUGE_LOGACCESO (anteriores a '
+    DBMS_OUTPUT.PUT_LINE('Registros depurados de VEOLIA_SEG.AUGE_LOGACCESO (anteriores a '
         || TO_CHAR(v_corte, 'YYYY-MM-DD HH24:MI:SS') || '): ' || v_total);
 END;
 /
 
 -- Verificacion: no deben quedar registros con 12 meses o mas.
 SELECT COUNT(*) AS VENCIDOS
-FROM AUGE_LOGACCESO
+FROM VEOLIA_SEG.AUGE_LOGACCESO
 WHERE LOAC_FECHA < ADD_MONTHS(SYSTIMESTAMP, -12);
 
 -- Job opcional (NO se crea con este script): depuracion mensual, el
--- dia 1 a las 02:00. Crearlo solo con aprobacion del DBA/cliente.
+-- dia 1 a las 02:00. Crearlo solo con aprobacion del DBA/cliente,
+-- conectado como ADMIN (el job queda en el esquema ADMIN y borra en
+-- VEOLIA_SEG; nunca en TARIFICADOR, que no tiene DELETE).
 -- BEGIN
 --     DBMS_SCHEDULER.CREATE_JOB(
 --         job_name        => 'JOB_PURGA_LOGACCESO',
 --         job_type        => 'PLSQL_BLOCK',
 --         job_action      => q'[BEGIN
 --                                 LOOP
---                                     DELETE FROM AUGE_LOGACCESO
+--                                     DELETE FROM VEOLIA_SEG.AUGE_LOGACCESO
 --                                     WHERE LOAC_FECHA < ADD_MONTHS(SYSTIMESTAMP, -12)
 --                                       AND ROWNUM <= 10000;
 --                                     EXIT WHEN SQL%ROWCOUNT = 0;
@@ -70,7 +79,7 @@ WHERE LOAC_FECHA < ADD_MONTHS(SYSTIMESTAMP, -12);
 --                             END;]',
 --         repeat_interval => 'FREQ=MONTHLY;BYMONTHDAY=1;BYHOUR=2;BYMINUTE=0',
 --         enabled         => TRUE,
---         comments        => 'F4: depura AUGE_LOGACCESO con 12 meses o mas (D9).');
+--         comments        => 'F4: depura VEOLIA_SEG.AUGE_LOGACCESO con 12 meses o mas (D9).');
 -- END;
 -- /
 -- Para retirarlo: BEGIN DBMS_SCHEDULER.DROP_JOB('JOB_PURGA_LOGACCESO'); END;

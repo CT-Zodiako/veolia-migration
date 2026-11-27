@@ -1,14 +1,20 @@
 -- ============================================================
 -- F6 PERFIL SUPERADMIN: CARGA DEL PRIMER SUPERADMINISTRADOR
 -- docs/requerimientos-seguridad-accesos.md §8 (RF-F6-2)
--- odd/tasks/seguridad.md T1 (S1)
+-- odd/tasks/seguridad.md T1 (S1); esquema explicito en T5 (L20)
 --
 -- Requiere F6-T1-SISU_SUPERADMIN.sql aplicado antes.
 --
--- Uso (SQL*Plus / SQLcl), sin datos de personas en el script:
+-- Uso (SQL Developer Run Script F5, SQL*Plus o SQLcl), sin datos de
+-- personas en el script:
 --   DEFINE SUPERADMIN_SISU_ID = <SISU_ID del usuario>
 --   @F6-T1-SEED_SUPERADMIN.sql
--- Si la variable no esta definida, SQL*Plus la solicita.
+-- Si la variable no esta definida, la herramienta la solicita.
+--
+-- Ejecutar como ADMIN. No depende de CURRENT_SCHEMA: la tabla va
+-- calificada como TARIFICADOR.AUGE_SISUSUARIO (el indicador queda en
+-- el esquema de la aplicacion, no en VEOLIA_SEG). Si falla con
+-- ORA-00904 SISU_SUPERADMIN falta aplicar F6-T1-SISU_SUPERADMIN.sql.
 --
 -- Reglas:
 --   * El usuario debe existir y estar activo (SISU_ESTADO = 1).
@@ -31,7 +37,7 @@ DECLARE
     v_existentes   NUMBER;
 BEGIN
     SELECT COUNT(*) INTO v_existentes
-    FROM AUGE_SISUSUARIO
+    FROM TARIFICADOR.AUGE_SISUSUARIO
     WHERE SISU_SUPERADMIN = 1;
 
     IF v_existentes > 0 THEN
@@ -40,7 +46,7 @@ BEGIN
     END IF;
 
     SELECT COUNT(*) INTO v_activos
-    FROM AUGE_SISUSUARIO
+    FROM TARIFICADOR.AUGE_SISUSUARIO
     WHERE SISU_ID = v_sisu_id
       AND SISU_ESTADO = 1;
 
@@ -49,7 +55,7 @@ BEGIN
             'El SISU_ID ' || v_sisu_id || ' no existe o no esta activo; no se asigno ningun superadministrador.');
     END IF;
 
-    UPDATE AUGE_SISUSUARIO
+    UPDATE TARIFICADOR.AUGE_SISUSUARIO
     SET SISU_SUPERADMIN = 1
     WHERE SISU_ID = v_sisu_id
       AND SISU_ESTADO = 1;
@@ -61,7 +67,7 @@ END;
 
 -- Verificacion: debe devolver exactamente una fila, la del usuario definido
 SELECT SISU_ID, SISU_CORREO, SISU_ESTADO, SISU_SUPERADMIN
-FROM AUGE_SISUSUARIO
+FROM TARIFICADOR.AUGE_SISUSUARIO
 WHERE SISU_SUPERADMIN = 1;
 
 UNDEFINE SUPERADMIN_SISU_ID
