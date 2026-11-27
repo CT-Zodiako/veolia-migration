@@ -1,15 +1,16 @@
 # Scripts de seguridad y accesos (rama `seguridad`)
 
-Scripts versionados de F2 (contraseñas seguras), F4 (logs de acceso), F5 (auditoría y fechas de usuario) y F6 (superadministrador). Ver `odd/tasks/seguridad.md` (T7, L35; esquema aparte de T5, L20).
+Scripts versionados de F2 (contraseñas seguras), F4 (logs de acceso), F5 (auditoría y fechas de usuario) y F6 (superadministrador). Ver `odd/tasks/seguridad.md` (T7, L35; esquema aparte de T5, L20). F1 (roles): `F1-T2-ROLES.sql`, ver `odd/tasks/roles.md` (T2).
 
 - Se ejecutan conectado como **TARIFICADOR_ADMIN**, el usuario administrador, uno por uno y en el orden de abajo. TARIFICADOR_ADMIN tiene el **rol DBA** (`USER_ROLE_PRIVS`, ver [BITACORA-BD.md](BITACORA-BD.md)), que ya incluye todos los privilegios que piden los scripts (verificación 3 de F0). Debe conservar ese rol (o esos privilegios) para ejecutarlos.
 - En SQL Developer: abrir cada archivo y usar **Run Script (F5)**. En DBeaver Community: use las versiones de la carpeta [dbeaver/](dbeaver/), una sentencia por vez (sección "DBeaver: una sentencia por vez").
 - SQL Developer debe abrir los archivos como **UTF-8** (Tools > Preferences > Environment > Encoding = UTF-8, antes de abrirlos): el menú se crea con el nombre 'Módulo de Seguridad' y con otra codificación la tilde se guardaría mal.
-- Se recomienda ejecutarlos fuera del horario laboral: `F6-T1-SISU_SUPERADMIN.sql` y `F5-T4-SISU_FECHAS.sql` modifican `TARIFICADOR.AUGE_SISUSUARIO`, la tabla del login. Fijan `DDL_LOCK_TIMEOUT = 30`, así que esperan hasta 30 segundos a que terminen las transacciones en curso; si no lo logran fallan con ORA-00054 sin cambiar nada y se pueden volver a ejecutar.
+- Se recomienda ejecutarlos fuera del horario laboral: `F6-T1-SISU_SUPERADMIN.sql` y `F5-T4-SISU_FECHAS.sql` modifican `TARIFICADOR.AUGE_SISUSUARIO`, la tabla del login. Fijan `DDL_LOCK_TIMEOUT = 30`, así que esperan hasta 30 segundos a que terminen las transacciones en curso; si no lo logran fallan con ORA-00054 sin cambiar nada y se pueden volver a ejecutar. `F1-T2-ROLES.sql` no modifica esa tabla, pero sus claves foráneas la bloquean un instante: también fija `DDL_LOCK_TIMEOUT = 30`.
 - Ningún script depende de `CURRENT_SCHEMA`: todos los nombres van calificados con su esquema.
 - Las tablas nuevas `AUGE_POLITICACLAVE`, `AUGE_LOGACCESO` y `AUGE_AUDITORIA` (con sus secuencias `SAUGE_LOGACCESO` y `SAUGE_AUDITORIA`, índices y triggers de solo inserción) se crean en el esquema **VEOLIA_SEG**, una cuenta sin contraseña en la que nadie puede iniciar sesión, con cuota en el tablespace **USERS** (el tablespace por defecto de TARIFICADOR).
 - TARIFICADOR las ve con los mismos nombres mediante sinónimos privados y solo recibe los permisos que necesita: `AUGE_POLITICACLAVE` SELECT, INSERT y UPDATE; `AUGE_LOGACCESO` y `AUGE_AUDITORIA` solo INSERT y SELECT (nunca UPDATE ni DELETE); secuencias SELECT. La aplicación no cambia: con `CURRENT_SCHEMA = TARIFICADOR` usa los mismos nombres sin esquema.
 - Las columnas nuevas de `TARIFICADOR.AUGE_SISUSUARIO` (`SISU_SUPERADMIN` y las fechas) y el menú 205 quedan en TARIFICADOR.
+- Las tablas de roles de F1 (`AUGE_ROL`, `AUGE_ROLMENU`, `AUGE_USUAROL` y la secuencia `SAUGE_ROL`) quedan en TARIFICADOR, junto a `AUGE_MENU` y `AUGE_USUAMENU` (`odd/tasks/roles.md` S3). Son de TARIFICADOR: no llevan permisos ni sinónimos, y se crean en su tablespace por defecto (USERS).
 - Todo lo que se ejecute en la base para esta funcionalidad (scripts y sentencias sueltas) se anota en [BITACORA-BD.md](BITACORA-BD.md).
 - Todos los scripts se pueden volver a ejecutar sin efectos duplicados. Cada uno termina con consultas de verificación y con su reversión **comentada** (no se ejecuta).
 
@@ -40,6 +41,12 @@ En la base de pruebas ya se hizo el 2026-11-26 (ver [BITACORA-BD.md](BITACORA-BD
 5. `F4-T3-LOGACCESO.sql`: log de acceso en VEOLIA_SEG, permisos y sinónimos.
 6. `F5-T4-SISU_FECHAS.sql`: fechas de usuario en `TARIFICADOR.AUGE_SISUSUARIO`.
 7. `F5-T4-AUDITORIA.sql`: auditoría en VEOLIA_SEG, permisos y sinónimos.
+8. `F1-T2-ROLES.sql`: roles de F1 en TARIFICADOR: tabla `AUGE_ROL` (nombre único sin distinguir mayúsculas con el índice `UX_ROL_NOMBRE`, descripción opcional, estado 1 activo / 0 desactivado, fechas y usuario de creación y modificación), `AUGE_ROLMENU` (ítems de `AUGE_MENU` de cada rol) y `AUGE_USUAROL` (varios roles por usuario), secuencia `SAUGE_ROL` e índices `IX_ROME_MENU` e `IX_USRO_ROL`.
+   - No modifica `AUGE_USUAMENU` (permisos directos), `AUGE_MENU`, `AUGE_SISUSUARIO` ni ningún dato existente y no crea roles: todo usuario conserva exactamente el mismo acceso. No necesita respaldo nuevo.
+   - Ninguna clave foránea borra en cascada: un rol asignado a un usuario no se puede borrar, solo desactivar.
+   - Antes de crear nada falla sin cambiar nada con ORA-20801, ORA-20802 u ORA-20803 (ver "Si aparece un error ORA-").
+   - Verificaciones: 1, las tres tablas y la secuencia en TARIFICADOR; 2, claves primarias, foráneas y `CK_ROL_ESTADO` ENABLED, las foráneas con `DELETE_RULE = NO ACTION`; 3, seis índices, `UX_ROL_NOMBRE` UNIQUE con la expresión `UPPER("ROL_NOMBRE")`; 4, las tres tablas vacías (0, 0, 0) en el despliegue.
+   - Aplíquelo antes de desplegar la API de roles (`odd/tasks/roles.md` T3).
 
 Después de cada script revise sus consultas de verificación del final: tablas, índices, secuencias y triggers con `OWNER = VEOLIA_SEG` y triggers con `STATUS = ENABLED`; permisos de TARIFICADOR exactamente los indicados arriba; sinónimos de TARIFICADOR apuntando a VEOLIA_SEG.
 
@@ -115,6 +122,7 @@ Errores esperables:
 | ORA-00054 | `TARIFICADOR.AUGE_SISUSUARIO` siguió ocupada más de 30 segundos: reintente fuera del horario laboral. |
 | ORA-20601, ORA-20602 | Carga del superadministrador: ya existe uno, o el `SISU_ID` no existe o está inactivo. |
 | ORA-20621 | El `MENU_ID` 205 ya lo usa otra opción de menú. |
+| ORA-20801, ORA-20802, ORA-20803 | Roles (`F1-T2-ROLES.sql`), no se cambió nada: 20801, `AUGE_ROL`, `AUGE_ROLMENU`, `AUGE_USUAROL` o `SAUGE_ROL` ya existe en TARIFICADOR como otro tipo de objeto; 20802, ya hay una tabla con ese nombre sin las columnas de roles; 20803, `AUGE_MENU.MENU_ID` o `AUGE_SISUSUARIO.SISU_ID` no es clave. Envíe la comprobación previa 1 o 2 de `dbeaver/F1-T2-ROLES.dbeaver.sql`. |
 
 ## Opcional: retirar privilegios del usuario administrador
 

@@ -22,10 +22,11 @@ public sealed class SeguridadAccesosT5ScriptTests
     private const string Purga = "F4-T3-LOGACCESO_PURGA.sql";
     private const string Fechas = "F5-T4-SISU_FECHAS.sql";
     private const string Auditoria = "F5-T4-AUDITORIA.sql";
+    private const string Roles = "F1-T2-ROLES.sql";
     private const string RevokeNoteHeading = "## Opcional: retirar privilegios del usuario administrador";
     private const string AdminUser = "TARIFICADOR_ADMIN";
 
-    private static readonly string[] AllScripts = [F0, SuperAdmin, Seed, Politica, Menu, LogAcceso, Purga, Fechas, Auditoria];
+    private static readonly string[] AllScripts = [F0, SuperAdmin, Seed, Politica, Menu, LogAcceso, Purga, Fechas, Auditoria, Roles];
 
     public static TheoryData<string> Scripts() => new(AllScripts);
 
@@ -69,7 +70,7 @@ public sealed class SeguridadAccesosT5ScriptTests
         .ToHashSet();
 
     [Fact]
-    public void F0SchemaScript_IsBack_AndOnlyTheNineScriptsExist()
+    public void F0SchemaScript_IsBack_AndOnlyTheTenScriptsExist()
     {
         Assert.True(File.Exists(Path.Combine(Folder, F0)), $"{F0} missing");
         Assert.Equal(

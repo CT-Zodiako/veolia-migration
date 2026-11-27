@@ -21,6 +21,7 @@ public sealed class SeguridadAccesosDbeaverScriptTests
     private static readonly string[] Deployment =
     [
         "F0-T5-ESQUEMA_VEOLIA_SEG.sql", "F6-T1-SISU_SUPERADMIN.sql", "F2-T2-POLITICACLAVE.sql", Menu, LogAcceso, Fechas, "F5-T4-AUDITORIA.sql",
+        "F1-T2-ROLES.sql",
     ];
 
     public static TheoryData<string> MainScripts() => new(Deployment);
