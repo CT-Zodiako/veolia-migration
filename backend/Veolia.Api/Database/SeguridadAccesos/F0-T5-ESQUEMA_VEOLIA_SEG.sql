@@ -25,15 +25,22 @@
 --   CREATE USER VEOLIA_SEG IDENTIFIED BY "<valor aleatorio>" ACCOUNT LOCK
 --     DEFAULT TABLESPACE USERS QUOTA UNLIMITED ON USERS
 -- En ese caso la verificacion 1 muestra AUTHENTICATION_TYPE = PASSWORD
--- y ACCOUNT_STATUS = LOCKED.
+-- y ACCOUNT_STATUS = LOCKED, y al volver a ejecutar F0 la comprobacion
+-- de la cuenta existente falla con ORA-20701: cambiar tambien 'NONE'
+-- por 'PASSWORD' en ese IF del bloque.
 --
 -- Este script va PRIMERO: los demas scripts de VEOLIA_SEG fallan con
 -- un mensaje claro si la cuenta no existe.
 --
--- Idempotente: si la cuenta ya existe no se vuelve a crear ni se
--- cambia; solo se reafirma la cuota y se muestra su AUTHENTICATION_TYPE
--- (aviso si no es NONE). En la base de pruebas VEOLIA_SEG ya existe
--- desde el 2026-11-26 (odd/tasks/seguridad.md L36).
+-- Idempotente: si la cuenta ya existe no se vuelve a crear. Antes de
+-- tocarla se comprueba que sea NO AUTHENTICATION (AUTHENTICATION_TYPE =
+-- NONE) y que su DEFAULT_TABLESPACE sea USERS; si no, el script falla
+-- con ORA-20701 o ORA-20702 sin cambiar nada (enviar la verificacion 1).
+-- Si las dos se cumplen ejecuta ALTER USER VEOLIA_SEG QUOTA UNLIMITED ON
+-- USERS: es un cambio en la cuenta (vuelve a otorgar la cuota ilimitada
+-- en USERS), sin efecto si ya la tenia; no es una simple lectura.
+-- En la base de pruebas VEOLIA_SEG ya existe desde el 2026-11-26
+-- (odd/tasks/seguridad.md L36, L37: NONE y USERS).
 --
 -- Ejecutar conectado como TARIFICADOR_ADMIN, el usuario
 -- administrador, en SQL Developer (Run Script F5) o en DBeaver (ver
@@ -50,6 +57,7 @@ WHENEVER SQLERROR EXIT SQL.SQLCODE ROLLBACK
 DECLARE
     v_existe        NUMBER;
     v_autenticacion VARCHAR2(30);
+    v_tablespace    VARCHAR2(30);
 BEGIN
     SELECT COUNT(*) INTO v_existe FROM ALL_USERS WHERE USERNAME = 'TARIFICADOR';
     IF v_existe = 0 THEN
@@ -62,14 +70,21 @@ BEGIN
         EXECUTE IMMEDIATE 'CREATE USER VEOLIA_SEG NO AUTHENTICATION DEFAULT TABLESPACE USERS QUOTA UNLIMITED ON USERS';
         DBMS_OUTPUT.PUT_LINE('Cuenta de solo esquema VEOLIA_SEG creada.');
     ELSE
-        EXECUTE IMMEDIATE 'ALTER USER VEOLIA_SEG QUOTA UNLIMITED ON USERS';
-        SELECT AUTHENTICATION_TYPE INTO v_autenticacion FROM DBA_USERS WHERE USERNAME = 'VEOLIA_SEG';
-        DBMS_OUTPUT.PUT_LINE('VEOLIA_SEG ya existia (AUTHENTICATION_TYPE = ' || v_autenticacion
-            || '); no se volvio a crear; cuota en USERS confirmada.');
+        SELECT AUTHENTICATION_TYPE, DEFAULT_TABLESPACE INTO v_autenticacion, v_tablespace
+        FROM DBA_USERS WHERE USERNAME = 'VEOLIA_SEG';
         IF v_autenticacion <> 'NONE' THEN
-            DBMS_OUTPUT.PUT_LINE('AVISO: VEOLIA_SEG no es una cuenta sin contrasena (NO AUTHENTICATION):'
-                || ' detengase y envie la verificacion 1 antes de seguir.');
+            RAISE_APPLICATION_ERROR(-20701,
+                'VEOLIA_SEG ya existe con AUTHENTICATION_TYPE = ' || v_autenticacion
+                || ' (se esperaba NONE, cuenta sin contrasena); no se cambio nada. Envie la verificacion 1.');
         END IF;
+        IF v_tablespace <> 'USERS' THEN
+            RAISE_APPLICATION_ERROR(-20702,
+                'VEOLIA_SEG ya existe con DEFAULT_TABLESPACE = ' || v_tablespace
+                || ' (se esperaba USERS); no se cambio nada. Envie la verificacion 1.');
+        END IF;
+        EXECUTE IMMEDIATE 'ALTER USER VEOLIA_SEG QUOTA UNLIMITED ON USERS';
+        DBMS_OUTPUT.PUT_LINE('VEOLIA_SEG ya existia (NONE, USERS); no se volvio a crear;'
+            || ' ALTER USER volvio a otorgar la cuota ilimitada en USERS.');
     END IF;
 END;
 /

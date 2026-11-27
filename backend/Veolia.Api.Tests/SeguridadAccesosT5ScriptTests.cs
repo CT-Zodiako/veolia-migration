@@ -101,10 +101,11 @@ public sealed class SeguridadAccesosT5ScriptTests
         Assert.Contains("-- DROP USER VEOLIA_SEG CASCADE;", comments);
     }
 
-    // L36: VEOLIA_SEG already exists in the test database (AUTHENTICATION_TYPE not yet confirmed). F0 never recreates it:
-    // it reaffirms the quota and reports the account's AUTHENTICATION_TYPE, warning when it is not NONE.
+    // L36/L38: VEOLIA_SEG already exists in the test database. F0 never recreates it and, before touching it, fails with
+    // an application error (not a warning) unless the account is NO AUTHENTICATION (NONE) on tablespace USERS; only then
+    // does it run ALTER USER ... QUOTA.
     [Fact]
-    public void F0_ExistingAccount_IsNotRecreated_AndItsAuthenticationTypeIsReported()
+    public void F0_ExistingAccount_IsNotRecreated_AndFailsUnlessNoAuthenticationOnUsers()
     {
         var sql = Executable(F0);
 
@@ -113,10 +114,35 @@ public sealed class SeguridadAccesosT5ScriptTests
         Assert.True(exists > 0, "F0: no branch for an existing VEOLIA_SEG");
         var existingBranch = sql[exists..sql.IndexOf("END IF; END;", exists, StringComparison.Ordinal)];
 
-        Assert.Contains("'ALTER USER VEOLIA_SEG QUOTA UNLIMITED ON USERS'", existingBranch);
-        Assert.Contains("SELECT AUTHENTICATION_TYPE INTO v_autenticacion FROM DBA_USERS WHERE USERNAME = 'VEOLIA_SEG';", existingBranch);
-        Assert.Contains("IF v_autenticacion <> 'NONE' THEN", existingBranch);
+        Assert.Contains("SELECT AUTHENTICATION_TYPE, DEFAULT_TABLESPACE INTO v_autenticacion, v_tablespace FROM DBA_USERS WHERE USERNAME = 'VEOLIA_SEG';", existingBranch);
+        var authCheck = existingBranch.IndexOf("IF v_autenticacion <> 'NONE' THEN RAISE_APPLICATION_ERROR(-20701,", StringComparison.Ordinal);
+        var tablespaceCheck = existingBranch.IndexOf("IF v_tablespace <> 'USERS' THEN RAISE_APPLICATION_ERROR(-20702,", StringComparison.Ordinal);
+        var quota = existingBranch.IndexOf("'ALTER USER VEOLIA_SEG QUOTA UNLIMITED ON USERS'", StringComparison.Ordinal);
+        Assert.True(authCheck >= 0, "F0: no ORA-20701 for an existing account that is not NONE");
+        Assert.True(tablespaceCheck >= 0, "F0: no ORA-20702 for an existing account whose DEFAULT_TABLESPACE is not USERS");
+        Assert.True(quota > authCheck && quota > tablespaceCheck, "F0: ALTER USER must run only after both checks");
+        Assert.DoesNotContain("AVISO", sql);
         Assert.DoesNotContain("'CREATE USER ", existingBranch);
+    }
+
+    // L38: ALTER USER ... QUOTA changes the account (grants the quota again); it is not described as a read-only check.
+    [Fact]
+    public void F0_AndReadme_DescribeTheQuotaAlterUserAsAChange()
+    {
+        var prose = CommentProse(F0);
+        var order = Section(Readme(), "## Orden de ejecución");
+
+        Assert.DoesNotContain("ni se cambia", prose);
+        Assert.DoesNotContain("confirma", prose);
+        Assert.DoesNotContain("confirmada", Executable(F0));
+        Assert.Contains("ALTER USER VEOLIA_SEG QUOTA UNLIMITED ON USERS", prose);
+        Assert.Contains("vuelve a otorgar la cuota", prose);
+
+        Assert.DoesNotContain("confirma la cuota", order);
+        Assert.Contains("`ALTER USER VEOLIA_SEG QUOTA UNLIMITED ON USERS`", order);
+        Assert.Contains("vuelve a otorgar la cuota", order);
+        Assert.Contains("ORA-20701", order);
+        Assert.Contains("ORA-20702", order);
     }
 
     // L29/L30/L35: TARIFICADOR_ADMIN holds the ANY privileges through role DBA and only SELECT ANY TABLE directly.
@@ -512,7 +538,7 @@ public sealed class SeguridadAccesosT5ScriptTests
         Assert.Contains("[BITACORA-BD.md](BITACORA-BD.md)", readme);
 
         var errors = Section(readme, "## Si aparece un error ORA-");
-        foreach (var code in new[] { "ORA-20700", "ORA-20400", "ORA-20500", "ORA-20620", "ORA-20403", "ORA-20502", "ORA-20622", "ORA-00904",
+        foreach (var code in new[] { "ORA-20700", "ORA-20701", "ORA-20702", "ORA-20400", "ORA-20500", "ORA-20620", "ORA-20403", "ORA-20502", "ORA-20622", "ORA-00904",
                      "ORA-00955", "ORA-01031", "ORA-00959", "ORA-01950", "ORA-00054", "ORA-20601", "ORA-20621" })
         {
             // The code is listed in the first cell of a table row (several codes may share a row).
@@ -520,6 +546,8 @@ public sealed class SeguridadAccesosT5ScriptTests
         }
 
         Assert.Matches(@"\| ORA-01031 \|[^\n]*DELETE ANY TABLE", errors);
+        // L38/L39: the ORA-00955 row keeps a diagnostic query over both schemas.
+        Assert.Matches(@"\| ORA-00955 \|[^\n]*SELECT OWNER, OBJECT_NAME, OBJECT_TYPE FROM ALL_OBJECTS WHERE OWNER IN \('TARIFICADOR', 'VEOLIA_SEG'\) AND OBJECT_NAME LIKE '%AUGE%'", errors);
     }
 
     // L30: the local API connects as tarificador_admin (role DBA), so least privilege only holds for a TARIFICADOR connection.
@@ -531,6 +559,8 @@ public sealed class SeguridadAccesosT5ScriptTests
         Assert.Contains("TRUNCATE", section);
         Assert.Contains("triggers", section);
         Assert.Contains("ORA-01031", section);
+        // L39: without SELECT on the table Oracle answers ORA-00942, not ORA-01031.
+        Assert.Contains("ORA-00942", section);
         Assert.Contains("CURRENT_SCHEMA = TARIFICADOR", section);
     }
 
@@ -583,6 +613,30 @@ public sealed class SeguridadAccesosT5ScriptTests
         Assert.DoesNotContain("$2a$", bitacora);
         Assert.DoesNotContain("$2b$", bitacora);
         Assert.DoesNotContain("Password=", bitacora, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // L36-L51 key facts: every deployment script has a row of its real run on the test database as TARIFICADOR_ADMIN,
+    // the failed ORA-00922 attempt is recorded, and the test superadmin row never carries a password or hash.
+    [Fact]
+    public void Bitacora_RecordsTheDeploymentRunsOnTheTestDatabase()
+    {
+        var bitacora = Raw("BITACORA-BD.md");
+        var rows = bitacora.Split('\n').Where(line => line.StartsWith("| 2026-", StringComparison.Ordinal)).ToList();
+
+        foreach (var script in new[] { F0, SuperAdmin, Politica, Menu, LogAcceso, Fechas, Auditoria })
+        {
+            Assert.Contains(rows, line => line.Contains(script, StringComparison.Ordinal)
+                && line.Contains("`192.168.13.35:1521`", StringComparison.Ordinal)
+                && line.Contains($"| {AdminUser} |", StringComparison.Ordinal));
+        }
+
+        Assert.Contains(rows, line => line.Contains(SuperAdmin, StringComparison.Ordinal) && line.Contains("ORA-00922", StringComparison.Ordinal));
+        Assert.Contains(rows, line => line.Contains(LogAcceso, StringComparison.Ordinal) && line.Contains("COMMENT ON COLUMN", StringComparison.Ordinal)
+            && line.Contains("pendiente", StringComparison.OrdinalIgnoreCase));
+        var superadmin = Assert.Single(rows, line => line.Contains("superadmin.pruebas@veolia.test", StringComparison.Ordinal)
+            && line.Contains("SISU_ID 70", StringComparison.Ordinal));
+        Assert.Contains("104/104", superadmin);
+        Assert.DoesNotMatch(@"\$2[aby]?\$", bitacora);
     }
 
     // DBeaver Community (how the user runs them): connection TARIFICADOR_ADMIN, strip the SQL*Plus-only lines without

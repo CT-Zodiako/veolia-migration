@@ -3,7 +3,7 @@
 Scripts versionados de F2 (contraseñas seguras), F4 (logs de acceso), F5 (auditoría y fechas de usuario) y F6 (superadministrador). Ver `odd/tasks/seguridad.md` (T7, L35; esquema aparte de T5, L20).
 
 - Se ejecutan conectado como **TARIFICADOR_ADMIN**, el usuario administrador, uno por uno y en el orden de abajo. TARIFICADOR_ADMIN tiene el **rol DBA** (`USER_ROLE_PRIVS`, ver [BITACORA-BD.md](BITACORA-BD.md)), que ya incluye todos los privilegios que piden los scripts (verificación 3 de F0). Debe conservar ese rol (o esos privilegios) para ejecutarlos.
-- En SQL Developer: abrir cada archivo y usar **Run Script (F5)**. En DBeaver Community: ver la sección [DBeaver Community](#dbeaver-community).
+- En SQL Developer: abrir cada archivo y usar **Run Script (F5)**. En DBeaver Community: use las versiones de la carpeta [dbeaver/](dbeaver/), una sentencia por vez (sección "DBeaver: una sentencia por vez").
 - SQL Developer debe abrir los archivos como **UTF-8** (Tools > Preferences > Environment > Encoding = UTF-8, antes de abrirlos): el menú se crea con el nombre 'Módulo de Seguridad' y con otra codificación la tilde se guardaría mal.
 - Se recomienda ejecutarlos fuera del horario laboral: `F6-T1-SISU_SUPERADMIN.sql` y `F5-T4-SISU_FECHAS.sql` modifican `TARIFICADOR.AUGE_SISUSUARIO`, la tabla del login. Fijan `DDL_LOCK_TIMEOUT = 30`, así que esperan hasta 30 segundos a que terminen las transacciones en curso; si no lo logran fallan con ORA-00054 sin cambiar nada y se pueden volver a ejecutar.
 - Ningún script depende de `CURRENT_SCHEMA`: todos los nombres van calificados con su esquema.
@@ -27,7 +27,7 @@ En la base de pruebas ya se hizo el 2026-11-26 (ver [BITACORA-BD.md](BITACORA-BD
 
 ## Orden de ejecución
 
-1. `F0-T5-ESQUEMA_VEOLIA_SEG.sql`: crea la cuenta VEOLIA_SEG. En la base de pruebas ya existe (creada el 2026-11-26, ver [BITACORA-BD.md](BITACORA-BD.md)): F0 no la vuelve a crear, solo confirma la cuota y muestra su `AUTHENTICATION_TYPE` (con un AVISO si no es `NONE`). Revise sus verificaciones:
+1. `F0-T5-ESQUEMA_VEOLIA_SEG.sql`: crea la cuenta VEOLIA_SEG. En la base de pruebas ya existe (creada el 2026-11-26, ver [BITACORA-BD.md](BITACORA-BD.md)): F0 no la vuelve a crear. Comprueba que sea `AUTHENTICATION_TYPE = NONE` y `DEFAULT_TABLESPACE = USERS` (si no, falla con ORA-20701 u ORA-20702 sin cambiar nada) y luego ejecuta `ALTER USER VEOLIA_SEG QUOTA UNLIMITED ON USERS`, que vuelve a otorgar la cuota ilimitada en USERS: es un cambio en la cuenta, sin efecto si ya la tenía. Revise sus verificaciones:
    - 1: una fila con `AUTHENTICATION_TYPE = NONE` (cuenta sin contraseña) y `DEFAULT_TABLESPACE = USERS`; `ACCOUNT_STATUS = OPEN` es normal en esta cuenta. Si `AUTHENTICATION_TYPE` es otro valor, deténgase y envíe el resultado.
    - 2: cuota en el tablespace `USERS` (`MAX_BYTES = -1`, ilimitada).
    - 3 (privilegios que le faltan al usuario conectado): debe devolver 0 filas. Compara contra `SESSION_PRIVS`, los privilegios efectivos de la sesión, que incluyen los del rol DBA; no hace falta otorgar privilegios ANY sueltos.
@@ -49,7 +49,19 @@ Aplique los siete antes de desplegar la API de esta rama: sin los scripts de F5 
 
 **No ejecutar ahora**: `F4-T3-LOGACCESO_PURGA.sql`. Es la depuración manual de logs con 12 meses o más, conectado como TARIFICADOR_ADMIN sobre `VEOLIA_SEG.AUGE_LOGACCESO`; no corresponde hasta que existan registros vencidos y el cliente lo apruebe.
 
+## DBeaver: una sentencia por vez (carpeta dbeaver/)
+
+En la base de pruebas, ejecutar los scripts completos en DBeaver falló: ORA-00922 (el `ALTER SESSION` quedó unido al bloque PL/SQL), ORA-00933 (varios GRANT enviados juntos) y PLS-00103 (el bloque no compiló). Por eso la carpeta [dbeaver/](dbeaver/) tiene una versión de cada script de despliegue (`<script>.dbeaver.sql`) solo con sentencias simples, sin bloques anónimos ni comandos de SQL*Plus, con los mismos objetos, permisos y sinónimos que el script principal.
+
+- Regla: **una sentencia a la vez**. Ubique el cursor en la sentencia (o selecciónela completa) y pulse **Cmd/Ctrl+Enter**; no use Alt+X.
+- Los triggers (`CREATE OR REPLACE TRIGGER`) se seleccionan completos, hasta el `END;` final, y se ejecutan con Cmd/Ctrl+Enter. Si DBeaver muestra el diálogo de parámetros por `:OLD`, elija **Ignore**.
+- Estas versiones no comprueban nada por sí solas: ejecute primero sus consultas de comprobación previa. Si una sentencia de creación falla porque el objeto ya existe (ORA-00955, ORA-01430, ORA-02264), ese objeto ya estaba: siga con la siguiente.
+- `F4-T3-LOGACCESO_COMENTARIOS_PENDIENTES.dbeaver.sql`: los 4 `COMMENT ON COLUMN` de `VEOLIA_SEG.AUGE_LOGACCESO` que faltan en la base de pruebas (ver [BITACORA-BD.md](BITACORA-BD.md)).
+- `F6-T1-SEED_SUPERADMIN.sql` y `F4-T3-LOGACCESO_PURGA.sql` no tienen versión DBeaver.
+
 ## DBeaver Community
+
+Script completo con Alt+X (en la base de pruebas falló; prefiera la sección anterior):
 
 1. Abra el script con **File > Open File** y asócielo a la conexión del usuario **TARIFICADOR_ADMIN**, con el selector de conexión activa del editor SQL.
 2. Antes de ejecutar, borre del editor las líneas `SET SERVEROUTPUT ON` y `WHENEVER SQLERROR EXIT SQL.SQLCODE ROLLBACK` (son comandos de SQL*Plus/SQL Developer que DBeaver no reconoce), **y no guarde** el archivo: el cambio es solo para esa ejecución y el archivo versionado no cambia. No borre `ALTER SESSION SET DDL_LOCK_TIMEOUT = 30;`: es SQL normal y DBeaver la ejecuta.
@@ -75,7 +87,7 @@ DROP TABLE TARIFICADOR.BK_AUGE_USUAMENU_20261126 PURGE;
 
 La protección de mínimo privilegio solo aplica cuando la API se conecta como **TARIFICADOR**: en ese caso no puede modificar, borrar ni truncar los logs ni la auditoría, ni deshabilitar sus triggers. Si la API se conecta como TARIFICADOR_ADMIN (como en el entorno local de pruebas del 2026-11-26) u otro usuario con el rol DBA o privilegios ANY, esa protección no aplica: solo quedan los triggers `TRG_LOGACCESO_SOLO_INSERCION` y `TRG_AUDITORIA_SOLO_INSERCION`, que impiden UPDATE y DELETE pero no TRUNCATE ni deshabilitarlos. En ambos casos la aplicación funciona igual: con `CURRENT_SCHEMA = TARIFICADOR` (`backend/Veolia.Api/Shared/Data/OracleConnectionFactory.cs`) los nombres sin esquema se resuelven por los sinónimos de TARIFICADOR.
 
-Si la API se conecta como TARIFICADOR y aparece `ORA-01031: privilegios insuficientes` en logs, auditoría o política, faltan los permisos: revise las verificaciones de permisos del script correspondiente.
+Si la API se conecta como TARIFICADOR y aparece `ORA-01031: privilegios insuficientes` o `ORA-00942: la tabla o vista no existe` en logs, auditoría o política, faltan los permisos o el sinónimo (sin el permiso SELECT sobre la tabla Oracle responde ORA-00942, no ORA-01031): revise las verificaciones de permisos y sinónimos del script correspondiente.
 
 ## Si aparece un error ORA-
 
@@ -92,13 +104,14 @@ Errores esperables:
 | Error | Causa |
 |---|---|
 | ORA-20700 | No existe el esquema TARIFICADOR de la aplicación (F0 no creó nada): revise que está conectado a la base correcta. |
+| ORA-20701, ORA-20702 | VEOLIA_SEG ya existe pero no es una cuenta sin contraseña (`AUTHENTICATION_TYPE` distinto de `NONE`) o su `DEFAULT_TABLESPACE` no es `USERS`: F0 no cambió nada. Envíe la verificación 1 de F0. |
 | ORA-20400, ORA-20500, ORA-20620 | Falta VEOLIA_SEG: ejecutar primero `F0-T5-ESQUEMA_VEOLIA_SEG.sql`. |
 | ORA-20403, ORA-20502, ORA-20622 | TARIFICADOR ya tiene una tabla o secuencia con ese nombre (de un intento anterior); no se cambió nada. Envíe el resultado de la verificación 4 de F0. |
 | ORA-00904 `SISU_SUPERADMIN` | Falta `F6-T1-SISU_SUPERADMIN.sql` (por ejemplo, al cargar el superadministrador). |
-| ORA-00955 | Ya existe otro objeto con ese nombre (por ejemplo una tabla `BK_` creada antes): envíe la verificación 4 de F0. |
+| ORA-00955 | Ya existe otro objeto con ese nombre (por ejemplo una tabla `BK_` creada antes o un objeto de un intento anterior): envíe la verificación 4 de F0 y el resultado de `SELECT OWNER, OBJECT_NAME, OBJECT_TYPE FROM ALL_OBJECTS WHERE OWNER IN ('TARIFICADOR', 'VEOLIA_SEG') AND OBJECT_NAME LIKE '%AUGE%' ORDER BY OWNER, OBJECT_NAME;`. En las versiones de `dbeaver/` puede indicar solo que el objeto ya estaba creado. |
 | ORA-01031 | Al usuario conectado le falta un privilegio (¿está conectado como TARIFICADOR_ADMIN y conserva el rol DBA?): envíe la verificación 3 de F0 (incluye DELETE ANY TABLE, que solo necesita la depuración `F4-T3-LOGACCESO_PURGA.sql`). |
 | ORA-00959 | No existe el tablespace indicado: F0 usa `USERS`, el tablespace por defecto de TARIFICADOR. Envíe el resultado de `SELECT TABLESPACE_NAME FROM DBA_TABLESPACES;`. |
-| ORA-01950 | VEOLIA_SEG no tiene cuota en `USERS`: vuelva a ejecutar `F0-T5-ESQUEMA_VEOLIA_SEG.sql` (reafirma la cuota) y envíe su verificación 2. |
+| ORA-01950 | VEOLIA_SEG no tiene cuota en `USERS`: vuelva a ejecutar `F0-T5-ESQUEMA_VEOLIA_SEG.sql` (su `ALTER USER` vuelve a otorgar la cuota) y envíe su verificación 2. |
 | ORA-00054 | `TARIFICADOR.AUGE_SISUSUARIO` siguió ocupada más de 30 segundos: reintente fuera del horario laboral. |
 | ORA-20601, ORA-20602 | Carga del superadministrador: ya existe uno, o el `SISU_ID` no existe o está inactivo. |
 | ORA-20621 | El `MENU_ID` 205 ya lo usa otra opción de menú. |
