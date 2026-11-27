@@ -30,6 +30,13 @@ public static class AuditoriaTipos
     public const string RolAsignado = "ROL_ASIGNADO";
     public const string RolRetirado = "ROL_RETIRADO";
 
+    // F3 doble factor (odd/tasks/doble-factor.md T3, S7): written by SegundoFactorService through the repository
+    // transaction. Target = the user; actor = the user (activation, regeneration) or the admin (reset). Values
+    // are states or counts, never the secret or a code.
+    public const string SegundoFactorActivado = "SEGUNDO_FACTOR_ACTIVADO";
+    public const string SegundoFactorRestablecido = "SEGUNDO_FACTOR_RESTABLECIDO";
+    public const string CodigosRegenerados = "CODIGOS_REGENERADOS";
+
     private static readonly IReadOnlyDictionary<string, string> Etiquetas = new Dictionary<string, string>
     {
         [UsuarioCreado] = "Usuario creado",
@@ -50,7 +57,10 @@ public static class AuditoriaTipos
         [RolReactivado] = "Rol reactivado",
         [RolEliminado] = "Rol eliminado",
         [RolAsignado] = "Rol asignado al usuario",
-        [RolRetirado] = "Rol retirado del usuario"
+        [RolRetirado] = "Rol retirado del usuario",
+        [SegundoFactorActivado] = "Doble factor activado",
+        [SegundoFactorRestablecido] = "Doble factor restablecido",
+        [CodigosRegenerados] = "Códigos de recuperación regenerados"
     };
 
     public static IReadOnlyList<string> Todos { get; } = Etiquetas.Keys.ToList();

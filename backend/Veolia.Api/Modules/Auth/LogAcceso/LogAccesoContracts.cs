@@ -11,10 +11,20 @@ public static class LogAccesoEventos
 
     public static readonly IReadOnlyList<string> Todos = [Login, Logout];
 
-    // Extension point for F3 (RF-F4-4, waits for D5/D7/D8): the 2FA events (activación, desactivación,
-    // regeneración de códigos, uso de código de recuperación, restablecimiento por el administrador,
-    // limitación de intentos) are added here as new LOAC_EVENTO values and written through
-    // ILogAccesoRegistrador like login/logout; the table needs no change.
+    // F3 doble factor (RF-F4-4; odd/tasks/doble-factor.md T3; names documented in the header of
+    // Database/SeguridadAccesos/F3-T2-SEGUNDO_FACTOR.sql, no table change). Written through ILogAccesoRegistrador
+    // by the login flow (T4); not yet in Todos (the log filter and its message still list LOGIN/LOGOUT only).
+    public const string SegundoFactor = "SEGUNDO_FACTOR";
+    public const string SegundoFactorActivado = "SEGUNDO_FACTOR_ACTIVADO";
+    public const string SegundoFactorDesactivado = "SEGUNDO_FACTOR_DESACTIVADO";
+    public const string SegundoFactorRestablecido = "SEGUNDO_FACTOR_RESTABLECIDO";
+    public const string CodigosRegenerados = "CODIGOS_REGENERADOS";
+    public const string CodigoRecuperacion = "CODIGO_RECUPERACION";
+    public const string BloqueoSegundoFactor = "BLOQUEO_SEGUNDO_FACTOR";
+
+    /// <summary>The F3 events, in the order of the script header.</summary>
+    public static readonly IReadOnlyList<string> SegundoFactorTodos =
+        [SegundoFactor, SegundoFactorActivado, SegundoFactorDesactivado, SegundoFactorRestablecido, CodigosRegenerados, CodigoRecuperacion, BloqueoSegundoFactor];
 }
 
 /// <summary>AUGE_LOGACCESO.LOAC_RESULTADO (CHECK constraint EXITOSO | FALLIDO).</summary>
@@ -34,8 +44,10 @@ public static class LogAccesoMotivos
     public const string UsuarioInactivo = "USUARIO_INACTIVO";
     public const string SistemaNoAsignado = "SISTEMA_NO_ASIGNADO";
 
-    // Reserved for F3 (RF-F4-2 "segundo factor inválido"): written once 2FA exists.
+    // F3 (RF-F4-2 "segundo factor inválido", odd/tasks/doble-factor.md T3): written by the login flow (T4).
     public const string SegundoFactorInvalido = "SEGUNDO_FACTOR_INVALIDO";
+    public const string CodigoRecuperacionInvalido = "CODIGO_RECUPERACION_INVALIDO";
+    public const string SegundoFactorBloqueado = "SEGUNDO_FACTOR_BLOQUEADO";
 
     /// <summary>Every known reason, in the order the superadmin panel lists them.</summary>
     public static readonly IReadOnlyList<string> Todos = [ClaveIncorrecta, UsuarioInexistente, UsuarioInactivo, SistemaNoAsignado, SegundoFactorInvalido];
@@ -58,6 +70,8 @@ public static class LogAccesoMotivos
         UsuarioInactivo => "Usuario inactivo",
         SistemaNoAsignado => "Sistema no asignado",
         SegundoFactorInvalido => "Segundo factor inválido",
+        CodigoRecuperacionInvalido => "Código de recuperación inválido",
+        SegundoFactorBloqueado => "Segundo factor bloqueado por intentos",
         _ => motivo
     };
 }

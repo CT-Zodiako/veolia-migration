@@ -1,0 +1,236 @@
+using System.Data;
+using System.Data.Common;
+using Dapper;
+using Oracle.ManagedDataAccess.Client;
+using Veolia.Api.Infrastructure.Auth;
+using Veolia.Api.Infrastructure.Data;
+using Veolia.Api.Modules.Auth.Auditoria;
+
+namespace Veolia.Api.Modules.Auth.SegundoFactor;
+
+/// <summary>
+/// AUGE_SEGUNDOFACTOR and AUGE_CODIGORECUPERACION (Database/SeguridadAccesos/F3-T2-SEGUNDO_FACTOR.sql),
+/// reached unqualified through the TARIFICADOR synonyms; values only as bind variables. Every change runs
+/// in one transaction that first locks the user's row (<c>SELECT … FOR UPDATE</c>): all operations of a user
+/// take that lock before touching attempts, last step or recovery codes, so they are serialized. The
+/// informative dates (alta, confirmación, uso, creación) use the database clock (SYSTIMESTAMP); the lockout
+/// dates are written from the API clock by <see cref="SegundoFactorService"/>, which is the only one that
+/// compares them.
+/// </summary>
+public class SegundoFactorRepository(IOracleConnectionFactory connectionFactory, ILogger<SegundoFactorRepository> logger, OnceWarningLatch avisoScriptFaltante) : ISegundoFactorRepository
+{
+    private static readonly OnceWarningLatch AvisoProceso = new();
+
+    public SegundoFactorRepository(IOracleConnectionFactory connectionFactory, ILogger<SegundoFactorRepository> logger)
+        : this(connectionFactory, logger, AvisoProceso)
+    {
+    }
+
+    // ORA-00942 table / ORA-02289 sequence missing: F3-T2-SEGUNDO_FACTOR.sql not applied. ORA-00001: two
+    // first enrolments inserted the same SISU_ID.
+    private const int TablaInexistenteOraCode = 942;
+    private const int SecuenciaInexistenteOraCode = 2289;
+    private const int ClaveDuplicadaOraCode = 1;
+
+    public const string SelectSql = @"
+SELECT SISU_ID, SEFA_SECRETO, SEFA_ESTADO, SEFA_ULTIMO_PASO, SEFA_INTENTOS_FALLIDOS, SEFA_FECHA_ULTIMO_FALLO, SEFA_BLOQUEADO_HASTA
+FROM AUGE_SEGUNDOFACTOR
+WHERE SISU_ID = :sisuId";
+
+    private const string InsertarPendienteSql = @"
+INSERT INTO AUGE_SEGUNDOFACTOR (SISU_ID, SEFA_SECRETO, SEFA_ESTADO, SEFA_FECHA_ALTA, SEFA_INTENTOS_FALLIDOS)
+VALUES (:sisuId, :secreto, 0, SYSTIMESTAMP, 0)";
+
+    // Only a pending row: an active enrolment is never overwritten.
+    private const string ReemplazarPendienteSql = @"
+UPDATE AUGE_SEGUNDOFACTOR
+SET SEFA_SECRETO = :secreto, SEFA_FECHA_ALTA = SYSTIMESTAMP, SEFA_ULTIMO_PASO = NULL
+WHERE SISU_ID = :sisuId AND SEFA_ESTADO = 0";
+
+    private const string ActivarSql = @"
+UPDATE AUGE_SEGUNDOFACTOR
+SET SEFA_ESTADO = 1, SEFA_FECHA_CONFIRMACION = SYSTIMESTAMP, SEFA_ULTIMO_PASO = :paso,
+    SEFA_INTENTOS_FALLIDOS = 0, SEFA_FECHA_ULTIMO_FALLO = NULL, SEFA_BLOQUEADO_HASTA = NULL
+WHERE SISU_ID = :sisuId AND SEFA_ESTADO = 0";
+
+    private const string AciertoTotpSql = @"
+UPDATE AUGE_SEGUNDOFACTOR
+SET SEFA_ULTIMO_PASO = :paso, SEFA_INTENTOS_FALLIDOS = 0, SEFA_FECHA_ULTIMO_FALLO = NULL, SEFA_BLOQUEADO_HASTA = NULL
+WHERE SISU_ID = :sisuId";
+
+    private const string AciertoSql = @"
+UPDATE AUGE_SEGUNDOFACTOR
+SET SEFA_INTENTOS_FALLIDOS = 0, SEFA_FECHA_ULTIMO_FALLO = NULL, SEFA_BLOQUEADO_HASTA = NULL
+WHERE SISU_ID = :sisuId";
+
+    private const string FalloSql = @"
+UPDATE AUGE_SEGUNDOFACTOR
+SET SEFA_INTENTOS_FALLIDOS = :intentos, SEFA_FECHA_ULTIMO_FALLO = :fechaFallo, SEFA_BLOQUEADO_HASTA = :bloqueadoHasta
+WHERE SISU_ID = :sisuId";
+
+    private const string CodigosSql = @"
+SELECT CORE_ID, CORE_HASH, CORE_USADO
+FROM AUGE_CODIGORECUPERACION
+WHERE SISU_ID = :sisuId
+ORDER BY CORE_ID";
+
+    private const string MarcarUsadoSql = @"
+UPDATE AUGE_CODIGORECUPERACION
+SET CORE_USADO = 1, CORE_FECHA_USO = SYSTIMESTAMP
+WHERE CORE_ID = :id AND SISU_ID = :sisuId AND CORE_USADO = 0";
+
+    private const string BorrarCodigosSql = "DELETE FROM AUGE_CODIGORECUPERACION WHERE SISU_ID = :sisuId";
+
+    private const string InsertarCodigoSql = @"
+INSERT INTO AUGE_CODIGORECUPERACION (CORE_ID, SISU_ID, CORE_HASH, CORE_USADO, CORE_FECHA_CREACION)
+VALUES (SAUGE_CODIGORECUPERACION.NEXTVAL, :sisuId, :hash, 0, SYSTIMESTAMP)";
+
+    private const string BorrarSql = "DELETE FROM AUGE_SEGUNDOFACTOR WHERE SISU_ID = :sisuId";
+
+    public async Task<SegundoFactorFila?> LeerAsync(long sisuId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var connection = await AbrirAsync(cancellationToken);
+            var fila = await connection.QueryFirstOrDefaultAsync(new CommandDefinition(SelectSql, new { sisuId }, cancellationToken: cancellationToken));
+            return fila is null ? null : Mapear(fila);
+        }
+        catch (OracleException ex) when (ex.Number is TablaInexistenteOraCode or SecuenciaInexistenteOraCode)
+        {
+            AvisarScriptFaltante(ex);
+            throw;
+        }
+    }
+
+    public async Task<T> EnTransaccionAsync<T>(long sisuId, Func<ISegundoFactorTransaccion, SegundoFactorFila?, Task<T>> operacion, CancellationToken cancellationToken)
+    {
+        try
+        {
+            try
+            {
+                return await EjecutarAsync(sisuId, operacion, cancellationToken);
+            }
+            catch (OracleException ex) when (ex.Number == ClaveDuplicadaOraCode)
+            {
+                // A concurrent first enrolment inserted the row after our read (a missing row cannot be locked):
+                // everything was rolled back; once more, the row now exists and is locked.
+                return await EjecutarAsync(sisuId, operacion, cancellationToken);
+            }
+        }
+        catch (OracleException ex) when (ex.Number is TablaInexistenteOraCode or SecuenciaInexistenteOraCode)
+        {
+            AvisarScriptFaltante(ex);
+            throw;
+        }
+    }
+
+    private async Task<T> EjecutarAsync<T>(long sisuId, Func<ISegundoFactorTransaccion, SegundoFactorFila?, Task<T>> operacion, CancellationToken cancellationToken)
+    {
+        using var connection = await AbrirAsync(cancellationToken);
+        using var transaction = connection.BeginTransaction();
+
+        var fila = await connection.QueryFirstOrDefaultAsync(
+            new CommandDefinition(SelectSql + "\nFOR UPDATE", new { sisuId }, transaction, cancellationToken: cancellationToken));
+        var resultado = await operacion(new Transaccion(connection, transaction, sisuId, logger, cancellationToken), fila is null ? null : Mapear(fila));
+
+        transaction.Commit();
+        return resultado;
+    }
+
+    private void AvisarScriptFaltante(OracleException ex)
+    {
+        if (avisoScriptFaltante.TryFire())
+        {
+            logger.LogWarning(ex,
+                "Las tablas del doble factor no están instaladas (ORA-{Codigo:00000}): aplique el script Database/SeguridadAccesos/F3-T2-SEGUNDO_FACTOR.sql. Mientras tanto el enrolamiento y la verificación del segundo factor fallan. Este aviso se registra una sola vez por proceso.",
+                ex.Number);
+        }
+    }
+
+    private static SegundoFactorFila Mapear(dynamic fila)
+    {
+        var valores = (IDictionary<string, object?>)fila;
+        return new SegundoFactorFila(
+            Convert.ToInt64(valores["SISU_ID"]),
+            Convert.ToString(valores["SEFA_SECRETO"]) ?? string.Empty,
+            Convert.ToInt32(valores["SEFA_ESTADO"]),
+            valores["SEFA_ULTIMO_PASO"] is null ? null : Convert.ToInt64(valores["SEFA_ULTIMO_PASO"]),
+            valores["SEFA_INTENTOS_FALLIDOS"] is null ? 0 : Convert.ToInt32(valores["SEFA_INTENTOS_FALLIDOS"]),
+            valores["SEFA_FECHA_ULTIMO_FALLO"] is null ? null : Convert.ToDateTime(valores["SEFA_FECHA_ULTIMO_FALLO"]),
+            valores["SEFA_BLOQUEADO_HASTA"] is null ? null : Convert.ToDateTime(valores["SEFA_BLOQUEADO_HASTA"]));
+    }
+
+    private async Task<IDbConnection> AbrirAsync(CancellationToken cancellationToken)
+    {
+        var connection = connectionFactory.CreateConnection();
+        try
+        {
+            if (connection is DbConnection dbConnection)
+            {
+                await dbConnection.OpenAsync(cancellationToken);
+            }
+            else
+            {
+                connection.Open();
+            }
+
+            return connection;
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+    }
+
+    private sealed class Transaccion(IDbConnection connection, IDbTransaction transaction, long sisuId, ILogger logger, CancellationToken cancellationToken) : ISegundoFactorTransaccion
+    {
+        public Task InsertarPendienteAsync(string secretoCifrado) => Ejecutar(InsertarPendienteSql, new { sisuId, secreto = secretoCifrado });
+
+        public Task ReemplazarPendienteAsync(string secretoCifrado) => Ejecutar(ReemplazarPendienteSql, new { secreto = secretoCifrado, sisuId });
+
+        public Task ActivarAsync(long paso) => Ejecutar(ActivarSql, new { paso, sisuId });
+
+        public Task RegistrarAciertoAsync(long? paso)
+            => paso is { } valor ? Ejecutar(AciertoTotpSql, new { paso = valor, sisuId }) : Ejecutar(AciertoSql, new { sisuId });
+
+        public Task RegistrarFalloAsync(int intentos, DateTime fechaFallo, DateTime? bloqueadoHasta)
+            => Ejecutar(FalloSql, new { intentos, fechaFallo, bloqueadoHasta, sisuId });
+
+        public async Task<IReadOnlyList<CodigoRecuperacionFila>> LeerCodigosAsync()
+        {
+            var filas = await connection.QueryAsync(new CommandDefinition(CodigosSql, new { sisuId }, transaction, cancellationToken: cancellationToken));
+            return filas.Select(fila =>
+            {
+                var valores = (IDictionary<string, object?>)fila;
+                return new CodigoRecuperacionFila(
+                    Convert.ToInt64(valores["CORE_ID"]),
+                    Convert.ToString(valores["CORE_HASH"]) ?? string.Empty,
+                    valores["CORE_USADO"] is not null && Convert.ToInt32(valores["CORE_USADO"]) == 1);
+            }).ToList();
+        }
+
+        public Task MarcarCodigoUsadoAsync(long codigoId) => Ejecutar(MarcarUsadoSql, new { id = codigoId, sisuId });
+
+        public async Task ReemplazarCodigosAsync(IReadOnlyList<string> hashes)
+        {
+            await Ejecutar(BorrarCodigosSql, new { sisuId });
+            foreach (var hash in hashes)
+            {
+                await Ejecutar(InsertarCodigoSql, new { sisuId, hash });
+            }
+        }
+
+        // FK_CORE_SEFA has no cascade: codes first, then the enrolment row.
+        public async Task EliminarAsync()
+        {
+            await Ejecutar(BorrarCodigosSql, new { sisuId });
+            await Ejecutar(BorrarSql, new { sisuId });
+        }
+
+        public Task AuditarAsync(RegistroAuditoria registro) => AuditoriaEscritura.InsertarAsync(connection, transaction, registro, logger, cancellationToken);
+
+        private Task<int> Ejecutar(string sql, object parametros)
+            => connection.ExecuteAsync(new CommandDefinition(sql, parametros, transaction, cancellationToken: cancellationToken));
+    }
+}
