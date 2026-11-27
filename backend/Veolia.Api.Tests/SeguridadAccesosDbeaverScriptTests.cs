@@ -24,6 +24,8 @@ public sealed class SeguridadAccesosDbeaverScriptTests
         "F1-T2-ROLES.sql", "F1-T2b-MENU_ROLES.sql",
         // T9 (S2, S6): optional deactivation of menu 205.
         "F2-T9-MENU_205_DESACTIVAR.sql",
+        // odd/tasks/doble-factor.md T2: second-factor tables in VEOLIA_SEG.
+        "F3-T2-SEGUNDO_FACTOR.sql",
     ];
 
     public static TheoryData<string> MainScripts() => new(Deployment);
