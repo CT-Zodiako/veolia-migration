@@ -12,6 +12,7 @@ using Veolia.Api.Modules.Auth.Asignaciones;
 using Veolia.Api.Modules.Auth.Login;
 using Veolia.Api.Modules.Auth.LogAcceso;
 using Veolia.Api.Modules.Auth.Menu;
+using Veolia.Api.Modules.Auth.SegundoFactor;
 using Veolia.Api.Modules.Auth.Seguridad;
 using Veolia.Api.Modules.Auth.SuperAdmin;
 using Veolia.Api.Modules.Auth.Roles;
@@ -35,6 +36,9 @@ public sealed class AuthApiSmokeFactory : WebApplicationFactory<Program>
     internal StubPoliticaClaveRepository PoliticaClaveRepository { get; } = new();
     internal StubLogAccesoRepository LogAccesoRepository { get; } = new();
     internal StubRolesRepository RolesRepository { get; } = new();
+
+    /// <summary>F3 (odd/tasks/doble-factor.md T4): second-factor rows read by validate-credentials and the step routes.</summary>
+    internal SegundoFactorRepositorioMemoria SegundoFactorRepository { get; } = new();
 
     /// <summary>F5: "{operation}:actor={sisuId}" for every audited change the stubs receive (the audit "quién").</summary>
     internal ConcurrentQueue<string> Actores { get; } = new();
@@ -77,6 +81,9 @@ public sealed class AuthApiSmokeFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<IRolesRepository>();
             services.AddSingleton<IRolesRepository>(RolesRepository);
+
+            services.RemoveAll<ISegundoFactorRepository>();
+            services.AddSingleton<ISegundoFactorRepository>(SegundoFactorRepository);
 
             services.RemoveAll<IAsignacionesRepository>();
             services.AddSingleton<IAsignacionesRepository>(AsignacionesRepository);
@@ -141,7 +148,7 @@ internal sealed class SqliteOracleConnectionFactory : IOracleConnectionFactory
     public IDbConnection CreateConnection() => new SqliteConnection(connectionString);
 }
 
-internal sealed class StubLoginRepository : ILoginRepository
+internal sealed class StubLoginRepository : ILoginRepository, ILoginMotivoRepository
 {
     private readonly IOracleConnectionFactory connectionFactory;
 
@@ -155,6 +162,13 @@ internal sealed class StubLoginRepository : ILoginRepository
             new Dictionary<string, object> { ["SIST_ID"] = 10, ["SIST_NOMBRE"] = "Operaciones" }
         ]);
 
+    // T4 (doble-factor): validate-credentials must say who passed so the second-factor step is bound to that user.
+    public async Task<Veolia.Api.Modules.Auth.ValidacionCredencialesResult> ValidarCredencialesAsync(string correo, string pass, CancellationToken cancellationToken)
+        => new(await ValidateCredentialsAsync(correo, pass, cancellationToken), null, SisuIdDe(correo), correo);
+
+    internal static long SisuIdDe(string correo)
+        => string.Equals(correo, AuthApiSmokeFactory.SuperAdminCorreo, StringComparison.OrdinalIgnoreCase) ? TestJwt.SuperAdminSisuId : TestJwt.AdminSisuId;
+
     public Task<IReadOnlyList<object>> GetSistemasByCorreoAsync(string correo, CancellationToken cancellationToken)
         => Task.FromResult<IReadOnlyList<object>>([
             new Dictionary<string, object> { ["SIST_ID"] = 10, ["SIST_NOMBRE"] = "Operaciones" }
@@ -167,9 +181,7 @@ internal sealed class StubLoginRepository : ILoginRepository
             // Same shape as LoginRepository (Dictionary<string, object?>) so the controller can enrich it.
             new Dictionary<string, object?>
             {
-                ["SISU_ID"] = string.Equals(correo, AuthApiSmokeFactory.SuperAdminCorreo, StringComparison.OrdinalIgnoreCase)
-                    ? TestJwt.SuperAdminSisuId
-                    : TestJwt.AdminSisuId,
+                ["SISU_ID"] = SisuIdDe(correo),
                 ["SISU_NOMBRE"] = "Ada",
                 ["SISU_APELLIDO"] = "Lovelace",
                 ["SISU_CORREO"] = correo

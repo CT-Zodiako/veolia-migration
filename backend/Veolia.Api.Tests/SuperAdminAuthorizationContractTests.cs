@@ -91,7 +91,8 @@ public sealed class SuperAdminAuthorizationContractTests(AuthApiSmokeFactory fac
     public async Task Login_SuperAdmin_ReturnsEsSuperAdminTrue()
     {
         var response = await client.PostAsJsonAsync("/api/v1/auth/login",
-            new { correo = AuthApiSmokeFactory.SuperAdminCorreo, pass = "secret", idSistema = 10 });
+            new { correo = AuthApiSmokeFactory.SuperAdminCorreo, pass = "secret", idSistema = 10,
+                segundoFactorToken = SegundoFactorPrueba.Comprobante(factory.Services, TestJwt.SuperAdminSisuId) });
         var usuario = (await ReadJsonAsync(response)).GetProperty("usuario");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -104,7 +105,8 @@ public sealed class SuperAdminAuthorizationContractTests(AuthApiSmokeFactory fac
     public async Task Login_AdminWithoutFlag_KeepsExistingFieldsAndEsSuperAdminFalse()
     {
         var response = await client.PostAsJsonAsync("/api/v1/auth/login",
-            new { correo = "ada@veolia.com", pass = "secret", idSistema = 10 });
+            new { correo = "ada@veolia.com", pass = "secret", idSistema = 10,
+                segundoFactorToken = SegundoFactorPrueba.Comprobante(factory.Services, TestJwt.AdminSisuId) });
         var payload = await ReadJsonAsync(response);
         var usuario = payload.GetProperty("usuario");
 

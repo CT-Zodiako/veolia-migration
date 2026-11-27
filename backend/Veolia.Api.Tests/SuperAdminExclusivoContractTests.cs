@@ -64,6 +64,12 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
             "POST api/v1/auth/getGeneralMenuTree",
             "POST api/v1/auth/getUserMenu",
             "POST api/v1/auth/login",
+            // odd/tasks/doble-factor.md T4 (S3): superadmins go through the second-factor login steps too.
+            "GET api/v1/auth/segundoFactor/estado",
+            "POST api/v1/auth/segundoFactor/enrolamiento/confirmar",
+            "POST api/v1/auth/segundoFactor/enrolamiento/iniciar",
+            "POST api/v1/auth/segundoFactor/recuperacion",
+            "POST api/v1/auth/segundoFactor/verificar",
             "POST api/v1/auth/logout",
             "POST api/v1/auth/setChangePass",
             "POST api/v1/auth/superadmin/desactivar",
@@ -188,10 +194,13 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
     {
         var validate = await client.PostAsJsonAsync("/api/v1/auth/validate-credentials",
             new { correo = AuthApiSmokeFactory.SuperAdminCorreo, pass = "secret" });
+        // T4 (doble-factor): the superadmin gets the pending second-factor step too; the session needs the proof.
         var login = await client.PostAsJsonAsync("/api/v1/auth/login",
-            new { correo = AuthApiSmokeFactory.SuperAdminCorreo, pass = "secret", idSistema = 10 });
+            new { correo = AuthApiSmokeFactory.SuperAdminCorreo, pass = "secret", idSistema = 10,
+                segundoFactorToken = SegundoFactorPrueba.Comprobante(factory.Services, TestJwt.SuperAdminSisuId) });
 
         Assert.Equal(HttpStatusCode.OK, validate.StatusCode);
+        Assert.True((await ReadJsonAsync(validate)).GetProperty("segundoFactor").GetProperty("requiereEnrolamiento").GetBoolean());
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
         Assert.True((await ReadJsonAsync(login)).GetProperty("usuario").GetProperty("esSuperAdmin").GetBoolean());
     }

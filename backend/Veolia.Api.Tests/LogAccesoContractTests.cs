@@ -31,6 +31,9 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
     private const string UserAgent = "VeoliaTest/1.0 (contract)";
     private static readonly string Pass = TestPasswords.Compliant();
 
+    // T4 (doble-factor): host of each client built here, to give its login a second-factor proof.
+    private readonly ConcurrentDictionary<HttpClient, IServiceProvider> hosts = new();
+
     // ---------- Writes (RF-F4-1, -2, -3, -5, -6, RF-F6-7) ----------
 
     // Criterio: login correcto -> registro "exitoso" con fecha-hora, usuario, IP y user-agent.
@@ -39,7 +42,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
     {
         var (client, log, _) = Build();
 
-        var response = await PostAsync(client, "/api/v1/auth/login", new { correo = "ok@veolia.com", pass = Pass, idSistema = 1 });
+        var response = await PostAsync(client, "/api/v1/auth/login", Login(client, "ok@veolia.com", TestJwt.AdminSisuId));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var registro = Assert.Single(log.Registros);
@@ -53,7 +56,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
     {
         var (client, log, _) = Build();
 
-        var response = await PostAsync(client, "/api/v1/auth/login", new { correo = AuthApiSmokeFactory.SuperAdminCorreo, pass = Pass, idSistema = 1 });
+        var response = await PostAsync(client, "/api/v1/auth/login", Login(client, AuthApiSmokeFactory.SuperAdminCorreo, TestJwt.SuperAdminSisuId));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var registro = Assert.Single(log.Registros);
@@ -102,7 +105,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
     {
         var (client, log, _) = Build();
 
-        var response = await PostAsync(client, "/api/v1/auth/login", new { correo = "sinsistema@veolia.com", pass = Pass, idSistema = 9 });
+        var response = await PostAsync(client, "/api/v1/auth/login", Login(client, "sinsistema@veolia.com", 202, idSistema: 9));
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         var registro = Assert.Single(log.Registros);
@@ -191,8 +194,8 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         var (normal, _, _) = Build();
         var (failing, _, logs) = Build(new ThrowingLogAccesoRepository());
 
-        var expected = await PostAsync(normal, "/api/v1/auth/login", new { correo = "ok@veolia.com", pass = Pass, idSistema = 1 });
-        var actual = await PostAsync(failing, "/api/v1/auth/login", new { correo = "ok@veolia.com", pass = Pass, idSistema = 1 });
+        var expected = await PostAsync(normal, "/api/v1/auth/login", Login(normal, "ok@veolia.com", TestJwt.AdminSisuId));
+        var actual = await PostAsync(failing, "/api/v1/auth/login", Login(failing, "ok@veolia.com", TestJwt.AdminSisuId));
 
         Assert.Equal(HttpStatusCode.OK, actual.StatusCode);
         Assert.Equal(await expected.Content.ReadAsStringAsync(), await actual.Content.ReadAsStringAsync());
@@ -388,7 +391,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
     [InlineData("horaDesde=9&horaHasta=8", "La hora inicial debe ser anterior o igual a la hora final")]
     [InlineData("sistema=0", "El sistema debe ser un número entero positivo")]
     [InlineData("tipoUsuario=admin", "El tipo de usuario debe ser todos, superadmin o normal")]
-    [InlineData("evento=BORRADO", "El evento debe ser LOGIN o LOGOUT")]
+    [InlineData("evento=BORRADO", "El evento debe ser LOGIN, LOGOUT, SEGUNDO_FACTOR, SEGUNDO_FACTOR_ACTIVADO, SEGUNDO_FACTOR_DESACTIVADO, SEGUNDO_FACTOR_RESTABLECIDO, CODIGOS_REGENERADOS, CODIGO_RECUPERACION o BLOQUEO_SEGUNDO_FACTOR")]
     [InlineData("sisuId=abc", "El usuario debe ser un número entero positivo")]
     [InlineData("sisuId=0", "El usuario debe ser un número entero positivo")]
     [InlineData("orden=ip", "El orden debe ser fecha, sistema, usuario o resultado")]
@@ -499,9 +502,10 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
             var (normal, _, _) = Build();
             var (blocking, _, logs) = Build(new BlockingLogAccesoRepository(liberar), budget: TimeSpan.FromMilliseconds(100));
 
-            var expected = await PostAsync(normal, "/api/v1/auth/login", new { correo = "ok@veolia.com", pass = Pass, idSistema = 1 });
+            var expected = await PostAsync(normal, "/api/v1/auth/login", Login(normal, "ok@veolia.com", TestJwt.AdminSisuId));
+            var comprobante = Login(blocking, "ok@veolia.com", TestJwt.AdminSisuId);
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            var actual = await PostAsync(blocking, "/api/v1/auth/login", new { correo = "ok@veolia.com", pass = Pass, idSistema = 1 });
+            var actual = await PostAsync(blocking, "/api/v1/auth/login", comprobante);
             watch.Stop();
 
             Assert.Equal(HttpStatusCode.OK, actual.StatusCode);
@@ -567,7 +571,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         var stub = logRepository as StubLogAccesoRepository ?? new StubLogAccesoRepository();
         var repository = logRepository ?? stub;
         var logs = new CapturingLoggerProvider();
-        var client = factory.WithWebHostBuilder(builder =>
+        var app = factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureLogging(logging => logging.AddProvider(logs));
             builder.ConfigureServices(services =>
@@ -584,10 +588,16 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
                         sp.GetRequiredService<ILogAccesoRepository>(), sp.GetRequiredService<ILogger<LogAccesoRegistrador>>(), tiempo));
                 }
             });
-        }).CreateClient();
+        });
+        var client = app.CreateClient();
+        hosts[client] = app.Services;
 
         return (client, stub, logs);
     }
+
+    /// <summary>Login body with a second-factor proof of <paramref name="sisuId"/> from that client's host (T4).</summary>
+    private object Login(HttpClient client, string correo, long sisuId, int idSistema = 1)
+        => new { correo, pass = Pass, idSistema, segundoFactorToken = SegundoFactorPrueba.Comprobante(hosts[client], sisuId) };
 
     private static IReadOnlyList<LogEntry> RegistradorWarnings(CapturingLoggerProvider logs)
         => logs.Entries.Where(e => e.Category == typeof(LogAccesoRegistrador).FullName && e.Level >= LogLevel.Warning).ToList();
@@ -708,11 +718,12 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
             _ => (null, null)
         };
 
+        // T4 (doble-factor): a success also says who passed (the second-factor step is bound to that user).
         public Task<ValidacionCredencialesResult> ValidarCredencialesAsync(string correo, string pass, CancellationToken cancellationToken)
         {
             var (motivo, sisuId) = Outcome(correo);
             return Task.FromResult(motivo is null
-                ? new ValidacionCredencialesResult([new Dictionary<string, object> { ["SIST_ID"] = 1, ["SIST_NOMBRE"] = "Regulator" }])
+                ? new ValidacionCredencialesResult([new Dictionary<string, object> { ["SIST_ID"] = 1, ["SIST_NOMBRE"] = "Regulator" }], null, TestJwt.AdminSisuId)
                 : new ValidacionCredencialesResult(null, motivo, sisuId));
         }
 

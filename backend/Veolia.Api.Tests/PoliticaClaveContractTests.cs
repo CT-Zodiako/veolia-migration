@@ -220,7 +220,8 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
         var callsBefore = factory.PoliticaClaveRepository.Calls.Count;
 
         var response = await client.PostAsJsonAsync("/api/v1/auth/login",
-            new { correo = "antiguo@veolia.com", pass = TestPasswords.LettersOnly(4), idSistema = 1 });
+            new { correo = "antiguo@veolia.com", pass = TestPasswords.LettersOnly(4), idSistema = 1,
+                segundoFactorToken = SegundoFactorPrueba.Comprobante(factory.Services, TestJwt.AdminSisuId) });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(callsBefore, factory.PoliticaClaveRepository.Calls.Count);

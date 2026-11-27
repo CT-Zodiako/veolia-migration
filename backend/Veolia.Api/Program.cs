@@ -125,10 +125,18 @@ app.UseCors("FrontendPolicy");
 // and aps/usuarioPorAPS anonymous (S10), plus Reliquidaciones and SUI853; all of them require a
 // token now. User-management endpoints additionally require the user-admin permission
 // (IUserAdminAuthorization).
+// F3 (odd/tasks/doble-factor.md T4): the second-factor steps run before any session exists. They are not
+// open: each one requires the short-lived pending token issued by validate-credentials (x-segundo-factor-token,
+// SegundoFactorSesiones), which this middleware never accepts as a session token.
 var anonymousApiRoutes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
 {
     "/api/v1/auth/login",
-    "/api/v1/auth/validate-credentials"
+    "/api/v1/auth/validate-credentials",
+    "/api/v1/auth/segundoFactor/estado",
+    "/api/v1/auth/segundoFactor/enrolamiento/iniciar",
+    "/api/v1/auth/segundoFactor/enrolamiento/confirmar",
+    "/api/v1/auth/segundoFactor/verificar",
+    "/api/v1/auth/segundoFactor/recuperacion"
 };
 
 app.UseWhen(

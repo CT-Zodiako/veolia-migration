@@ -9,11 +9,10 @@ public static class LogAccesoEventos
     public const string Login = "LOGIN";
     public const string Logout = "LOGOUT";
 
-    public static readonly IReadOnlyList<string> Todos = [Login, Logout];
-
     // F3 doble factor (RF-F4-4; odd/tasks/doble-factor.md T3; names documented in the header of
     // Database/SeguridadAccesos/F3-T2-SEGUNDO_FACTOR.sql, no table change). Written through ILogAccesoRegistrador
-    // by the login flow (T4); not yet in Todos (the log filter and its message still list LOGIN/LOGOUT only).
+    // by the second-factor login steps (T4: SEGUNDO_FACTOR, SEGUNDO_FACTOR_ACTIVADO, CODIGO_RECUPERACION,
+    // BLOQUEO_SEGUNDO_FACTOR) and later by the reset / regeneration / deactivation actions; all accepted by the log filter.
     public const string SegundoFactor = "SEGUNDO_FACTOR";
     public const string SegundoFactorActivado = "SEGUNDO_FACTOR_ACTIVADO";
     public const string SegundoFactorDesactivado = "SEGUNDO_FACTOR_DESACTIVADO";
@@ -25,6 +24,9 @@ public static class LogAccesoEventos
     /// <summary>The F3 events, in the order of the script header.</summary>
     public static readonly IReadOnlyList<string> SegundoFactorTodos =
         [SegundoFactor, SegundoFactorActivado, SegundoFactorDesactivado, SegundoFactorRestablecido, CodigosRegenerados, CodigoRecuperacion, BloqueoSegundoFactor];
+
+    /// <summary>Every event the log filter accepts (declared after <see cref="SegundoFactorTodos"/>: static initialization order).</summary>
+    public static readonly IReadOnlyList<string> Todos = [Login, Logout, .. SegundoFactorTodos];
 }
 
 /// <summary>AUGE_LOGACCESO.LOAC_RESULTADO (CHECK constraint EXITOSO | FALLIDO).</summary>
@@ -44,12 +46,20 @@ public static class LogAccesoMotivos
     public const string UsuarioInactivo = "USUARIO_INACTIVO";
     public const string SistemaNoAsignado = "SISTEMA_NO_ASIGNADO";
 
-    // F3 (RF-F4-2 "segundo factor inválido", odd/tasks/doble-factor.md T3): written by the login flow (T4).
+    // F3 (RF-F4-2 "segundo factor inválido", odd/tasks/doble-factor.md T3), written by the login flow (T4):
+    // SEGUNDO_FACTOR_INVALIDO on a failed LOGIN without a valid second-factor proof and on a failed SEGUNDO_FACTOR code;
+    // CODIGO_RECUPERACION_INVALIDO on a failed CODIGO_RECUPERACION; SEGUNDO_FACTOR_BLOQUEADO on BLOQUEO_SEGUNDO_FACTOR.
     public const string SegundoFactorInvalido = "SEGUNDO_FACTOR_INVALIDO";
     public const string CodigoRecuperacionInvalido = "CODIGO_RECUPERACION_INVALIDO";
     public const string SegundoFactorBloqueado = "SEGUNDO_FACTOR_BLOQUEADO";
 
-    /// <summary>Every known reason, in the order the superadmin panel lists them.</summary>
+    /// <summary>
+    /// Every known reason, in the order the superadmin panel lists them. The panel's "motivos" chart counts failed
+    /// LOGIN events only (PanelRepository), so this lists the reasons a failed LOGIN can carry. T4 decision:
+    /// CODIGO_RECUPERACION_INVALIDO and SEGUNDO_FACTOR_BLOQUEADO are only written on the F3 events
+    /// (CODIGO_RECUPERACION, BLOQUEO_SEGUNDO_FACTOR), never on LOGIN, so they stay out (they would always show 0);
+    /// they keep their labels in <see cref="Etiqueta"/> for the access list and exports.
+    /// </summary>
     public static readonly IReadOnlyList<string> Todos = [ClaveIncorrecta, UsuarioInexistente, UsuarioInactivo, SistemaNoAsignado, SegundoFactorInvalido];
 
     public static string? Desde(LoginMotivoFallo? motivo) => motivo switch
@@ -154,7 +164,7 @@ public interface ILogAccesoRepository
 }
 
 /// <summary>
-/// Writes access events for login/logout (and F3 later) without ever failing or noticeably delaying
+/// Writes access events for login/logout and the F3 second-factor steps without ever failing or noticeably delaying
 /// them (RF-F4-10): a failed or slow write is logged as a warning in the technical log and dropped.
 /// </summary>
 public interface ILogAccesoRegistrador

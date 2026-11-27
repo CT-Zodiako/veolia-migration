@@ -56,14 +56,33 @@ public sealed class ApiRouteProtectionContractTests(AuthApiSmokeFactory factory)
     [InlineData("/api/v1/auth/validate-credentials")]
     public async Task PreLoginRoute_WithoutToken_StaysAnonymous(string url)
     {
+        // T4 (doble-factor): login also carries the second-factor proof (not a session token).
+        var proof = Veolia.Api.Tests.SegundoFactorPrueba.Comprobante(factory.Services, TestJwt.AdminSisuId);
         using var request = new HttpRequestMessage(HttpMethod.Post, url)
         {
-            Content = new StringContent("{\"correo\":\"ada@veolia.com\",\"pass\":\"secret\",\"idSistema\":10}", Encoding.UTF8, "application/json")
+            Content = new StringContent($"{{\"correo\":\"ada@veolia.com\",\"pass\":\"secret\",\"idSistema\":10,\"segundoFactorToken\":\"{proof}\"}}", Encoding.UTF8, "application/json")
         };
 
         var response = await client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    // T4 (doble-factor): the second-factor steps skip the session-token middleware (never its 403) but are not
+    // open: without the pending token the controller answers 401 PASO_VENCIDO.
+    [Theory]
+    [InlineData("GET", "/api/v1/auth/segundoFactor/estado")]
+    [InlineData("POST", "/api/v1/auth/segundoFactor/enrolamiento/iniciar")]
+    [InlineData("POST", "/api/v1/auth/segundoFactor/enrolamiento/confirmar")]
+    [InlineData("POST", "/api/v1/auth/segundoFactor/verificar")]
+    [InlineData("POST", "/api/v1/auth/segundoFactor/recuperacion")]
+    public async Task SecondFactorStep_WithoutPendingToken_ReachesTheController_AndAnswers401(string method, string url)
+    {
+        var response = await client.SendAsync(BuildRequest(method, url, token: null));
+        var payload = await ReadJsonAsync(response);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("PASO_VENCIDO", payload.GetProperty("codigo").GetString());
     }
 
     [Theory]

@@ -16,6 +16,7 @@ using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Infrastructure.Data;
 using Veolia.Api.Modules.Auth;
 using Veolia.Api.Modules.Auth.Login;
+using Veolia.Api.Modules.Auth.SegundoFactor;
 using Veolia.Api.Modules.Auth.SuperAdmin;
 
 namespace Veolia.Api.Tests;
@@ -30,7 +31,8 @@ namespace Veolia.Api.Tests;
 ///   user in with esSuperAdmin = false (T1b, review advisory R3-001), unless the request itself
 ///   was cancelled;
 /// - login reads every numeric SISU_ID shape without overflow, skips the lookup when there is no
-///   SISU_ID, and logs unknown shapes (R3-002);
+///   SISU_ID, and logs unknown shapes (R3-002); since odd/tasks/doble-factor.md T4 a login whose SISU_ID
+///   cannot be read is refused (401), because the second-factor proof cannot be bound to the user;
 /// - the connection is disposed when opening it fails (R3-003);
 /// - the guard decides on the flag alone, whatever system the caller is logged into.
 /// </summary>
@@ -262,10 +264,10 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
         {
             cts.Cancel();
             throw new OperationCanceledException(cts.Token);
-        }), out var logger);
+        }), out var logger, out var comprobante);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => controller.Login(new LoginRequest(LoginCorreo, "p", 1), cts.Token));
+            () => controller.Login(new LoginRequest(LoginCorreo, "p", 1, comprobante), cts.Token));
         Assert.Empty(logger.Entries);
     }
 
@@ -273,9 +275,9 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
     [Fact]
     public async Task Login_LookupCancelledNotByRequest_SucceedsWithEsSuperAdminFalse()
     {
-        var controller = BuildController(new RecordingSuperAdminRepository(_ => throw new OperationCanceledException()), out var logger);
+        var controller = BuildController(new RecordingSuperAdminRepository(_ => throw new OperationCanceledException()), out var logger, out var comprobante);
 
-        var result = await controller.Login(new LoginRequest(LoginCorreo, "p", 1), CancellationToken.None);
+        var result = await controller.Login(new LoginRequest(LoginCorreo, "p", 1, comprobante), CancellationToken.None);
 
         var ok = Assert.IsType<OkObjectResult>(result);
         var usuario = JsonSerializer.SerializeToElement(ok.Value).GetProperty("usuario");
@@ -327,7 +329,8 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
     }
 
     // Unknown, fractional, non-positive or out-of-range SISU_ID shapes never throw (no
-    // OverflowException): login succeeds with esSuperAdmin = false, no lookup, and a warning.
+    // OverflowException): no lookup and a warning. T4 (doble-factor): the second-factor proof cannot be bound
+    // to an unreadable SISU_ID, so the login is refused with 401 instead of succeeding with esSuperAdmin = false.
     [Theory]
     [InlineData("double-fraction")]
     [InlineData("double-huge")]
@@ -357,42 +360,43 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
         var (response, logs) = await PostLoginAsync(new FixedLoginRepository(sisuId, includeSisuId: true), superAdmin);
         var json = await ReadJsonAsync(response);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.False(json.GetProperty("usuario").GetProperty("esSuperAdmin").GetBoolean());
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("SEGUNDO_FACTOR_REQUERIDO", json.GetProperty("codigo").GetString());
+        Assert.False(json.TryGetProperty("auth_token", out _));
         Assert.Empty(superAdmin.Calls);
         var warning = Assert.Single(LoginWarnings(logs));
         Assert.Contains(sisuId.GetType().Name, warning.Message);
         Assert.DoesNotContain(LoginCorreo, warning.Message);
     }
 
-    // NaN cannot be serialized in the JSON response, so the controller is exercised directly.
+    // NaN cannot be serialized in the JSON response, so the controller is exercised directly. T4: refused (401).
     [Fact]
-    public async Task Login_NaNSisuId_ReturnsEsSuperAdminFalse_WithoutLookup_AndLogsWarning()
+    public async Task Login_NaNSisuId_IsRefused_WithoutLookup_AndLogsWarning()
     {
         var superAdmin = new RecordingSuperAdminRepository(_ => true);
-        var controller = BuildController(superAdmin, out var logger, sisuId: double.NaN);
+        var controller = BuildController(superAdmin, out var logger, out var comprobante, sisuId: double.NaN);
 
-        var result = await controller.Login(new LoginRequest(LoginCorreo, "p", 1), CancellationToken.None);
+        var result = await controller.Login(new LoginRequest(LoginCorreo, "p", 1, comprobante), CancellationToken.None);
 
-        var ok = Assert.IsType<OkObjectResult>(result);
-        var usuario = Assert.IsType<Dictionary<string, object?>>(ok.Value!.GetType().GetProperty("usuario")!.GetValue(ok.Value));
-        Assert.Equal(false, usuario["esSuperAdmin"]);
+        var rechazo = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(StatusCodes.Status401Unauthorized, rechazo.StatusCode);
         Assert.Empty(superAdmin.Calls);
         var warning = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Warning, warning.Level);
         Assert.Contains(nameof(Double), warning.Message);
     }
 
+    // T4 (doble-factor): without SISU_ID the second-factor proof cannot be bound to the user: refused, no lookup.
     [Fact]
-    public async Task Login_WithoutSisuId_ReturnsEsSuperAdminFalse_WithoutLookup()
+    public async Task Login_WithoutSisuId_IsRefused_WithoutLookup()
     {
         var superAdmin = new RecordingSuperAdminRepository(_ => true);
 
         var (response, _) = await PostLoginAsync(new FixedLoginRepository(null, includeSisuId: false), superAdmin);
         var json = await ReadJsonAsync(response);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.False(json.GetProperty("usuario").GetProperty("esSuperAdmin").GetBoolean());
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("SEGUNDO_FACTOR_REQUERIDO", json.GetProperty("codigo").GetString());
         Assert.Empty(superAdmin.Calls);
     }
 
@@ -466,7 +470,7 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
     private async Task<(HttpResponseMessage Response, CapturingLoggerProvider Logs)> PostLoginAsync(ILoginRepository login, ISuperAdminRepository superAdmin)
     {
         var logs = new CapturingLoggerProvider();
-        var client = factory.WithWebHostBuilder(builder =>
+        var app = factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureLogging(logging => logging.AddProvider(logs));
             builder.ConfigureServices(services =>
@@ -476,25 +480,38 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
                 services.RemoveAll<ISuperAdminRepository>();
                 services.AddSingleton(superAdmin);
             });
-        }).CreateClient();
+        });
+        var client = app.CreateClient();
 
-        var response = await client.PostAsJsonAsync("/api/v1/auth/login", new { correo = LoginCorreo, pass = "p", idSistema = 1 });
+        // T4: the user completed the second factor (proof of SISU_ID 303, the id every readable shape here means).
+        var response = await client.PostAsJsonAsync("/api/v1/auth/login", new
+        {
+            correo = LoginCorreo, pass = "p", idSistema = 1, segundoFactorToken = SegundoFactorPrueba.Comprobante(app.Services, TestJwt.SuperAdminSisuId)
+        });
         return (response, logs);
     }
 
     private static IReadOnlyList<LogEntry> LoginWarnings(CapturingLoggerProvider logs)
         => logs.Entries.Where(entry => entry.Category == LoginCategory && entry.Level >= LogLevel.Warning).ToList();
 
-    private static LoginController BuildController(ISuperAdminRepository superAdmin, out CapturingLogger<LoginController> logger, object? sisuId = null)
+    private static LoginController BuildController(ISuperAdminRepository superAdmin, out CapturingLogger<LoginController> logger,
+        out string comprobante, object? sisuId = null)
     {
         logger = new CapturingLogger<LoginController>();
+        // T4: second-factor attempts of this controller; the proof is for SISU_ID 303.
+        var sesiones = new SegundoFactorSesiones(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Auth:JwtSecret"] = TestJwt.Secret }).Build(), TimeProvider.System);
+        comprobante = SegundoFactorPrueba.Comprobante(sesiones, TestJwt.SuperAdminSisuId);
         return new LoginController(
             new FixedLoginRepository(sisuId ?? TestJwt.SuperAdminSisuId, includeSisuId: true),
             new AuthContractMapper(),
             new ConfigurationBuilder().Build(),
             new SuperAdminAuthorization(superAdmin),
             new NoOpLogAccesoRegistrador(),
-            logger)
+            logger,
+            new SegundoFactorService(new SegundoFactorRepositorioMemoria(), new SegundoFactorCifrado(SegundoFactorTestHost.Clave), TimeProvider.System,
+                Microsoft.Extensions.Options.Options.Create(new SegundoFactorOpciones())),
+            sesiones)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };

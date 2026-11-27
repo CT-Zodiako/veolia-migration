@@ -66,9 +66,11 @@ public sealed class LogAccesoVerifierProbeTests(AuthApiSmokeFactory factory) : I
         var hanging = Client(new HangingLog());
         string? token = url.EndsWith("logout") ? TestJwt.Build(778) : null;
 
-        var expected = await Post(normal, url, new { correo, pass = Pass, idSistema = 1 }, token);
+        // T4 (doble-factor): a successful login carries the second-factor proof of its host.
+        var expected = await Post(normal, url, Cuerpo(normal, correo), token);
+        var cuerpo = Cuerpo(hanging, correo);
         var sw = Stopwatch.StartNew();
-        var actual = await Post(hanging, url, new { correo, pass = Pass, idSistema = 1 }, token);
+        var actual = await Post(hanging, url, cuerpo, token);
         sw.Stop();
 
         Assert.Equal(status, actual.StatusCode);
@@ -125,8 +127,14 @@ public sealed class LogAccesoVerifierProbeTests(AuthApiSmokeFactory factory) : I
         Assert.True(offset >= 0, "offset bound = " + offset);
     }
 
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<HttpClient, IServiceProvider> hosts = new();
+
+    private object Cuerpo(HttpClient client, string correo)
+        => new { correo, pass = Pass, idSistema = 1, segundoFactorToken = SegundoFactorPrueba.Comprobante(hosts[client], TestJwt.AdminSisuId) };
+
     private HttpClient Client(ILogAccesoRepository log, ILoginRepository? login = null)
-        => factory.WithWebHostBuilder(b => b.ConfigureServices(s =>
+    {
+        var app = factory.WithWebHostBuilder(b => b.ConfigureServices(s =>
         {
             s.RemoveAll<ILogAccesoRepository>();
             s.AddSingleton(log);
@@ -136,7 +144,11 @@ public sealed class LogAccesoVerifierProbeTests(AuthApiSmokeFactory factory) : I
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<LogAccesoRegistrador>.Instance, TimeSpan.FromMilliseconds(100)));
             if (login is not null) { s.RemoveAll<ILoginRepository>(); s.AddSingleton(login); }
             else { s.RemoveAll<ILoginRepository>(); s.AddSingleton<ILoginRepository>(new FailLogin(LoginMotivoFallo.ClaveIncorrecta, okCorreo: "ok@veolia.com", inner: null)); }
-        })).CreateClient();
+        }));
+        var client = app.CreateClient();
+        hosts[client] = app.Services;
+        return client;
+    }
 
     private static async Task<HttpResponseMessage> Post(HttpClient c, string url, object body, string? token)
     {

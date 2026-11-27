@@ -2,9 +2,19 @@ using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Modules.Auth.LogAcceso;
+using Veolia.Api.Modules.Auth.SegundoFactor;
 
 namespace Veolia.Api.Modules.Auth.Login;
 
+/// <summary>
+/// Session routes. odd/tasks/doble-factor.md T4 (S3, S6, RF-F3-5): the second factor is mandatory for every user
+/// and asked at every login. validate-credentials checks the password and, when correct, starts a login attempt:
+/// it returns the systems plus a short-lived pending token (<see cref="SegundoFactorSesiones"/>) and whether the user
+/// must enrol or type a code (SegundoFactorController). POST login still checks the password, inactive user and
+/// system exactly as before, and only issues the session token with a live, unspent second-factor proof of that
+/// user (<see cref="LoginRequest.segundoFactorToken"/>), which it spends. switchSistema keeps working for an
+/// authenticated session without asking the code again.
+/// </summary>
 [ApiController]
 [Route("api/v1/auth")]
 [PermitirSuperAdmin] // T8 (S6): every session route (login, switchSistema, systems lists, logout).
@@ -14,7 +24,9 @@ public class LoginController(
     IConfiguration configuration,
     ISuperAdminAuthorization superAdminAuthorization,
     ILogAccesoRegistrador logAcceso,
-    ILogger<LoginController> logger) : ControllerBase
+    ILogger<LoginController> logger,
+    ISegundoFactorService segundoFactor,
+    SegundoFactorSesiones sesiones) : ControllerBase
 {
     private const string InvalidCredentialsMessage = "Correo o contraseña inválida";
 
@@ -34,12 +46,25 @@ public class LoginController(
             return Unauthorized(contractMapper.MapLoginError(401, InvalidCredentialsMessage));
         }
 
-        return Ok(validacion.Sistemas);
+        // T4: the attempt is bound to the user, so the repository must say who passed the password check.
+        if (validacion.SisuIdIntento is not { } sisuId || sisuId <= 0)
+        {
+            logger.LogError("validate-credentials aceptó la contraseña sin informar SISU_ID; no se puede iniciar el segundo factor.");
+            return StatusCode(StatusCodes.Status500InternalServerError, contractMapper.MapLoginError(500, "Error de autenticación"));
+        }
+
+        var estado = await segundoFactor.ObtenerEstadoAsync(sisuId, cancellationToken);
+        var esSuperAdmin = await ReadEsSuperAdminAsync(sisuId, cancellationToken);
+        var correo = string.IsNullOrWhiteSpace(validacion.Correo) ? request.correo.Trim() : validacion.Correo.Trim();
+        var paso = sesiones.IniciarPaso(sisuId, correo, esSuperAdmin);
+        return Ok(new ValidarCredencialesResponse(validacion.Sistemas, new SegundoFactorPasoResponse(paso,
+            SegundoFactorRespuestas.Estado(estado), SegundoFactorRespuestas.RequiereEnrolamiento(estado), SegundoFactorSesiones.VigenciaSegundos)));
     }
 
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] LoginRequest request, CancellationToken cancellationToken)
     {
+        Response.Headers.CacheControl = "no-store";
         var result = await loginRepository.LoginAsync(request.correo, request.pass, request.idSistema, cancellationToken);
 
         if (result is not LoginRepositoryResult loginResult)
@@ -48,9 +73,31 @@ public class LoginController(
             return Unauthorized(contractMapper.MapLoginError(401, InvalidCredentialsMessage));
         }
 
+        // T4 (RF-F3-5): past the password, nothing comes out (session token, or which systems the user has)
+        // without the second-factor proof of this user. Wrong credentials keep their identical 401 above and
+        // never touch the proof. The proof is spent only when the session token is actually returned.
+        var usuario = loginResult.Usuario as Dictionary<string, object?>;
+        var emiteSesion = loginResult.Kind == LoginOutcomeKind.Success && loginResult.Usuario is not null
+            && loginResult.Sistema is not null && !string.IsNullOrWhiteSpace(loginResult.AuthToken);
         long? sisuIdSesion = null;
+        if (emiteSesion || loginResult.Kind == LoginOutcomeKind.InvalidSystem)
+        {
+            sisuIdSesion = loginResult.Kind == LoginOutcomeKind.InvalidSystem
+                ? loginResult.SisuIdIntento
+                : usuario is not null && TryReadSisuId(usuario, out var leido) ? leido : null;
+            var comprobado = sisuIdSesion is { } dueno && (emiteSesion
+                ? sesiones.ConsumirComprobante(request.segundoFactorToken, dueno)
+                : sesiones.ComprobanteValido(request.segundoFactorToken, dueno));
+            if (!comprobado)
+            {
+                await RegistrarLoginMotivoAsync(LogAccesoResultados.Fallido, LogAccesoMotivos.SegundoFactorInvalido, sisuIdSesion,
+                    request.correo, false, request.idSistema, cancellationToken);
+                return SegundoFactorRespuestas.Requerido();
+            }
+        }
+
         var esSuperAdmin = false;
-        if (loginResult.Kind == LoginOutcomeKind.Success && loginResult.Usuario is Dictionary<string, object?> usuario)
+        if (loginResult.Kind == LoginOutcomeKind.Success && usuario is not null)
         {
             var supportCorreo = configuration["Support:Correo"];
             usuario["esSoporte"] = !string.IsNullOrWhiteSpace(supportCorreo)
@@ -58,9 +105,8 @@ public class LoginController(
 
             // F6: additive flag so the frontend can show superadmin-only menus. It only drives the UI;
             // every superadmin endpoint still checks the flag server-side (ISuperAdminAuthorization).
-            if (TryReadSisuId(usuario, out var sisuId))
+            if (sisuIdSesion is { } sisuId)
             {
-                sisuIdSesion = sisuId;
                 esSuperAdmin = await ReadEsSuperAdminAsync(sisuId, cancellationToken);
             }
 
@@ -151,8 +197,11 @@ public class LoginController(
 
     // Never throws nor blocks: see LogAccesoRegistrador (RF-F4-10).
     private Task RegistrarLoginAsync(string resultado, LoginMotivoFallo? motivo, long? sisuId, string? correo, bool superAdmin, int? idSistema, CancellationToken cancellationToken)
+        => RegistrarLoginMotivoAsync(resultado, LogAccesoMotivos.Desde(motivo), sisuId, correo, superAdmin, idSistema, cancellationToken);
+
+    private Task RegistrarLoginMotivoAsync(string resultado, string? motivo, long? sisuId, string? correo, bool superAdmin, int? idSistema, CancellationToken cancellationToken)
         => logAcceso.RegistrarAsync(LogAccesoCliente.Registro(HttpContext, LogAccesoEventos.Login, resultado,
-            LogAccesoMotivos.Desde(motivo), sisuId, correo, superAdmin, idSistema), cancellationToken);
+            motivo, sisuId, correo, superAdmin, idSistema), cancellationToken);
 
     // T1b (review advisory R3-001): the flag is UI-only, so a failing lookup must not block login.
     // It degrades to false with a warning (SISU_ID only, no e-mail); a cancelled request still
@@ -178,7 +227,8 @@ public class LoginController(
 
     // T1b (R3-002): any integral numeric SISU_ID shape is read without OverflowException. Missing
     // values yield false; unknown, fractional, non-positive or out-of-range shapes yield false and
-    // log a warning with the type only.
+    // log a warning with the type only. T4: without a SISU_ID the second-factor proof cannot be bound to the
+    // user, so such a login is refused (401 SEGUNDO_FACTOR_REQUERIDO).
     private bool TryReadSisuId(Dictionary<string, object?> usuario, out long sisuId)
     {
         sisuId = 0;
@@ -194,7 +244,7 @@ public class LoginController(
         }
 
         logger.LogWarning(
-            "SISU_ID de login con forma no reconocida ({SisuIdType}); el login continúa con esSuperAdmin = false.",
+            "SISU_ID de login con forma no reconocida ({SisuIdType}); el login se rechaza porque el segundo factor no puede verificarse.",
             value.GetType().Name);
         return false;
     }
@@ -249,5 +299,7 @@ public class LoginController(
 }
 
 public sealed record ValidateCredentialsRequest(string correo, string pass);
-public sealed record LoginRequest(string correo, string pass, int idSistema);
+/// <param name="segundoFactorToken">T4: single-use proof returned by the second-factor step (verificar,
+/// enrolamiento/confirmar or recuperacion). The name contains "token" so the error log masks it (RequestBodyCapture).</param>
+public sealed record LoginRequest(string correo, string pass, int idSistema, string? segundoFactorToken = null);
 public sealed record SwitchSistemaRequest(int idSistema);

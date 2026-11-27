@@ -275,8 +275,8 @@ public sealed class SegundoFactorRepositoryTests
             ["SEGUNDO_FACTOR", "SEGUNDO_FACTOR_ACTIVADO", "SEGUNDO_FACTOR_DESACTIVADO", "SEGUNDO_FACTOR_RESTABLECIDO", "CODIGOS_REGENERADOS", "CODIGO_RECUPERACION", "BLOQUEO_SEGUNDO_FACTOR"],
             Veolia.Api.Modules.Auth.LogAcceso.LogAccesoEventos.SegundoFactorTodos);
         Assert.All(Veolia.Api.Modules.Auth.LogAcceso.LogAccesoEventos.SegundoFactorTodos, e => Assert.True(e.Length <= 30));
-        // The log filter still accepts LOGIN/LOGOUT only (its message names them); T4 extends it.
-        Assert.Equal(["LOGIN", "LOGOUT"], Veolia.Api.Modules.Auth.LogAcceso.LogAccesoEventos.Todos);
+        // T4 (doble-factor): the log filter accepts LOGIN, LOGOUT and every F3 event.
+        Assert.Equal(["LOGIN", "LOGOUT", .. Veolia.Api.Modules.Auth.LogAcceso.LogAccesoEventos.SegundoFactorTodos], Veolia.Api.Modules.Auth.LogAcceso.LogAccesoEventos.Todos);
 
         Assert.Equal(
             [("SEGUNDO_FACTOR_INVALIDO", "Segundo factor inválido"), ("CODIGO_RECUPERACION_INVALIDO", "Código de recuperación inválido"), ("SEGUNDO_FACTOR_BLOQUEADO", "Segundo factor bloqueado por intentos")],

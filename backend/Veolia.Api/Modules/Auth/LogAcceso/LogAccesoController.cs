@@ -26,7 +26,9 @@ public class LogAccesoController(
     public const string RangoInvalidoMessage = ConsultaSuperAdmin.RangoInvalidoMessage;
     public const string HastaFueraDeRangoMessage = ConsultaSuperAdmin.HastaFueraDeRangoMessage;
     public const string ResultadoInvalidoMessage = "El resultado debe ser EXITOSO o FALLIDO";
-    public const string EventoInvalidoMessage = "El evento debe ser LOGIN o LOGOUT";
+    // Lists every accepted event (LOGIN, LOGOUT and the F3 events, odd/tasks/doble-factor.md T4).
+    public static readonly string EventoInvalidoMessage =
+        $"El evento debe ser {string.Join(", ", LogAccesoEventos.Todos.SkipLast(1))} o {LogAccesoEventos.Todos[^1]}";
     public const string SisuIdInvalidoMessage = "El usuario debe ser un número entero positivo";
     public const string OrdenInvalidoMessage = "El orden debe ser fecha, sistema, usuario o resultado";
     public const string DireccionInvalidaMessage = "La dirección debe ser asc o desc";
@@ -35,7 +37,7 @@ public class LogAccesoController(
 
     // RF-F4-7: filters by date range (inclusive days), user (e-mail contains) and result, paginated.
     // superadmin-panel T2 (S5 "Lista de accesos"), all optional and backward compatible: horaDesde/horaHasta
-    // (0-23), sistema (SIST_ID), tipoUsuario (todos | superadmin | normal), evento (LOGIN | LOGOUT), ip
+    // (0-23), sistema (SIST_ID), tipoUsuario (todos | superadmin | normal), evento (LogAccesoEventos.Todos), ip
     // (contains), sisuId, orden (fecha | sistema | usuario | resultado) and direccion (asc | desc).
     // Parameters arrive as text and are parsed here, after the guard, so a non-superadmin always
     // gets 403 whatever the query string holds.
