@@ -3,22 +3,28 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ConfirmationService } from 'primeng/api';
+import { DialogModule } from 'primeng/dialog';
 import { Observable } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
 import { NotificationService } from '../../services/notification.service';
 import { CommonPrimeNgModules } from '../../shared/primeng-imports';
 import { SuperAdminPerfilService, UsuarioPerfil } from '../../services/superadmin-perfil.service';
+import { POLITICA_CLAVE_POR_DEFECTO, PoliticaClave, PoliticaClaveService, mensajeRechazoClave } from '../../services/politica-clave.service';
+import { PasswordStrengthComponent } from '../shared/password-strength.component';
 
 /**
  * F6 exclusive superadmin screen (docs/requerimientos-seguridad-accesos.md §8 RF-F6-3..6;
  * odd/tasks/seguridad.md S1, S4): users with their superadmin flag; grant or revoke after a
  * confirmation. Superadmin only (route guard + server 403). The server keeps at least one active
  * superadmin (409 with its message, shown as is) and audits every change.
+ * T8b (S1, S4, S6; L57 "Desde Superadministradores"): on the other superadmin accounts, "Restablecer contraseña"
+ * (dialog with the active F2 policy hints and strength, client validation, server message) and "Desactivar" /
+ * "Reactivar" after a confirmation. The own account keeps Cambiar contraseña; normal accounts stay in Usuarios.
  */
 @Component({
   selector: 'app-superadmin-perfil',
   standalone: true,
-  imports: [CommonModule, FormsModule, ...CommonPrimeNgModules],
+  imports: [CommonModule, FormsModule, ...CommonPrimeNgModules, DialogModule, PasswordStrengthComponent],
   templateUrl: './superadmin-perfil.component.html',
   styleUrls: ['../shared/superadmin-pantalla.css', './superadmin-perfil.component.css']
 })
@@ -32,13 +38,25 @@ export class SuperAdminPerfilComponent implements OnInit {
   error = '';
   exito = '';
 
+  // T8b password reset dialog.
+  dialogoClave = false;
+  usuarioClave: UsuarioPerfil | null = null;
+  nuevaClave = '';
+  confirmarClave = '';
+  errorClave = '';
+  // F2 (RF-F2-6): active policy; the doc defaults stay as a visual hint if it cannot be read. T2b (L9): the dialog only
+  // blocks client-side with a policy the server actually sent; otherwise the server's 400 message decides.
+  politica: PoliticaClave = POLITICA_CLAVE_POR_DEFECTO;
+  politicaCargada = false;
+
   constructor(
     private perfilService: SuperAdminPerfilService,
     private confirmationService: ConfirmationService,
     private cdr: ChangeDetectorRef,
     private authService: AuthService,
     private notificationService: NotificationService,
-    private router: Router
+    private router: Router,
+    private politicaClaveService: PoliticaClaveService
   ) {}
 
   get filteredUsuarios(): UsuarioPerfil[] {
@@ -78,12 +96,120 @@ export class SuperAdminPerfilComponent implements OnInit {
     });
   }
 
-  private describir(usuario: UsuarioPerfil): string {
+  /** T8b: account actions apply to the other superadmin accounts only. */
+  esOtroSuperAdmin(usuario: UsuarioPerfil): boolean {
+    return usuario.superAdmin && usuario.sisuId !== this.authService.sisuIdSesion();
+  }
+
+  abrirRestablecer(usuario: UsuarioPerfil): void {
+    this.usuarioClave = usuario;
+    this.nuevaClave = '';
+    this.confirmarClave = '';
+    this.errorClave = '';
+    this.dialogoClave = true;
+    if (!this.politicaCargada) {
+      this.politicaClaveService.obtenerVigente().subscribe({
+        next: (politica) => {
+          this.politica = politica;
+          this.politicaCargada = true;
+          this.cdr.markForCheck();
+        },
+        error: () => {
+          this.politica = POLITICA_CLAVE_POR_DEFECTO;
+          this.politicaCargada = false;
+          this.cdr.markForCheck();
+        }
+      });
+    }
+  }
+
+  cerrarDialogoClave(): void {
+    this.dialogoClave = false;
+    this.usuarioClave = null;
+    this.nuevaClave = '';
+    this.confirmarClave = '';
+    this.errorClave = '';
+  }
+
+  restablecer(): void {
+    const usuario = this.usuarioClave;
+    if (!usuario) {
+      return;
+    }
+
+    if (!this.nuevaClave || !this.confirmarClave) {
+      this.errorClave = 'Ingrese y confirme la nueva contraseña';
+      return;
+    }
+
+    if (this.nuevaClave !== this.confirmarClave) {
+      this.errorClave = 'La nueva contraseña y su confirmación no coinciden';
+      return;
+    }
+
+    // F2 (RF-F2-6/8): same rules and message as the server, before sending (only with the loaded policy).
+    const rechazo = this.politicaCargada ? mensajeRechazoClave(this.nuevaClave, this.politica) : null;
+    if (rechazo) {
+      this.errorClave = rechazo;
+      return;
+    }
+
+    this.procesando = true;
+    this.errorClave = '';
+    this.error = '';
+    this.exito = '';
+    this.perfilService.restablecerClave(usuario.sisuId, this.nuevaClave).subscribe({
+      next: (respuesta) => {
+        this.procesando = false;
+        this.cerrarDialogoClave();
+        this.exito = respuesta?.message ?? '';
+        this.cdr.markForCheck();
+      },
+      error: (err: any) => {
+        this.procesando = false;
+        if (err?.status === 403) {
+          this.cerrarDialogoClave();
+          this.mostrarError(err, 'No se pudo restablecer la contraseña');
+          return;
+        }
+        this.errorClave = this.mensajeServidor(err) || 'No se pudo restablecer la contraseña';
+        this.cdr.markForCheck();
+      }
+    });
+  }
+
+  desactivar(usuario: UsuarioPerfil): void {
+    this.confirmationService.confirm({
+      header: 'Desactivar superadministrador',
+      message: `¿Seguro que desea desactivar la cuenta de ${this.describir(usuario)}? No podrá iniciar sesión hasta que se reactive.`,
+      icon: 'pi pi-exclamation-triangle',
+      acceptLabel: 'Desactivar',
+      rejectLabel: 'Cancelar',
+      acceptButtonStyleClass: 'p-button-danger',
+      rejectButtonStyleClass: 'p-button-secondary p-button-text',
+      accept: () => this.aplicar(this.perfilService.desactivar(usuario.sisuId), false, 'No se pudo desactivar la cuenta')
+    });
+  }
+
+  reactivar(usuario: UsuarioPerfil): void {
+    this.confirmationService.confirm({
+      header: 'Reactivar superadministrador',
+      message: `¿Seguro que desea reactivar la cuenta de ${this.describir(usuario)}? Podrá volver a iniciar sesión.`,
+      icon: 'pi pi-exclamation-triangle',
+      acceptLabel: 'Reactivar',
+      rejectLabel: 'Cancelar',
+      acceptButtonStyleClass: 'p-button-success',
+      rejectButtonStyleClass: 'p-button-secondary p-button-text',
+      accept: () => this.aplicar(this.perfilService.reactivar(usuario.sisuId), false, 'No se pudo reactivar la cuenta')
+    });
+  }
+
+  describir(usuario: UsuarioPerfil): string {
     return `${usuario.nombre} ${usuario.apellido} (${usuario.correo})`;
   }
 
   /** <paramref name="propioRetiro"/>: the superadmin revoked their own profile (T4b, L16). */
-  private aplicar(cambio: Observable<{ message: string }>, propioRetiro = false): void {
+  private aplicar(cambio: Observable<{ message: string }>, propioRetiro = false, porDefecto = 'No se pudo cambiar el perfil de superadministrador'): void {
     this.procesando = true;
     this.error = '';
     this.exito = '';
@@ -103,7 +229,7 @@ export class SuperAdminPerfilComponent implements OnInit {
       },
       error: (err: any) => {
         this.procesando = false;
-        this.mostrarError(err, 'No se pudo cambiar el perfil de superadministrador');
+        this.mostrarError(err, porDefecto);
       }
     });
   }
@@ -125,7 +251,11 @@ export class SuperAdminPerfilComponent implements OnInit {
 
   private mostrarError(err: any, porDefecto: string): void {
     this.accesoDenegado = err?.status === 403;
-    this.error = (typeof err?.error?.message === 'string' && err.error.message) || porDefecto;
+    this.error = this.mensajeServidor(err) || porDefecto;
     this.cdr.markForCheck();
+  }
+
+  private mensajeServidor(err: any): string {
+    return (typeof err?.error?.message === 'string' && err.error.message) || '';
   }
 }

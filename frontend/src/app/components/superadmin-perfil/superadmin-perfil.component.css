@@ -17,3 +17,22 @@
   gap: 4px;
   flex-wrap: nowrap;
 }
+
+/* T8b password reset dialog */
+.dialogo-clave .form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.dialogo-clave-objetivo {
+  margin: 0 0 12px;
+  font-weight: 600;
+}
+
+.dialogo-clave-acciones {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

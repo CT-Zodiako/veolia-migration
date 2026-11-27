@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { of, throwError } from 'rxjs';
 import { Confirmation, ConfirmationService } from 'primeng/api';
 import { Router } from '@angular/router';
@@ -6,10 +7,14 @@ import { AuthService } from '../../services/auth.service';
 import { NotificationService } from '../../services/notification.service';
 import { SuperAdminPerfilComponent } from './superadmin-perfil.component';
 import { SuperAdminPerfilService, UsuarioPerfil } from '../../services/superadmin-perfil.service';
+import { PoliticaClave, PoliticaClaveService } from '../../services/politica-clave.service';
 
 // F6 exclusive superadmin screen (docs/requerimientos-seguridad-accesos.md §8 RF-F6-3..6;
 // odd/tasks/seguridad.md S1, S4): users with their flag, grant/revoke after a confirmation; the server
 // decides the last-superadmin rule (409 with a clear message) and audits every change.
+// T8b (S1, S4, S6; L57 "Desde Superadministradores"): on the other superadmin accounts, "Restablecer contraseña"
+// (dialog with the active policy hints, client validation, server message) and "Desactivar"/"Reactivar" after a
+// confirmation; normal accounts stay with the admins in Usuarios.
 
 const USUARIOS: UsuarioPerfil[] = [
   { sisuId: 303, nombre: 'Sara', apellido: 'Admin', correo: 'superadmin@veolia.com', activo: true, superAdmin: true },
@@ -17,13 +22,27 @@ const USUARIOS: UsuarioPerfil[] = [
   { sisuId: 45, nombre: 'Luis', apellido: 'Arango', correo: 'luis@veolia.com', activo: false, superAdmin: false }
 ];
 
-function setup(servicio: Partial<Record<keyof SuperAdminPerfilService, unknown>> = {}) {
+// Superadmins 303 (active), 304 (active) and 305 (inactive); 44 is a normal account.
+const CUENTAS: UsuarioPerfil[] = [
+  { sisuId: 303, nombre: 'Sara', apellido: 'Admin', correo: 'superadmin@veolia.com', activo: true, superAdmin: true },
+  { sisuId: 304, nombre: 'Sol', apellido: 'Admin', correo: 'sol@veolia.com', activo: true, superAdmin: true },
+  { sisuId: 305, nombre: 'Tomas', apellido: 'Admin', correo: 'tomas@veolia.com', activo: false, superAdmin: true },
+  { sisuId: 44, nombre: 'Ada', apellido: 'Lovelace', correo: 'ada@veolia.com', activo: true, superAdmin: false }
+];
+
+const POLITICA: PoliticaClave = { longitudMinima: 12, exigirNumeros: true, exigirEspecial: true, longitudMinimaPiso: 10, longitudMinimaTecho: 72 };
+
+function setup(servicio: Partial<Record<keyof SuperAdminPerfilService, unknown>> = {}, politicaGet: () => unknown = () => of(POLITICA)) {
   const perfil = {
     listar: vi.fn(() => of(USUARIOS.map((u) => ({ ...u })))),
     otorgar: vi.fn(() => of({ message: 'Perfil de superadministrador otorgado' })),
     retirar: vi.fn(() => of({ message: 'Perfil de superadministrador retirado' })),
+    restablecerClave: vi.fn(() => of({ message: 'Contraseña restablecida' })),
+    desactivar: vi.fn(() => of({ message: 'Superadministrador desactivado' })),
+    reactivar: vi.fn(() => of({ message: 'Superadministrador reactivado' })),
     ...servicio
   };
+  const politica = { obtenerVigente: vi.fn(politicaGet) };
   const confirmation = { confirm: vi.fn((c: Confirmation) => c.accept?.()) };
   const auth = { sisuIdSesion: vi.fn(() => 999), quitarSuperAdminDeSesion: vi.fn() };
   const notificaciones = { success: vi.fn() };
@@ -35,14 +54,28 @@ function setup(servicio: Partial<Record<keyof SuperAdminPerfilService, unknown>>
       { provide: ConfirmationService, useValue: confirmation },
       { provide: AuthService, useValue: auth },
       { provide: NotificationService, useValue: notificaciones },
-      { provide: Router, useValue: router }
+      { provide: Router, useValue: router },
+      { provide: PoliticaClaveService, useValue: politica },
+      provideNoopAnimations()
     ]
   });
   const fixture = TestBed.createComponent(SuperAdminPerfilComponent);
   fixture.detectChanges();
   const el = fixture.nativeElement as HTMLElement;
   const filas = () => Array.from(el.querySelectorAll('tbody tr')).map((n) => n.textContent?.replace(/\s+/g, ' ').trim() ?? '');
-  return { fixture, component: fixture.componentInstance, perfil, confirmation, el, filas, auth, notificaciones, router };
+  return { fixture, component: fixture.componentInstance, perfil, confirmation, el, filas, auth, notificaciones, router, politica };
+}
+
+function setupCuentas(servicio: Partial<Record<keyof SuperAdminPerfilService, unknown>> = {}, politicaGet?: () => unknown) {
+  const ctx = setup({ listar: vi.fn(() => of(CUENTAS.map((u) => ({ ...u })))), ...servicio }, politicaGet);
+  ctx.auth.sisuIdSesion.mockReturnValue(303);
+  ctx.fixture.detectChanges();
+  const acciones = () => Array.from(ctx.el.querySelectorAll('tbody tr')).map((tr) => ({
+    clave: !!tr.querySelector('.accion-clave button'),
+    desactivar: !!tr.querySelector('.accion-desactivar button'),
+    reactivar: !!tr.querySelector('.accion-reactivar button')
+  }));
+  return { ...ctx, acciones };
 }
 
 describe('SuperAdminPerfilComponent', () => {
@@ -132,5 +165,164 @@ describe('SuperAdminPerfilComponent', () => {
     expect([botones[0].otorgar, !!botones[0].retirar]).toEqual([null, true]);
     expect([botones[1].otorgar?.disabled, !!botones[1].retirar]).toEqual([false, false]);
     expect(botones[2].otorgar?.disabled).toBe(true);
+  });
+
+  // ---------- T8b: superadmin accounts (L57) ----------
+
+  // Other superadmins: reset + deactivate (active) or reactivate (inactive). Own row: Cambiar contraseña and the
+  // profile revoke instead. Normal accounts: nothing here (they stay with the admins in Usuarios).
+  it('offers reset and deactivate/reactivate only on the other superadmin accounts', () => {
+    const { acciones } = setupCuentas();
+
+    expect(acciones()).toEqual([
+      { clave: false, desactivar: false, reactivar: false },
+      { clave: true, desactivar: true, reactivar: false },
+      { clave: true, desactivar: false, reactivar: true },
+      { clave: false, desactivar: false, reactivar: false }
+    ]);
+  });
+
+  it('opens the reset dialog with the active policy hints and the strength indicator', async () => {
+    const { fixture, component, politica } = setupCuentas();
+
+    component.abrirRestablecer(CUENTAS[1]);
+    component.nuevaClave = 'corta';
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(politica.obtenerVigente).toHaveBeenCalledTimes(1);
+    const dialogo = document.body.querySelector('.p-dialog') as HTMLElement;
+    expect(dialogo.textContent).toContain('Restablecer contraseña');
+    expect(dialogo.textContent).toContain('Sol Admin (sol@veolia.com)');
+    const requisitos = Array.from(dialogo.querySelectorAll('.clave-requisitos li')).map((li) => li.textContent?.trim());
+    expect(requisitos).toEqual(['Al menos 12 caracteres', 'Al menos un número', 'Al menos un carácter especial (no letra ni número)']);
+    expect(dialogo.textContent).toContain('Fortaleza: Débil');
+  });
+
+  it('validates the new password on the client with the server rules before sending', () => {
+    const { component, perfil } = setupCuentas();
+    component.abrirRestablecer(CUENTAS[1]);
+
+    component.restablecer();
+    expect(component.errorClave).toBe('Ingrese y confirme la nueva contraseña');
+
+    component.nuevaClave = 'aaaaaaaaaaa1#';
+    component.confirmarClave = 'otra';
+    component.restablecer();
+    expect(component.errorClave).toBe('La nueva contraseña y su confirmación no coinciden');
+
+    component.nuevaClave = 'aaaaaaa1#';
+    component.confirmarClave = 'aaaaaaa1#';
+    component.restablecer();
+    expect(component.errorClave).toBe('La contraseña no cumple la política de seguridad: debe tener al menos 12 caracteres.');
+    expect(perfil.restablecerClave).not.toHaveBeenCalled();
+  });
+
+  it('sends the reset, closes the dialog and shows the server message', () => {
+    const { component, perfil } = setupCuentas();
+    component.abrirRestablecer(CUENTAS[1]);
+    component.nuevaClave = 'aaaaaaaaaa1#';
+    component.confirmarClave = 'aaaaaaaaaa1#';
+
+    component.restablecer();
+
+    expect(perfil.restablecerClave).toHaveBeenCalledWith(304, 'aaaaaaaaaa1#');
+    expect(component.dialogoClave).toBe(false);
+    expect(component.nuevaClave).toBe('');
+    expect(component.confirmarClave).toBe('');
+    expect(component.exito).toBe('Contraseña restablecida');
+  });
+
+  // The server is the authority: its 400 (policy or target) is shown inside the dialog, which stays open.
+  it('shows the server 400 message inside the dialog and keeps it open', () => {
+    const mensaje = 'La contraseña no cumple la política de seguridad: debe incluir al menos un carácter especial (cualquier carácter que no sea letra ni número).';
+    const { component } = setupCuentas({ restablecerClave: vi.fn(() => throwError(() => ({ status: 400, error: { message: mensaje } }))) });
+    component.abrirRestablecer(CUENTAS[1]);
+    component.nuevaClave = 'aaaaaaaaaa1#';
+    component.confirmarClave = 'aaaaaaaaaa1#';
+
+    component.restablecer();
+
+    expect(component.dialogoClave).toBe(true);
+    expect(component.errorClave).toBe(mensaje);
+    expect(component.exito).toBe('');
+  });
+
+  it('closes the dialog and shows the access denial when the server answers 403', () => {
+    const { fixture, component, el } = setupCuentas({
+      restablecerClave: vi.fn(() => throwError(() => ({ status: 403, error: { message: 'Acceso denegado: esta opción es exclusiva del superadministrador' } })))
+    });
+    component.abrirRestablecer(CUENTAS[1]);
+    component.nuevaClave = 'aaaaaaaaaa1#';
+    component.confirmarClave = 'aaaaaaaaaa1#';
+
+    component.restablecer();
+    fixture.detectChanges();
+
+    expect(component.dialogoClave).toBe(false);
+    expect(el.querySelector('.error-message')?.textContent?.trim()).toBe('Acceso denegado: esta opción es exclusiva del superadministrador');
+  });
+
+  // T2b (L9): without the active policy the form does not block client-side; the server message decides.
+  it('does not block on the client when the policy cannot be read, and retries it on the next opening', () => {
+    const { component, perfil, politica } = setupCuentas({}, () => throwError(() => ({ status: 500 })));
+    component.abrirRestablecer(CUENTAS[1]);
+    component.nuevaClave = 'corta';
+    component.confirmarClave = 'corta';
+
+    component.restablecer();
+
+    expect(perfil.restablecerClave).toHaveBeenCalledWith(304, 'corta');
+    component.abrirRestablecer(CUENTAS[1]);
+    expect(politica.obtenerVigente).toHaveBeenCalledTimes(2);
+  });
+
+  it('deactivates a superadmin account after a confirmation and reloads the list', () => {
+    const { component, perfil, confirmation } = setupCuentas();
+
+    component.desactivar(CUENTAS[1]);
+
+    expect(confirmation.confirm).toHaveBeenCalledWith(expect.objectContaining({ header: 'Desactivar superadministrador', acceptLabel: 'Desactivar' }));
+    expect(confirmation.confirm.mock.calls[0][0].message).toBe('¿Seguro que desea desactivar la cuenta de Sol Admin (sol@veolia.com)? No podrá iniciar sesión hasta que se reactive.');
+    expect(perfil.desactivar).toHaveBeenCalledWith(304);
+    expect(component.exito).toBe('Superadministrador desactivado');
+    expect(perfil.listar).toHaveBeenCalledTimes(2);
+  });
+
+  it('reactivates a superadmin account after a confirmation', () => {
+    const { component, perfil, confirmation } = setupCuentas();
+
+    component.reactivar(CUENTAS[2]);
+
+    expect(confirmation.confirm).toHaveBeenCalledWith(expect.objectContaining({ header: 'Reactivar superadministrador', acceptLabel: 'Reactivar' }));
+    expect(confirmation.confirm.mock.calls[0][0].message).toBe('¿Seguro que desea reactivar la cuenta de Tomas Admin (tomas@veolia.com)? Podrá volver a iniciar sesión.');
+    expect(perfil.reactivar).toHaveBeenCalledWith(305);
+    expect(component.exito).toBe('Superadministrador reactivado');
+  });
+
+  // RF-F6-5: the server keeps one active superadmin (409) or refuses a normal account (400): message shown as is.
+  it.each([
+    [409, 'No se puede desactivar al último superadministrador activo: otorgue el perfil a otro usuario antes de desactivarlo.'],
+    [400, 'El usuario no es superadministrador: su cuenta se administra desde Usuarios.']
+  ])('shows the server %s message when the deactivation is refused', (status, mensaje) => {
+    const { fixture, component, el } = setupCuentas({ desactivar: vi.fn(() => throwError(() => ({ status, error: { message: mensaje } }))) });
+
+    component.desactivar(CUENTAS[1]);
+    fixture.detectChanges();
+
+    expect(el.querySelector('.error-message')?.textContent?.trim()).toBe(mensaje);
+    expect(component.accesoDenegado).toBe(false);
+  });
+
+  it('does not deactivate when the confirmation is rejected', () => {
+    const { component, perfil, confirmation } = setupCuentas();
+    confirmation.confirm.mockImplementation(() => undefined);
+
+    component.desactivar(CUENTAS[1]);
+    component.reactivar(CUENTAS[2]);
+
+    expect(perfil.desactivar).not.toHaveBeenCalled();
+    expect(perfil.reactivar).not.toHaveBeenCalled();
   });
 });

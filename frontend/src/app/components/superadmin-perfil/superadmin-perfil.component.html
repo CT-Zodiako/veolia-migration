@@ -9,6 +9,7 @@
       <small class="field-help">
         El perfil de superadministrador permite consultar y exportar los logs de acceso y la auditoría. No otorga
         funciones de administración. Siempre debe quedar al menos un superadministrador activo; cada cambio queda en la auditoría.
+        Desde aquí también puede restablecer la contraseña y desactivar o reactivar las cuentas de otros superadministradores.
       </small>
 
       <p-table [value]="filteredUsuarios" [loading]="cargando || procesando" [paginator]="true" [rows]="10" [tableStyle]="{ 'min-width': '100%' }">
@@ -44,6 +45,15 @@
               <p-button *ngIf="!usuario.superAdmin" class="accion-otorgar" icon="pi pi-user-plus" severity="success" size="small"
                 [pTooltip]="usuario.activo ? 'Otorgar perfil' : 'Solo se otorga a usuarios activos'"
                 [disabled]="procesando || !usuario.activo" (onClick)="otorgar(usuario)"></p-button>
+              <ng-container *ngIf="esOtroSuperAdmin(usuario)">
+                <p-button class="accion-clave" icon="pi pi-key" severity="secondary" size="small"
+                  pTooltip="Restablecer contraseña" ariaLabel="Restablecer contraseña" [disabled]="procesando"
+                  (onClick)="abrirRestablecer(usuario)"></p-button>
+                <p-button *ngIf="usuario.activo" class="accion-desactivar" icon="pi pi-ban" severity="danger" size="small" [outlined]="true"
+                  pTooltip="Desactivar" ariaLabel="Desactivar" [disabled]="procesando" (onClick)="desactivar(usuario)"></p-button>
+                <p-button *ngIf="!usuario.activo" class="accion-reactivar" icon="pi pi-check-circle" severity="success" size="small" [outlined]="true"
+                  pTooltip="Reactivar" ariaLabel="Reactivar" [disabled]="procesando" (onClick)="reactivar(usuario)"></p-button>
+              </ng-container>
             </td>
           </tr>
         </ng-template>
@@ -54,5 +64,35 @@
         </ng-template>
       </p-table>
     </div>
+
+    <p-dialog
+      header="Restablecer contraseña"
+      [visible]="dialogoClave"
+      (visibleChange)="$event ? null : cerrarDialogoClave()"
+      [modal]="true"
+      [style]="{ width: '30rem' }">
+      <form class="dialogo-clave" (ngSubmit)="restablecer()">
+        <p class="dialogo-clave-objetivo" *ngIf="usuarioClave">Cuenta: {{ describir(usuarioClave) }}</p>
+        <div *ngIf="errorClave" class="error-message">{{ errorClave }}</div>
+        <small *ngIf="!politicaCargada" class="field-help">
+          No se pudo leer la política de contraseñas vigente; el servidor la validará al guardar.
+        </small>
+        <div class="form-group">
+          <label for="nuevaClaveSuperAdmin">Nueva contraseña</label>
+          <input pInputText id="nuevaClaveSuperAdmin" type="password" name="nuevaClave" autocomplete="new-password"
+            [(ngModel)]="nuevaClave" style="width: 100%" />
+          <app-password-strength [clave]="nuevaClave" [politica]="politica"></app-password-strength>
+        </div>
+        <div class="form-group">
+          <label for="confirmarClaveSuperAdmin">Confirmar nueva contraseña</label>
+          <input pInputText id="confirmarClaveSuperAdmin" type="password" name="confirmarClave" autocomplete="new-password"
+            [(ngModel)]="confirmarClave" style="width: 100%" />
+        </div>
+        <div class="dialogo-clave-acciones">
+          <p-button type="button" label="Cancelar" severity="secondary" [text]="true" (onClick)="cerrarDialogoClave()"></p-button>
+          <p-button type="submit" class="accion-restablecer" label="Restablecer" [loading]="procesando"></p-button>
+        </div>
+      </form>
+    </p-dialog>
   </ng-container>
 </div>
