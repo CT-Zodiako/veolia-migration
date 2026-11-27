@@ -4,6 +4,7 @@ using Dapper;
 using Oracle.ManagedDataAccess.Client;
 using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Infrastructure.Data;
+using Veolia.Api.Modules.Auth.LogAcceso;
 
 namespace Veolia.Api.Modules.Auth.Auditoria;
 
@@ -105,10 +106,21 @@ public class AuditoriaRepository(IOracleConnectionFactory connectionFactory, ILo
             parameters.Add("tipo", filtro.Tipo);
         }
 
+        // superadmin-panel T2 (S5 "Cambios auditados"): target user (contains, bounded by the date range and
+        // IX_AUDI_OBJETIVO_FECHA's date part) and hour range of the stored wall-clock time.
+        if (!string.IsNullOrWhiteSpace(filtro.Objetivo))
+        {
+            conditions.Add(@"LOWER(AUDI_OBJETIVO_CORREO) LIKE :objetivo ESCAPE '\'");
+            parameters.Add("objetivo", ConsultaSuperAdmin.PatronContiene(filtro.Objetivo));
+        }
+
+        LogAccesoFiltros.AgregarHoras(conditions, parameters, "AUDI_FECHA", filtro.HoraDesde, filtro.HoraHasta);
+
         return (conditions.Count == 0 ? string.Empty : " WHERE " + string.Join(" AND ", conditions), parameters);
     }
 
-    private static AuditoriaFila ToFila(dynamic row)
+    /// <summary>Maps an AUGE_AUDITORIA row (also used by the superadmin panel's recent activity).</summary>
+    internal static AuditoriaFila ToFila(dynamic row)
     {
         var values = (IDictionary<string, object?>)row;
         return new AuditoriaFila(

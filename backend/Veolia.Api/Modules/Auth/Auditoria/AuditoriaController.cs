@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Veolia.Api.Infrastructure.Auth;
+using Veolia.Api.Modules.Auth.LogAcceso;
 
 namespace Veolia.Api.Modules.Auth.Auditoria;
 
@@ -21,6 +22,8 @@ public class AuditoriaController(
     public const string TipoInvalidoMessage = "El tipo de cambio no es válido";
 
     // RF-F5-10: date range (inclusive days), acting user (e-mail contains) and change type, paginated.
+    // superadmin-panel T2 (S5 "Cambios auditados"), optional: objetivo (target e-mail contains) and
+    // horaDesde/horaHasta (0-23).
     [HttpGet]
     public async Task<IActionResult> Consultar(
         [FromQuery] string? desde,
@@ -29,6 +32,9 @@ public class AuditoriaController(
         [FromQuery] string? tipo,
         [FromQuery] string? pagina,
         [FromQuery] string? tamanoPagina,
+        [FromQuery] string? objetivo,
+        [FromQuery] string? horaDesde,
+        [FromQuery] string? horaHasta,
         CancellationToken cancellationToken)
     {
         if (await superAdminAuthorization.RequireSuperAdminAsync(Request, cancellationToken) is { } denied)
@@ -36,7 +42,7 @@ public class AuditoriaController(
             return denied;
         }
 
-        if (!TryBuildFiltro(desde, hasta, usuario, tipo, out var filtro, out var error)
+        if (!TryBuildFiltro(desde, hasta, usuario, tipo, objetivo, horaDesde, horaHasta, out var filtro, out var error)
             || !ConsultaSuperAdmin.TryReadPaginacion(pagina, tamanoPagina, out var numeroPagina, out var tamano, out error))
         {
             return BadRequest(new { message = error });
@@ -54,6 +60,9 @@ public class AuditoriaController(
         [FromQuery] string? hasta,
         [FromQuery] string? usuario,
         [FromQuery] string? tipo,
+        [FromQuery] string? objetivo,
+        [FromQuery] string? horaDesde,
+        [FromQuery] string? horaHasta,
         CancellationToken cancellationToken)
     {
         if (await superAdminAuthorization.RequireSuperAdminAsync(Request, cancellationToken) is { } denied)
@@ -61,7 +70,7 @@ public class AuditoriaController(
             return denied;
         }
 
-        if (!TryBuildFiltro(desde, hasta, usuario, tipo, out var filtro, out var error))
+        if (!TryBuildFiltro(desde, hasta, usuario, tipo, objetivo, horaDesde, horaHasta, out var filtro, out var error))
         {
             return BadRequest(new { message = error });
         }
@@ -100,7 +109,8 @@ public class AuditoriaController(
         return Ok(AuditoriaTipos.Todos.Select(codigo => new AuditoriaTipoResponse(codigo, AuditoriaTipos.Etiqueta(codigo))));
     }
 
-    private static bool TryBuildFiltro(string? desde, string? hasta, string? usuario, string? tipo, out AuditoriaFiltro filtro, out string error)
+    private static bool TryBuildFiltro(string? desde, string? hasta, string? usuario, string? tipo, string? objetivo, string? horaDesde, string? horaHasta,
+        out AuditoriaFiltro filtro, out string error)
     {
         filtro = new AuditoriaFiltro(null, null, null, null);
         if (!ConsultaSuperAdmin.TryReadRango(desde, hasta, out var fechaDesde, out var hastaExclusivo, out error))
@@ -115,7 +125,13 @@ public class AuditoriaController(
             return false;
         }
 
-        filtro = new AuditoriaFiltro(fechaDesde, hastaExclusivo, ConsultaSuperAdmin.Texto(usuario), tipoNormalizado);
+        if (!LogAccesoFiltros.TryReadHoras(horaDesde, horaHasta, out var desdeHora, out var hastaHora, out error))
+        {
+            return false;
+        }
+
+        filtro = new AuditoriaFiltro(fechaDesde, hastaExclusivo, ConsultaSuperAdmin.Texto(usuario), tipoNormalizado,
+            ConsultaSuperAdmin.Texto(objetivo), desdeHora, hastaHora);
         return true;
     }
 

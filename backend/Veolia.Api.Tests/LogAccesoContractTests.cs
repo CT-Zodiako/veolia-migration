@@ -347,6 +347,80 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         Assert.Empty(log.Calls);
     }
 
+    // superadmin-panel T2 (S5 "Lista de accesos"): the panel's filters reach the repository; omitted ones keep
+    // the previous behaviour (see Query_WithoutFilters_UsesFirstPageOf10).
+    [Fact]
+    public async Task Query_PanelFilters_ArePassedToTheRepository()
+    {
+        var log = new StubLogAccesoRepository();
+        var (client, _, _) = Build(log);
+
+        var response = await GetAsync(client,
+            "/api/v1/auth/logsAcceso?desde=2026-11-20&hasta=2026-11-26&horaDesde=8&horaHasta=17&sistema=2&tipoUsuario=SUPERADMIN&evento=logout&ip=%2010.0%20&sisuId=202&orden=usuario",
+            TestJwt.Build(TestJwt.SuperAdminSisuId));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var (filtro, pagina, tamano) = Assert.Single(log.Consultas);
+        Assert.Equal(new LogAccesoFiltro(new DateTime(2026, 11, 20), new DateTime(2026, 11, 27), null, null,
+            HoraDesde: 8, HoraHasta: 17, Sistema: 2, TipoUsuario: TiposUsuario.SuperAdmin, Evento: LogAccesoEventos.Logout, Ip: "10.0",
+            SisuId: 202, Orden: LogAccesoOrden.Usuario, Ascendente: true), filtro);
+        Assert.Equal((1, 10), (pagina, tamano));
+    }
+
+    [Theory]
+    [InlineData("orden=fecha", "fecha", false)]
+    [InlineData("orden=fecha&direccion=ASC", "fecha", true)]
+    [InlineData("orden=sistema", "sistema", true)]
+    [InlineData("orden=resultado&direccion=desc", "resultado", false)]
+    [InlineData("horaDesde=0&horaHasta=23&tipoUsuario=todos", null, false)]
+    public async Task Query_SortAndWholeDay_AreNormalized(string query, string? orden, bool ascendente)
+    {
+        var log = new StubLogAccesoRepository();
+        var (client, _, _) = Build(log);
+
+        await GetAsync(client, "/api/v1/auth/logsAcceso?" + query, TestJwt.Build(TestJwt.SuperAdminSisuId));
+
+        Assert.Equal(new LogAccesoFiltro(null, null, null, null, Orden: orden, Ascendente: ascendente), Assert.Single(log.Consultas).Filtro);
+    }
+
+    [Theory]
+    [InlineData("horaDesde=24", "Las horas deben ser números entre 0 y 23")]
+    [InlineData("horaDesde=9&horaHasta=8", "La hora inicial debe ser anterior o igual a la hora final")]
+    [InlineData("sistema=0", "El sistema debe ser un número entero positivo")]
+    [InlineData("tipoUsuario=admin", "El tipo de usuario debe ser todos, superadmin o normal")]
+    [InlineData("evento=BORRADO", "El evento debe ser LOGIN o LOGOUT")]
+    [InlineData("sisuId=abc", "El usuario debe ser un número entero positivo")]
+    [InlineData("sisuId=0", "El usuario debe ser un número entero positivo")]
+    [InlineData("orden=ip", "El orden debe ser fecha, sistema, usuario o resultado")]
+    [InlineData("orden=fecha&direccion=arriba", "La dirección debe ser asc o desc")]
+    public async Task QueryAndExport_InvalidPanelFilters_Return400_AndNeverReadTheLog(string query, string message)
+    {
+        var log = new StubLogAccesoRepository();
+        var (client, _, _) = Build(log);
+
+        foreach (var url in new[] { "/api/v1/auth/logsAcceso?", "/api/v1/auth/logsAcceso/exportar?" })
+        {
+            var response = await GetAsync(client, url + query, TestJwt.Build(TestJwt.SuperAdminSisuId));
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(message, (await ReadJsonAsync(response)).GetProperty("message").GetString());
+        }
+
+        Assert.Empty(log.Calls);
+    }
+
+    [Fact]
+    public async Task Export_PassesThePanelFiltersToo()
+    {
+        var log = new StubLogAccesoRepository();
+        var (client, _, _) = Build(log);
+
+        await GetAsync(client, "/api/v1/auth/logsAcceso/exportar?sistema=3&tipoUsuario=normal&horaDesde=7", TestJwt.Build(TestJwt.SuperAdminSisuId));
+
+        Assert.Equal(new LogAccesoFiltro(null, null, null, null, HoraDesde: 7, HoraHasta: 23, Sistema: 3, TipoUsuario: TiposUsuario.Normal),
+            Assert.Single(log.Exportaciones).Filtro);
+    }
+
     // ---------- Export (RF-F4-8) ----------
 
     [Fact]

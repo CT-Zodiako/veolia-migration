@@ -58,12 +58,19 @@ public sealed record RegistroAuditoria(
     string? ValorAnterior,
     string? ValorNuevo);
 
-/// <summary>Query filters (RF-F5-10). <see cref="Usuario"/> is the acting user's e-mail (contains).</summary>
+/// <summary>
+/// Query filters (RF-F5-10). <see cref="Usuario"/> is the acting user's e-mail (contains). The optional tail
+/// was added for the superadmin panel (superadmin-panel T2, S5 "Cambios auditados"): target user's e-mail
+/// (contains) and hour range (null = whole day).
+/// </summary>
 public sealed record AuditoriaFiltro(
     DateTime? Desde,
     DateTime? HastaExclusivo,
     string? Usuario,
-    string? Tipo);
+    string? Tipo,
+    string? Objetivo = null,
+    int? HoraDesde = null,
+    int? HoraHasta = null);
 
 public sealed record AuditoriaFila(
     long Id,

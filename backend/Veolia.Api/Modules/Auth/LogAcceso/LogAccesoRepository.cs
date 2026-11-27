@@ -36,6 +36,31 @@ VALUES (SAUGE_LOGACCESO.NEXTVAL, SYSTIMESTAMP, :evento, :resultado, :motivo, :si
 
     private const string OrderBy = " ORDER BY LOAC_FECHA DESC, LOAC_ID DESC";
 
+    /// <summary>
+    /// Newest first unless the panel list sorts by a column (superadmin-panel S5): only whitelisted column
+    /// expressions reach the SQL text; ties stay newest first.
+    /// </summary>
+    private static string BuildOrderBy(LogAccesoFiltro filtro)
+    {
+        var direccion = filtro.Ascendente ? " ASC" : " DESC";
+        var columna = filtro.Orden switch
+        {
+            null => null,
+            LogAccesoOrden.Fecha => null,
+            LogAccesoOrden.Sistema => "LOAC_SIST_ID",
+            LogAccesoOrden.Usuario => "LOWER(LOAC_CORREO)",
+            LogAccesoOrden.Resultado => "LOAC_RESULTADO",
+            _ => throw new ArgumentOutOfRangeException(nameof(filtro), filtro.Orden, "Orden de logs no soportado")
+        };
+
+        if (columna is null)
+        {
+            return filtro.Ascendente ? " ORDER BY LOAC_FECHA ASC, LOAC_ID ASC" : OrderBy;
+        }
+
+        return " ORDER BY " + columna + direccion + ", LOAC_FECHA DESC, LOAC_ID DESC";
+    }
+
     public async Task InsertarAsync(RegistroAcceso registro, CancellationToken cancellationToken)
     {
         try
@@ -74,7 +99,7 @@ VALUES (SAUGE_LOGACCESO.NEXTVAL, SYSTIMESTAMP, :evento, :resultado, :motivo, :si
             pageParameters.Add("offset", (long)(Math.Max(pagina, 1) - 1) * Math.Max(tamanoPagina, 1));
             pageParameters.Add("tamano", tamanoPagina);
             var rows = await connection.QueryAsync(new CommandDefinition(
-                "SELECT " + Columns + " FROM AUGE_LOGACCESO" + where + OrderBy + " OFFSET :offset ROWS FETCH NEXT :tamano ROWS ONLY",
+                "SELECT " + Columns + " FROM AUGE_LOGACCESO" + where + BuildOrderBy(filtro) + " OFFSET :offset ROWS FETCH NEXT :tamano ROWS ONLY",
                 pageParameters, cancellationToken: cancellationToken));
 
             return new LogAccesoPagina(rows.Select(ToFila).ToList(), total);
@@ -94,7 +119,7 @@ VALUES (SAUGE_LOGACCESO.NEXTVAL, SYSTIMESTAMP, :evento, :resultado, :motivo, :si
         {
             using var connection = await OpenConnectionAsync(cancellationToken);
             var rows = await connection.QueryAsync(new CommandDefinition(
-                "SELECT " + Columns + " FROM AUGE_LOGACCESO" + where + OrderBy + " FETCH FIRST :maxFilas ROWS ONLY",
+                "SELECT " + Columns + " FROM AUGE_LOGACCESO" + where + BuildOrderBy(filtro) + " FETCH FIRST :maxFilas ROWS ONLY",
                 parameters, cancellationToken: cancellationToken));
             return rows.Select(ToFila).ToList();
         }
@@ -137,6 +162,27 @@ VALUES (SAUGE_LOGACCESO.NEXTVAL, SYSTIMESTAMP, :evento, :resultado, :motivo, :si
         {
             conditions.Add("LOAC_RESULTADO = :resultado");
             parameters.Add("resultado", filtro.Resultado);
+        }
+
+        // superadmin-panel T2 (S5 "Lista de accesos"): the panel's filters, each one condition with a bind variable.
+        LogAccesoFiltros.AgregarCondiciones(conditions, parameters, filtro.HoraDesde, filtro.HoraHasta, filtro.Sistema, filtro.TipoUsuario);
+
+        if (!string.IsNullOrWhiteSpace(filtro.Evento))
+        {
+            conditions.Add("LOAC_EVENTO = :evento");
+            parameters.Add("evento", filtro.Evento);
+        }
+
+        if (!string.IsNullOrWhiteSpace(filtro.Ip))
+        {
+            conditions.Add(@"LOWER(LOAC_IP) LIKE :ip ESCAPE '\'");
+            parameters.Add("ip", ConsultaSuperAdmin.PatronContiene(filtro.Ip));
+        }
+
+        if (filtro.SisuId is { } sisuId)
+        {
+            conditions.Add("LOAC_SISU_ID = :sisuId");
+            parameters.Add("sisuId", sisuId);
         }
 
         return (conditions.Count == 0 ? string.Empty : " WHERE " + string.Join(" AND ", conditions), parameters);

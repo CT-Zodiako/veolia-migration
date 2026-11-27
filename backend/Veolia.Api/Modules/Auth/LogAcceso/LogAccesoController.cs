@@ -25,10 +25,17 @@ public class LogAccesoController(
     public const string RangoInvalidoMessage = ConsultaSuperAdmin.RangoInvalidoMessage;
     public const string HastaFueraDeRangoMessage = ConsultaSuperAdmin.HastaFueraDeRangoMessage;
     public const string ResultadoInvalidoMessage = "El resultado debe ser EXITOSO o FALLIDO";
+    public const string EventoInvalidoMessage = "El evento debe ser LOGIN o LOGOUT";
+    public const string SisuIdInvalidoMessage = "El usuario debe ser un número entero positivo";
+    public const string OrdenInvalidoMessage = "El orden debe ser fecha, sistema, usuario o resultado";
+    public const string DireccionInvalidaMessage = "La dirección debe ser asc o desc";
     public const string PaginaInvalidaMessage = ConsultaSuperAdmin.PaginaInvalidaMessage;
     public static readonly string TamanoInvalidoMessage = ConsultaSuperAdmin.TamanoInvalidoMessage;
 
     // RF-F4-7: filters by date range (inclusive days), user (e-mail contains) and result, paginated.
+    // superadmin-panel T2 (S5 "Lista de accesos"), all optional and backward compatible: horaDesde/horaHasta
+    // (0-23), sistema (SIST_ID), tipoUsuario (todos | superadmin | normal), evento (LOGIN | LOGOUT), ip
+    // (contains), sisuId, orden (fecha | sistema | usuario | resultado) and direccion (asc | desc).
     // Parameters arrive as text and are parsed here, after the guard, so a non-superadmin always
     // gets 403 whatever the query string holds.
     [HttpGet]
@@ -39,6 +46,7 @@ public class LogAccesoController(
         [FromQuery] string? resultado,
         [FromQuery] string? pagina,
         [FromQuery] string? tamanoPagina,
+        [FromQuery] LogAccesoFiltroPanelQuery panel,
         CancellationToken cancellationToken)
     {
         if (await superAdminAuthorization.RequireSuperAdminAsync(Request, cancellationToken) is { } denied)
@@ -46,7 +54,7 @@ public class LogAccesoController(
             return denied;
         }
 
-        if (!TryBuildFiltro(desde, hasta, usuario, resultado, out var filtro, out var error))
+        if (!TryBuildFiltro(desde, hasta, usuario, resultado, panel, out var filtro, out var error))
         {
             return BadRequest(new { message = error });
         }
@@ -73,6 +81,7 @@ public class LogAccesoController(
         [FromQuery] string? hasta,
         [FromQuery] string? usuario,
         [FromQuery] string? resultado,
+        [FromQuery] LogAccesoFiltroPanelQuery panel,
         CancellationToken cancellationToken)
     {
         if (await superAdminAuthorization.RequireSuperAdminAsync(Request, cancellationToken) is { } denied)
@@ -80,7 +89,7 @@ public class LogAccesoController(
             return denied;
         }
 
-        if (!TryBuildFiltro(desde, hasta, usuario, resultado, out var filtro, out var error))
+        if (!TryBuildFiltro(desde, hasta, usuario, resultado, panel, out var filtro, out var error))
         {
             return BadRequest(new { message = error });
         }
@@ -95,7 +104,7 @@ public class LogAccesoController(
         return File(BuildCsv(filas), "text/csv; charset=utf-8", "logs-acceso.csv");
     }
 
-    private static bool TryBuildFiltro(string? desde, string? hasta, string? usuario, string? resultado,
+    private static bool TryBuildFiltro(string? desde, string? hasta, string? usuario, string? resultado, LogAccesoFiltroPanelQuery panel,
         out LogAccesoFiltro filtro, out string error)
     {
         filtro = new LogAccesoFiltro(null, null, null, null);
@@ -116,7 +125,82 @@ public class LogAccesoController(
             }
         }
 
-        filtro = new LogAccesoFiltro(fechaDesde, hastaExclusivo, ConsultaSuperAdmin.Texto(usuario), resultadoNormalizado);
+        if (!LogAccesoFiltros.TryReadHoras(panel.horaDesde, panel.horaHasta, out var horaDesde, out var horaHasta, out error)
+            || !LogAccesoFiltros.TryReadSistema(panel.sistema, out var sistema, out error)
+            || !LogAccesoFiltros.TryReadTipoUsuario(panel.tipoUsuario, out var tipoUsuario, out error)
+            || !TryReadEvento(panel.evento, out var evento, out error)
+            || !TryReadSisuId(panel.sisuId, out var sisuId, out error)
+            || !TryReadOrden(panel.orden, panel.direccion, out var orden, out var ascendente, out error))
+        {
+            return false;
+        }
+
+        filtro = new LogAccesoFiltro(fechaDesde, hastaExclusivo, ConsultaSuperAdmin.Texto(usuario), resultadoNormalizado,
+            horaDesde, horaHasta, sistema, tipoUsuario, evento, ConsultaSuperAdmin.Texto(panel.ip), sisuId, orden, ascendente);
+        return true;
+    }
+
+    private static bool TryReadEvento(string? value, out string? evento, out string error)
+    {
+        error = string.Empty;
+        evento = ConsultaSuperAdmin.Texto(value)?.ToUpperInvariant();
+        if (evento is null || LogAccesoEventos.Todos.Contains(evento))
+        {
+            return true;
+        }
+
+        error = EventoInvalidoMessage;
+        return false;
+    }
+
+    private static bool TryReadSisuId(string? value, out long? sisuId, out string error)
+    {
+        error = string.Empty;
+        sisuId = null;
+        var texto = ConsultaSuperAdmin.Texto(value);
+        if (texto is null)
+        {
+            return true;
+        }
+
+        if (long.TryParse(texto, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0)
+        {
+            sisuId = id;
+            return true;
+        }
+
+        error = SisuIdInvalidoMessage;
+        return false;
+    }
+
+    // Default direction as in the panel list: the date newest first, the other columns A-Z. A direction
+    // without a column sorts by date.
+    private static bool TryReadOrden(string? orden, string? direccion, out string? columna, out bool ascendente, out string error)
+    {
+        error = string.Empty;
+        ascendente = false;
+        columna = ConsultaSuperAdmin.Texto(orden)?.ToLowerInvariant();
+        var sentido = ConsultaSuperAdmin.Texto(direccion)?.ToLowerInvariant();
+
+        if (columna is not null && !LogAccesoOrden.Todos.Contains(columna))
+        {
+            error = OrdenInvalidoMessage;
+            return false;
+        }
+
+        if (sentido is not null and not "asc" and not "desc")
+        {
+            error = DireccionInvalidaMessage;
+            return false;
+        }
+
+        if (columna is null && sentido is null)
+        {
+            return true;
+        }
+
+        columna ??= LogAccesoOrden.Fecha;
+        ascendente = sentido is null ? columna != LogAccesoOrden.Fecha : sentido == "asc";
         return true;
     }
 
@@ -173,3 +257,20 @@ public sealed record LogAccesoPaginaResponse(
     long total,
     int pagina,
     int tamanoPagina);
+
+/// <summary>
+/// Optional filters of the access list added for the superadmin panel (superadmin-panel T2, S5), read as
+/// text and parsed after the superadmin guard like the other parameters.
+/// </summary>
+public sealed class LogAccesoFiltroPanelQuery
+{
+    public string? horaDesde { get; set; }
+    public string? horaHasta { get; set; }
+    public string? sistema { get; set; }
+    public string? tipoUsuario { get; set; }
+    public string? evento { get; set; }
+    public string? ip { get; set; }
+    public string? sisuId { get; set; }
+    public string? orden { get; set; }
+    public string? direccion { get; set; }
+}

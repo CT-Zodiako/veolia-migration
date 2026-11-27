@@ -64,6 +64,42 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
         Assert.Empty(auditoria.Consultas);
     }
 
+    // superadmin-panel T2 (S5 "Cambios auditados"): target user (contains) and hour range; omitted ones keep
+    // the previous behaviour.
+    [Fact]
+    public async Task Consultar_PanelFilters_ArePassedToTheRepository()
+    {
+        var (client, auditoria, _) = Build();
+
+        var response = await GetAsync(client, "/api/v1/auth/auditoria?objetivo=%20Ana%20&horaDesde=8&horaHasta=12", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        await GetAsync(client, "/api/v1/auth/auditoria/exportar?horaHasta=9", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        await GetAsync(client, "/api/v1/auth/auditoria?horaDesde=0&horaHasta=23&objetivo=%20", TestJwt.Build(TestJwt.SuperAdminSisuId));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal([new AuditoriaFiltro(null, null, null, null, "Ana", 8, 12), new AuditoriaFiltro(null, null, null, null)],
+            auditoria.Consultas.Select(c => c.Item1));
+        Assert.Equal(new AuditoriaFiltro(null, null, null, null, null, 0, 9), Assert.Single(auditoria.Exportaciones));
+    }
+
+    [Theory]
+    [InlineData("horaDesde=-1", "Las horas deben ser números entre 0 y 23")]
+    [InlineData("horaDesde=10&horaHasta=9", "La hora inicial debe ser anterior o igual a la hora final")]
+    public async Task ConsultarYExportar_InvalidHours_Return400(string query, string message)
+    {
+        var (client, auditoria, _) = Build();
+
+        foreach (var url in new[] { "/api/v1/auth/auditoria?", "/api/v1/auth/auditoria/exportar?" })
+        {
+            var response = await GetAsync(client, url + query, TestJwt.Build(TestJwt.SuperAdminSisuId));
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(message, (await ReadJsonAsync(response)).GetProperty("message").GetString());
+        }
+
+        Assert.Empty(auditoria.Consultas);
+        Assert.Empty(auditoria.Exportaciones);
+    }
+
     // The filter's change types come from the server (one definition of codes and labels).
     [Fact]
     public async Task Tipos_SuperAdmin_ListsCodesWithSpanishLabels()
