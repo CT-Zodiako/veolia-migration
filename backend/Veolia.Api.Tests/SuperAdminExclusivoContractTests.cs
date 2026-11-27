@@ -123,6 +123,61 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
         Assert.Equal(antes, RepositoryCalls());
     }
 
+    // ---------- Deactivated superadmin with a live token (T8d, T8b verifier blocker) ----------
+
+    // After superadmin/desactivar the account is still SISU_SUPERADMIN = 1 but SISU_ESTADO = 0, and its token stays
+    // valid for up to 12 h. The exclusive profile follows the account, not its estado: normal endpoints stay closed
+    // (exclusive 403) even though the account also holds menu 204, so it cannot reach the users admin.
+    [Theory]
+    [InlineData("POST", "/api/v1/auth/resetPass")]
+    [InlineData("POST", "/api/v1/auth/updateUsuario")]
+    [InlineData("GET", "/api/v1/auth/getAllUsers")]
+    [InlineData("GET", "/api/v1/empresas")]
+    public async Task InactiveSuperAdmin_NormalEndpoint_Returns403Exclusive_AndNothingRuns(string method, string url)
+    {
+        var antes = RepositoryCalls();
+
+        var response = await SendAsync(method, url, new { id = 44, nombre = "Ada", apellido = "Lovelace", correo = "ada@veolia.com", estado = 1 },
+            TestJwt.Build(TestJwt.InactiveSuperAdminSisuId, idSistema: 1));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(ExclusivoMessage, (await ReadJsonAsync(response)).GetProperty("message").GetString());
+        Assert.Equal(antes, RepositoryCalls());
+    }
+
+    // The superadmin section still requires an ACTIVE superadmin: the deactivated account gets the guard's
+    // NotSuperAdmin 403 there (the exclusive filter does not run on allowlisted routes), so it reaches nothing.
+    [Theory]
+    [InlineData("GET", "/api/v1/auth/logsAcceso")]
+    [InlineData("GET", "/api/v1/auth/superadmin/usuarios")]
+    public async Task InactiveSuperAdmin_SuperAdminSection_Returns403NotSuperAdmin(string method, string url)
+    {
+        var response = await SendAsync(method, url, null, TestJwt.Build(TestJwt.InactiveSuperAdminSisuId, idSistema: 1));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(NotSuperAdminMessage, (await ReadJsonAsync(response)).GetProperty("message").GetString());
+    }
+
+    // Unchanged around it: an active superadmin keeps the exclusive 403 and reaches its section; an admin keeps
+    // the users admin and stays out of the superadmin section.
+    [Fact]
+    public async Task ActiveSuperAdminAndAdmin_ResetPassAndLogs_Unchanged()
+    {
+        var body = new { id = 44 };
+
+        var superReset = await SendAsync("POST", "/api/v1/auth/resetPass", body, TestJwt.Build(TestJwt.SuperAdminSisuId, idSistema: 1));
+        var superLogs = await SendAsync("GET", "/api/v1/auth/logsAcceso", null, TestJwt.Build(TestJwt.SuperAdminSisuId, idSistema: 1));
+        var adminReset = await SendAsync("POST", "/api/v1/auth/resetPass", body, TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1));
+        var adminLogs = await SendAsync("GET", "/api/v1/auth/logsAcceso", null, TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1));
+
+        Assert.Equal(HttpStatusCode.Forbidden, superReset.StatusCode);
+        Assert.Equal(ExclusivoMessage, (await ReadJsonAsync(superReset)).GetProperty("message").GetString());
+        Assert.Equal(HttpStatusCode.OK, superLogs.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, adminReset.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, adminLogs.StatusCode);
+        Assert.Equal(NotSuperAdminMessage, (await ReadJsonAsync(adminLogs)).GetProperty("message").GetString());
+    }
+
     // ---------- Superadmin allowed on the allowlist ----------
 
     [Fact]
@@ -377,7 +432,9 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
         return (fallando, usuarios);
     }
 
-    private int LookupsOf(long sisuId) => factory.SuperAdminRepository.Calls.Count(call => call == $"IsSuperAdmin:{sisuId}");
+    // T8d: the filter reads the flag regardless of estado, the controllers the active flag; both count as a lookup.
+    private int LookupsOf(long sisuId)
+        => factory.SuperAdminRepository.Calls.Count(call => call == $"IsSuperAdmin:{sisuId}" || call == $"EsCuentaSuperAdmin:{sisuId}");
 
     private int RepositoryCalls()
         => factory.UsuariosRepository.Calls.Count + factory.MenuRepository.Calls.Count + factory.AsignacionesRepository.Calls.Count
@@ -413,5 +470,7 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
             Calls.Enqueue(sisuId);
             throw new InvalidOperationException("ORA-03113: end-of-file on communication channel (simulated)");
         }
+
+        public Task<bool> EsCuentaSuperAdminAsync(long sisuId, CancellationToken cancellationToken) => IsSuperAdminAsync(sisuId, cancellationToken);
     }
 }

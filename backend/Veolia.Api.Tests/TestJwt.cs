@@ -25,6 +25,12 @@ internal static class TestJwt
     /// <summary>T4b: user who is both user admin (menu 204) and superadmin, the only caller that may change a superadmin from the users screen.</summary>
     internal const long AdminSuperAdminSisuId = 515;
 
+    /// <summary>
+    /// T8d: superadmin account (SISU_SUPERADMIN = 1) deactivated by another superadmin (SISU_ESTADO = 0) whose token is
+    /// still live; it also holds menu 204 of system 1. Not an active superadmin, but still a superadmin account.
+    /// </summary>
+    internal const long InactiveSuperAdminSisuId = 616;
+
     internal static string Build(long sisuId = AdminSisuId, int idSistema = 10)
         => Sign(BuildPayload(sisuId, idSistema, DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds()));
 

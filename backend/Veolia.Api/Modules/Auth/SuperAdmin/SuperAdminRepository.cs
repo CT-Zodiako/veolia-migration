@@ -24,7 +24,7 @@ public class SuperAdminRepository(IOracleConnectionFactory connectionFactory, IL
     // ORA-00904 "invalid identifier": the F6 column script has not been applied to this database yet.
     private const int InvalidIdentifierOraCode = 904;
 
-    public async Task<bool> IsSuperAdminAsync(long sisuId, CancellationToken cancellationToken)
+    public Task<bool> IsSuperAdminAsync(long sisuId, CancellationToken cancellationToken)
     {
         const string sql = @"
 SELECT COUNT(*)
@@ -33,6 +33,27 @@ WHERE SISU_ID = :sisuId
   AND SISU_ESTADO = 1
   AND SISU_SUPERADMIN = 1";
 
+        return ContarAsync(sql, sisuId, cancellationToken);
+    }
+
+    /// <summary>
+    /// T8d (S6): the account carries SISU_SUPERADMIN = 1, active or not. Used by the exclusive-profile filter so a
+    /// superadmin deactivated with a live token still gets the exclusive 403 on normal endpoints; the superadmin
+    /// section keeps requiring an active superadmin (<see cref="IsSuperAdminAsync"/>).
+    /// </summary>
+    public Task<bool> EsCuentaSuperAdminAsync(long sisuId, CancellationToken cancellationToken)
+    {
+        const string sql = @"
+SELECT COUNT(*)
+FROM AUGE_SISUSUARIO
+WHERE SISU_ID = :sisuId
+  AND SISU_SUPERADMIN = 1";
+
+        return ContarAsync(sql, sisuId, cancellationToken);
+    }
+
+    private async Task<bool> ContarAsync(string sql, long sisuId, CancellationToken cancellationToken)
+    {
         try
         {
             using var connection = await OpenConnectionAsync(cancellationToken);

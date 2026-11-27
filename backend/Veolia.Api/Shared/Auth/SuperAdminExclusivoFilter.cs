@@ -6,10 +6,15 @@ namespace Veolia.Api.Infrastructure.Auth;
 /// <summary>
 /// odd/tasks/seguridad.md T8, S6 (user, verbatim): "Menú + API: perfil exclusivo de verdad". Registered for every
 /// controller in Program.cs; it runs after the token middleware (AuthJwtParityMiddleware) and before model binding.
-/// A caller whose AUGE_SISUSUARIO row carries SISU_SUPERADMIN = 1 (read with <see cref="ISuperAdminAuthorization"/>,
-/// the same flag the superadmin guard reads) gets 403 on every endpoint not marked
+/// A caller whose AUGE_SISUSUARIO row carries SISU_SUPERADMIN = 1 (read with
+/// <see cref="ISuperAdminAuthorization.EsCuentaSuperAdminAsync"/>: the flag WHATEVER SISU_ESTADO is, T8d) gets 403 on
+/// every endpoint not marked
 /// <see cref="PermitirSuperAdminAttribute"/>, whatever menus or roles they hold. Callers that are not superadmin pass
 /// unchanged, and allowlisted endpoints skip the lookup entirely.
+/// T8d (T8b verifier blocker): a superadmin deactivated with superadmin/desactivar keeps a live token for up to 12 h;
+/// it is still a superadmin account, so normal endpoints stay closed to it (even with menu 204), while the superadmin
+/// section guard keeps requiring an ACTIVE superadmin (<see cref="ISuperAdminAuthorization.IsSuperAdminAsync"/>) and
+/// answers it 403 too — the deactivated account reaches nothing.
 /// Cost: at most one indexed read (AUGE_SISUSUARIO by SISU_ID) per request; the scoped
 /// <see cref="SuperAdminAuthorization"/> keeps the result, so a controller that checks the flag again reuses it.
 /// Fail closed: if the flag cannot be read the caller might be a superadmin, so the request is refused with 503
@@ -50,10 +55,10 @@ public sealed class SuperAdminExclusivoFilter(
         }
 
         var cancellationToken = context.HttpContext.RequestAborted;
-        bool esSuperAdmin;
+        bool esCuentaSuperAdmin;
         try
         {
-            esSuperAdmin = await superAdminAuthorization.IsSuperAdminAsync(caller.SisuId, cancellationToken);
+            esCuentaSuperAdmin = await superAdminAuthorization.EsCuentaSuperAdminAsync(caller.SisuId, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -68,7 +73,7 @@ public sealed class SuperAdminExclusivoFilter(
             return;
         }
 
-        if (esSuperAdmin)
+        if (esCuentaSuperAdmin)
         {
             context.Result = new ObjectResult(new { message = ExclusivoMessage }) { StatusCode = StatusCodes.Status403Forbidden };
         }

@@ -412,7 +412,7 @@ internal sealed class StubMenuRepository(ConcurrentQueue<string>? actores = null
     public Task<IReadOnlyList<long>> GetUserMenuAsync(long sisuId, int idSistema, CancellationToken cancellationToken)
     {
         Calls.Enqueue($"GetUserMenu:{sisuId}:{idSistema}");
-        return Task.FromResult<IReadOnlyList<long>>(sisuId is TestJwt.AdminSisuId or TestJwt.AdminSuperAdminSisuId && idSistema == 1
+        return Task.FromResult<IReadOnlyList<long>>(sisuId is TestJwt.AdminSisuId or TestJwt.AdminSuperAdminSisuId or TestJwt.InactiveSuperAdminSisuId && idSistema == 1
             ? [100, 204]
             : [11, 22]);
     }
@@ -468,6 +468,14 @@ internal sealed class StubSuperAdminRepository : ISuperAdminRepository
         return Task.FromResult(EsSuperAdmin(sisuId));
     }
 
+    // T8d: the flag regardless of estado also covers the deactivated superadmin account.
+    public Task<bool> EsCuentaSuperAdminAsync(long sisuId, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue($"EsCuentaSuperAdmin:{sisuId}");
+        return Task.FromResult(EsSuperAdmin(sisuId) || sisuId == TestJwt.InactiveSuperAdminSisuId);
+    }
+
+    /// <summary>Active superadmin (SISU_SUPERADMIN = 1 and SISU_ESTADO = 1).</summary>
     internal static bool EsSuperAdmin(long sisuId) => sisuId is TestJwt.SuperAdminSisuId or TestJwt.AdminSuperAdminSisuId;
 }
 

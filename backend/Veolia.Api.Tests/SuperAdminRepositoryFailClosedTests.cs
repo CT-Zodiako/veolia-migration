@@ -110,6 +110,68 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
         await Assert.ThrowsAsync<InvalidOperationException>(() => repository.IsSuperAdminAsync(TestJwt.SuperAdminSisuId, CancellationToken.None));
     }
 
+    // T8d: the exclusive-profile lookup reads the flag whatever SISU_ESTADO is; the guard lookup keeps requiring estado 1.
+    [Fact]
+    public async Task EsCuentaSuperAdmin_ReadsTheFlagRegardlessOfEstado_GuardLookupStillRequiresActive()
+    {
+        var db = new AudRecConnection()
+            .Responder("SISU_SUPERADMIN = 1", AudRecConnection.Tabla(["N"], [1m]), AudRecConnection.Tabla(["N"], [0m]));
+        var repository = new SuperAdminRepository(new AudRecFactory(db), new CapturingLogger<SuperAdminRepository>(), new OnceWarningLatch());
+
+        Assert.True(await repository.EsCuentaSuperAdminAsync(616, CancellationToken.None));
+        Assert.False(await repository.IsSuperAdminAsync(616, CancellationToken.None));
+
+        Assert.Equal("SELECT COUNT(*) FROM AUGE_SISUSUARIO WHERE SISU_ID = :sisuId AND SISU_SUPERADMIN = 1", db.Commands[0].Sql);
+        Assert.Equal("SELECT COUNT(*) FROM AUGE_SISUSUARIO WHERE SISU_ID = :sisuId AND SISU_ESTADO = 1 AND SISU_SUPERADMIN = 1", db.Commands[1].Sql);
+        Assert.All(db.Commands, command => Assert.Equal(616L, Convert.ToInt64(command.Binds["sisuId"])));
+    }
+
+    // T8d keeps the ORA-00904 rule: column missing means nobody is a superadmin account (warned once per latch).
+    [Fact]
+    public async Task EsCuentaSuperAdmin_Ora904MissingColumn_FailsClosed_AndLogsWarningOnce()
+    {
+        var logger = new CapturingLogger<SuperAdminRepository>();
+        var latch = new OnceWarningLatch();
+        var connectionFactory = new ThrowingFactory(MakeOra(InvalidIdentifier));
+
+        Assert.False(await new SuperAdminRepository(connectionFactory, logger, latch).EsCuentaSuperAdminAsync(TestJwt.SuperAdminSisuId, CancellationToken.None));
+        Assert.False(await new SuperAdminRepository(connectionFactory, logger, latch).IsSuperAdminAsync(TestJwt.SuperAdminSisuId, CancellationToken.None));
+
+        var warning = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.Contains("F6-T1-SISU_SUPERADMIN.sql", warning.Message);
+    }
+
+    // Any other failure propagates, so the exclusive filter answers 503 instead of letting the caller through.
+    [Theory]
+    [InlineData(942)]
+    [InlineData(3135)]
+    public async Task EsCuentaSuperAdmin_OtherOracleErrors_Propagate(int number)
+    {
+        var repository = new SuperAdminRepository(new ThrowingFactory(MakeOra(number)), new CapturingLogger<SuperAdminRepository>());
+
+        var ex = await Assert.ThrowsAsync<OracleException>(() => repository.EsCuentaSuperAdminAsync(TestJwt.SuperAdminSisuId, CancellationToken.None));
+        Assert.Equal(number, ex.Number);
+    }
+
+    // Per-request cache across both lookups: an active superadmin is a superadmin account and a non-account is not an
+    // active superadmin, so the second question is answered without another read.
+    [Fact]
+    public async Task Authorization_BothLookups_ShareTheRequestCache()
+    {
+        var normal = new RecordingSuperAdminRepository(_ => false);
+        var normalGuard = new SuperAdminAuthorization(normal);
+        Assert.False(await normalGuard.EsCuentaSuperAdminAsync(TestJwt.AdminSisuId, CancellationToken.None));
+        Assert.False(await normalGuard.IsSuperAdminAsync(TestJwt.AdminSisuId, CancellationToken.None));
+        Assert.Single(normal.Calls);
+
+        var activo = new RecordingSuperAdminRepository(_ => true);
+        var activoGuard = new SuperAdminAuthorization(activo);
+        Assert.True(await activoGuard.IsSuperAdminAsync(TestJwt.SuperAdminSisuId, CancellationToken.None));
+        Assert.True(await activoGuard.EsCuentaSuperAdminAsync(TestJwt.SuperAdminSisuId, CancellationToken.None));
+        Assert.Single(activo.Calls);
+    }
+
     // R3-003: a connection whose Open() throws is disposed, not leaked.
     [Theory]
     [InlineData(InvalidIdentifier)]
@@ -539,6 +601,8 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
             Calls.Enqueue(sisuId);
             return Task.FromResult(isSuperAdmin(sisuId));
         }
+
+        public Task<bool> EsCuentaSuperAdminAsync(long sisuId, CancellationToken cancellationToken) => IsSuperAdminAsync(sisuId, cancellationToken);
     }
 
     // F4 access log writes are covered by LogAccesoContractTests; these tests only need a no-op writer.

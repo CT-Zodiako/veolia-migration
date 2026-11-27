@@ -143,11 +143,13 @@ public sealed class T8VerifierProbeTests(AuthApiSmokeFactory factory) : IClassFi
         public volatile bool Value;
         public int Calls;
         public Task<bool> IsSuperAdminAsync(long sisuId, CancellationToken ct) { Interlocked.Increment(ref Calls); return Task.FromResult(Value); }
+        public Task<bool> EsCuentaSuperAdminAsync(long sisuId, CancellationToken ct) => IsSuperAdminAsync(sisuId, ct);
     }
 
     private sealed class ThrowingAuth(Exception ex) : ISuperAdminAuthorization
     {
         public Task<bool> IsSuperAdminAsync(long sisuId, CancellationToken ct) => Task.FromException<bool>(ex);
+        public Task<bool> EsCuentaSuperAdminAsync(long sisuId, CancellationToken ct) => Task.FromException<bool>(ex);
         public Task<IActionResult?> RequireSuperAdminAsync(HttpRequest request, CancellationToken ct) => throw new NotImplementedException();
     }
 

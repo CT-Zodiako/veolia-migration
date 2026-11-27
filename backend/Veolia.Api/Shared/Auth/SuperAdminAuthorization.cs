@@ -19,7 +19,14 @@ public interface ISuperAdminAuthorization
     /// <summary>Allows only superadministrators.</summary>
     Task<IActionResult?> RequireSuperAdminAsync(HttpRequest request, CancellationToken cancellationToken);
 
+    /// <summary>Active superadmin (SISU_SUPERADMIN = 1 and SISU_ESTADO = 1): the superadmin section guard.</summary>
     Task<bool> IsSuperAdminAsync(long sisuId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// T8d: superadmin account (SISU_SUPERADMIN = 1) whatever its estado: the exclusive-profile filter, so a
+    /// deactivated superadmin with a live token is still kept out of the normal endpoints.
+    /// </summary>
+    Task<bool> EsCuentaSuperAdminAsync(long sisuId, CancellationToken cancellationToken);
 }
 
 public sealed class SuperAdminAuthorization(ISuperAdminRepository superAdminRepository) : ISuperAdminAuthorization
@@ -30,6 +37,11 @@ public sealed class SuperAdminAuthorization(ISuperAdminRepository superAdminRepo
     // check share one read. Only successful reads are kept; a failure is re-thrown and read again next time.
     private readonly ConcurrentDictionary<long, bool> leidos = new();
 
+    // T8d: same per-request cache for the flag regardless of estado. The two answers imply each other in one
+    // direction each (an active superadmin is a superadmin account; no account means no active superadmin), so a
+    // request still reads AUGE_SISUSUARIO at most once in the common cases (filter + controller check).
+    private readonly ConcurrentDictionary<long, bool> cuentas = new();
+
     public async Task<bool> IsSuperAdminAsync(long sisuId, CancellationToken cancellationToken)
     {
         if (leidos.TryGetValue(sisuId, out var esSuperAdmin))
@@ -37,9 +49,33 @@ public sealed class SuperAdminAuthorization(ISuperAdminRepository superAdminRepo
             return esSuperAdmin;
         }
 
+        if (cuentas.TryGetValue(sisuId, out var esCuenta) && !esCuenta)
+        {
+            leidos[sisuId] = false;
+            return false;
+        }
+
         esSuperAdmin = await superAdminRepository.IsSuperAdminAsync(sisuId, cancellationToken);
         leidos[sisuId] = esSuperAdmin;
         return esSuperAdmin;
+    }
+
+    public async Task<bool> EsCuentaSuperAdminAsync(long sisuId, CancellationToken cancellationToken)
+    {
+        if (cuentas.TryGetValue(sisuId, out var esCuenta))
+        {
+            return esCuenta;
+        }
+
+        if (leidos.TryGetValue(sisuId, out var esSuperAdmin) && esSuperAdmin)
+        {
+            cuentas[sisuId] = true;
+            return true;
+        }
+
+        esCuenta = await superAdminRepository.EsCuentaSuperAdminAsync(sisuId, cancellationToken);
+        cuentas[sisuId] = esCuenta;
+        return esCuenta;
     }
 
     public async Task<IActionResult?> RequireSuperAdminAsync(HttpRequest request, CancellationToken cancellationToken)
