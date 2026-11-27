@@ -10,7 +10,8 @@ namespace Veolia.Api.Infrastructure.Auth;
 /// switchSistema, allSistemas, getSistemasByCorreo, logout), own password change (setChangePass), policy read
 /// (politicaClave), the layout's menu calls (getUserMenu, getGeneralMenuTree, both empty for a superadmin) and the
 /// superadmin section (logsAcceso, auditoria, panel, superadmin — including the T8b account actions on other
-/// superadmins: superadmin/restablecerClave, superadmin/desactivar and superadmin/reactivar).
+/// superadmins: superadmin/restablecerClave, superadmin/desactivar and superadmin/reactivar — and, since T9, the
+/// Módulo de Seguridad policy admin endpoints seguridad/politicaClave GET and PUT).
 /// The check only applies to requests whose token the middleware verified (/api/v1, T8c).
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = true, AllowMultiple = false)]

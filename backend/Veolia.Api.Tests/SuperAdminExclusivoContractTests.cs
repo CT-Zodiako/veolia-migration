@@ -58,6 +58,8 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
             "GET api/v1/auth/panel/sistemas",
             "GET api/v1/auth/panel/usuarios",
             "GET api/v1/auth/politicaClave",
+            // T9 (S2, S6): the Módulo de Seguridad moved to the superadmin section.
+            "GET api/v1/auth/seguridad/politicaClave",
             "GET api/v1/auth/superadmin/usuarios",
             "POST api/v1/auth/getGeneralMenuTree",
             "POST api/v1/auth/getUserMenu",
@@ -70,7 +72,8 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
             "POST api/v1/auth/superadmin/restablecerClave",
             "POST api/v1/auth/superadmin/retirar",
             "POST api/v1/auth/switchSistema",
-            "POST api/v1/auth/validate-credentials"
+            "POST api/v1/auth/validate-credentials",
+            "PUT api/v1/auth/seguridad/politicaClave"
         ];
 
         Assert.Equal(esperadas.OrderBy(route => route, StringComparer.Ordinal).ToArray(), permitidas);
@@ -87,7 +90,6 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
         { "POST", "/api/v1/auth/getMenuByUser" },
         { "POST", "/api/v1/auth/getApsAsignadas" },
         { "GET", "/api/v1/auth/roles" },
-        { "GET", "/api/v1/auth/seguridad/politicaClave" },
         { "GET", "/api/v1/empresas" },
         { "GET", "/api/v1/aps" }
     };
@@ -150,6 +152,7 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
     [Theory]
     [InlineData("GET", "/api/v1/auth/logsAcceso")]
     [InlineData("GET", "/api/v1/auth/superadmin/usuarios")]
+    [InlineData("GET", "/api/v1/auth/seguridad/politicaClave")]
     public async Task InactiveSuperAdmin_SuperAdminSection_Returns403NotSuperAdmin(string method, string url)
     {
         var response = await SendAsync(method, url, null, TestJwt.Build(TestJwt.InactiveSuperAdminSisuId, idSistema: 1));
@@ -200,6 +203,7 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
     [InlineData("GET", "/api/v1/auth/politicaClave")]
     [InlineData("GET", "/api/v1/auth/logsAcceso")]
     [InlineData("GET", "/api/v1/auth/auditoria/tipos")]
+    [InlineData("GET", "/api/v1/auth/seguridad/politicaClave")]
     [InlineData("POST", "/api/v1/auth/logout")]
     public async Task SuperAdmin_AllowlistedSessionAndSuperAdminRoutes_Return200(string method, string url)
     {
@@ -222,9 +226,12 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
 
     // The frontend shows only its static superadmin section: no normal menu items, no normal menu tree,
     // even for a superadmin who also holds menus (515 holds 100 and 204 of system 1).
+    // T9 (L67): a deactivated superadmin account (616, also holds 100 and 204) gets the empty menu too, like the
+    // exclusive filter, instead of a normal menu whose every endpoint answers 403.
     [Theory]
     [InlineData(TestJwt.SuperAdminSisuId)]
     [InlineData(TestJwt.AdminSuperAdminSisuId)]
+    [InlineData(TestJwt.InactiveSuperAdminSisuId)]
     public async Task SuperAdmin_UserMenuAndMenuTree_AreEmpty_WithoutReadingMenus(long sisuId)
     {
         var antes = factory.MenuRepository.Calls.Count;
@@ -244,7 +251,6 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
     [Theory]
     [InlineData("GET", "/api/v1/auth/getAllUsers")]
     [InlineData("GET", "/api/v1/auth/roles")]
-    [InlineData("GET", "/api/v1/auth/seguridad/politicaClave")]
     [InlineData("GET", "/api/v1/empresas")]
     public async Task Admin_NormalEndpoints_StillReturn200(string method, string url)
     {
@@ -274,11 +280,13 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
         Assert.Equal("No tiene permisos para administrar usuarios", (await ReadJsonAsync(usuarios)).GetProperty("message").GetString());
     }
 
-    // The superadmin section keeps its own guard: an admin is still denied there.
-    [Fact]
-    public async Task Admin_SuperAdminEndpoint_StillReturns403NotSuperAdmin()
+    // The superadmin section keeps its own guard: an admin is still denied there (T9: Módulo de Seguridad included).
+    [Theory]
+    [InlineData("/api/v1/auth/logsAcceso")]
+    [InlineData("/api/v1/auth/seguridad/politicaClave")]
+    public async Task Admin_SuperAdminEndpoint_StillReturns403NotSuperAdmin(string url)
     {
-        var response = await SendAsync("GET", "/api/v1/auth/logsAcceso", null, TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1));
+        var response = await SendAsync("GET", url, null, TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1));
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal(NotSuperAdminMessage, (await ReadJsonAsync(response)).GetProperty("message").GetString());

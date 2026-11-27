@@ -12,12 +12,15 @@ namespace Veolia.Api.Tests;
 /// F2 Contraseñas seguras (docs/requerimientos-seguridad-accesos.md §4, odd/tasks/seguridad.md S2, T2).
 /// The policy lives in AUGE_POLITICACLAVE (stubbed here) and is enforced by the server on
 /// registro, setChangePass and resetPass (RF-F2-5); a rejected password never reaches the users
-/// repository, so the stored hash stays as it was. The "Módulo de Seguridad" endpoints are
-/// admin-only (menu 204 of system 1, RF-F2-1) and keep the 10-character floor (RF-F2-2).
+/// repository, so the stored hash stays as it was. The "Módulo de Seguridad" endpoints keep the
+/// 10-character floor (RF-F2-2) and, since T9 (S2, S6; user: "lo de modulo de seguridad paso a lo de
+/// superusuarios a ese menu"), are superadmin-only: admins (menu 204) get the NotSuperAdmin 403 like
+/// everyone else who is not an active superadmin.
 /// </summary>
 public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFactory>, IDisposable
 {
     private const string NotAdminMessage = "No tiene permisos para administrar usuarios";
+    private const string NotSuperAdminMessage = "Acceso denegado: esta opción es exclusiva del superadministrador";
     private const string Prefijo = "La contraseña no cumple la política de seguridad: ";
     private const string ReglaLongitud10 = "debe tener al menos 10 caracteres";
     private const string ReglaNumero = "debe incluir al menos un número";
@@ -223,56 +226,69 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
         Assert.Equal(callsBefore, factory.PoliticaClaveRepository.Calls.Count);
     }
 
-    // ---------- RF-F2-1: Módulo de Seguridad endpoints are admin-only (server-side).
-    public static TheoryData<string, object?> AdminEndpoints => new()
+    // ---------- RF-F2-1 + T9 (S2, S6): Módulo de Seguridad endpoints are superadmin-only (server-side).
+    // Plain users, admins (menu 204) and a deactivated superadmin account (also holds menu 204) all get the
+    // superadmin guard's 403 before the body is validated, and the policy is never read or changed.
+    public static TheoryData<string, long> PoliticaAdminDenegada => new()
     {
-        { "GET", null },
-        { "PUT", new { longitudMinima = 12, exigirNumeros = true, exigirEspecial = true } }
+        { "GET", TestJwt.NonAdminSisuId },
+        { "PUT", TestJwt.NonAdminSisuId },
+        { "GET", TestJwt.AdminSisuId },
+        { "PUT", TestJwt.AdminSisuId },
+        { "GET", TestJwt.InactiveSuperAdminSisuId },
+        { "PUT", TestJwt.InactiveSuperAdminSisuId }
     };
 
     [Theory]
-    [MemberData(nameof(AdminEndpoints))]
-    public async Task PoliticaAdmin_NonAdmin_Returns403_AndDoesNotTouchThePolicy(string method, object? body)
+    [MemberData(nameof(PoliticaAdminDenegada))]
+    public async Task PoliticaAdmin_NotAnActiveSuperAdmin_Returns403NotSuperAdmin_AndDoesNotTouchThePolicy(string method, long sisuId)
     {
         var callsBefore = factory.PoliticaClaveRepository.Calls.Count;
+        object? body = method == "PUT" ? new { longitudMinima = 12, exigirNumeros = true, exigirEspecial = true } : null;
 
-        var response = await SendAsync(method, PoliticaAdminUrl, body, TestJwt.Build(TestJwt.NonAdminSisuId));
+        var response = await SendAsync(method, PoliticaAdminUrl, body, TestJwt.Build(sisuId, idSistema: 1));
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.Equal(NotAdminMessage, payload.GetProperty("message").GetString());
+        Assert.Equal(NotSuperAdminMessage, payload.GetProperty("message").GetString());
         Assert.Equal(callsBefore, factory.PoliticaClaveRepository.Calls.Count);
         Assert.Equal(PoliticaClave.PorDefecto, factory.PoliticaClaveRepository.Politica);
     }
 
-    // S5: being superadmin grants no admin rights.
-    [Theory]
-    [MemberData(nameof(AdminEndpoints))]
-    public async Task PoliticaAdmin_SuperAdminWithoutMenu204_Returns403(string method, object? body)
+    // The guard runs first: an admin sending an invalid (below-floor) body still gets 403, not the 400.
+    [Fact]
+    public async Task PoliticaAdmin_Put_AdminWithBelowFloorBody_Returns403NotSuperAdmin()
     {
-        var response = await SendAsync(method, PoliticaAdminUrl, body, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await SendAsync("PUT", PoliticaAdminUrl,
+            new { longitudMinima = 8, exigirNumeros = true, exigirEspecial = true }, TestJwt.Build(TestJwt.AdminSisuId));
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.Equal(PoliticaClave.PorDefecto, factory.PoliticaClaveRepository.Politica);
+        Assert.Equal(NotSuperAdminMessage, (await ReadJsonAsync(response)).GetProperty("message").GetString());
     }
 
-    [Fact]
-    public async Task PoliticaAdmin_Get_Admin_ReturnsActivePolicyAndLimits()
+    [Theory]
+    [InlineData(TestJwt.SuperAdminSisuId)]
+    [InlineData(TestJwt.AdminSuperAdminSisuId)]
+    public async Task PoliticaAdmin_Get_SuperAdmin_ReturnsActivePolicyAndLimits(long sisuId)
     {
         factory.PoliticaClaveRepository.Politica = new PoliticaClave(14, ExigirNumeros: false, ExigirEspecial: true);
 
-        var response = await SendAsync("GET", PoliticaAdminUrl, null, TestJwt.Build(TestJwt.AdminSisuId));
+        var response = await SendAsync("GET", PoliticaAdminUrl, null, TestJwt.Build(sisuId));
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         AssertPolitica(payload, 14, false, true);
     }
 
-    // RF-F2-6: every signed-in user reads the active policy to validate before sending.
-    [Fact]
-    public async Task PoliticaVigente_AnyAuthenticatedUser_ReturnsActivePolicyAndLimits()
+    // RF-F2-6: every signed-in user reads the active policy to validate before sending (unchanged by T9: plain
+    // users, admins and superadmins alike).
+    [Theory]
+    [InlineData(TestJwt.NonAdminSisuId)]
+    [InlineData(TestJwt.AdminSisuId)]
+    [InlineData(TestJwt.SuperAdminSisuId)]
+    public async Task PoliticaVigente_AnyAuthenticatedUser_ReturnsActivePolicyAndLimits(long sisuId)
     {
-        var response = await SendAsync("GET", PoliticaVigenteUrl, null, TestJwt.Build(TestJwt.NonAdminSisuId));
+        var response = await SendAsync("GET", PoliticaVigenteUrl, null, TestJwt.Build(sisuId));
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -292,6 +308,7 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
     }
 
     // ---------- Criterio: "Dado un administrador, cuando intenta fijar la longitud mínima en 8, entonces el sistema lo impide."
+    // (T9: the policy is now administered by the superadmin.)
     [Theory]
     [InlineData(8)]
     [InlineData(9)]
@@ -302,7 +319,7 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
         var callsBefore = factory.PoliticaClaveRepository.Calls.Count;
 
         var response = await SendAsync("PUT", PoliticaAdminUrl,
-            new { longitudMinima, exigirNumeros = true, exigirEspecial = true }, TestJwt.Build(TestJwt.AdminSisuId));
+            new { longitudMinima, exigirNumeros = true, exigirEspecial = true }, TestJwt.Build(TestJwt.SuperAdminSisuId));
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -315,7 +332,7 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
     public async Task PoliticaAdmin_Put_AboveCeiling_Returns400_AndKeepsPolicy()
     {
         var response = await SendAsync("PUT", PoliticaAdminUrl,
-            new { longitudMinima = 73, exigirNumeros = true, exigirEspecial = true }, TestJwt.Build(TestJwt.AdminSisuId));
+            new { longitudMinima = 73, exigirNumeros = true, exigirEspecial = true }, TestJwt.Build(TestJwt.SuperAdminSisuId));
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -334,7 +351,7 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
         {
             Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
         };
-        request.Headers.Add("x-access-token", TestJwt.Build(TestJwt.AdminSisuId));
+        request.Headers.Add("x-access-token", TestJwt.Build(TestJwt.SuperAdminSisuId));
 
         var response = await client.SendAsync(request);
         var payload = await ReadJsonAsync(response);
@@ -344,21 +361,22 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
         Assert.Equal(PoliticaClave.PorDefecto, factory.PoliticaClaveRepository.Politica);
     }
 
-    // RF-F2-2..4: the admin sets the minimum (boundary 10 and ceiling 72 accepted) and both switches.
+    // RF-F2-2..4: the superadmin (T9) sets the minimum (boundary 10 and ceiling 72 accepted) and both switches;
+    // the acting superadmin is the author recorded with the change (RF-F2-9 audit unchanged).
     [Theory]
     [InlineData(10, false, false)]
     [InlineData(72, true, false)]
     [InlineData(16, false, true)]
-    public async Task PoliticaAdmin_Put_Valid_SavesWithActingAdmin_AndReturnsPolicy(int longitudMinima, bool exigirNumeros, bool exigirEspecial)
+    public async Task PoliticaAdmin_Put_Valid_SavesWithActingSuperAdmin_AndReturnsPolicy(int longitudMinima, bool exigirNumeros, bool exigirEspecial)
     {
         var response = await SendAsync("PUT", PoliticaAdminUrl,
-            new { longitudMinima, exigirNumeros, exigirEspecial }, TestJwt.Build(TestJwt.AdminSisuId));
+            new { longitudMinima, exigirNumeros, exigirEspecial }, TestJwt.Build(TestJwt.SuperAdminSisuId));
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("Política de contraseñas actualizada", payload.GetProperty("message").GetString());
         AssertPolitica(payload.GetProperty("politica"), longitudMinima, exigirNumeros, exigirEspecial);
-        Assert.Contains($"Update:{TestJwt.AdminSisuId}:{longitudMinima}:{exigirNumeros}:{exigirEspecial}", factory.PoliticaClaveRepository.Calls);
+        Assert.Contains($"Update:{TestJwt.SuperAdminSisuId}:{longitudMinima}:{exigirNumeros}:{exigirEspecial}", factory.PoliticaClaveRepository.Calls);
         Assert.Equal(new PoliticaClave(longitudMinima, exigirNumeros, exigirEspecial), factory.PoliticaClaveRepository.Politica);
     }
 
@@ -367,7 +385,7 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
     public async Task PolicyChange_AppliesToTheNextPassword()
     {
         var put = await SendAsync("PUT", PoliticaAdminUrl,
-            new { longitudMinima = 12, exigirNumeros = false, exigirEspecial = false }, TestJwt.Build(TestJwt.AdminSisuId));
+            new { longitudMinima = 12, exigirNumeros = false, exigirEspecial = false }, TestJwt.Build(TestJwt.SuperAdminSisuId));
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
 
         var corta = await SendAsync("POST", "/api/v1/auth/setChangePass",
@@ -383,12 +401,12 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
     }
 
     // T2b (L9 R2-tryread-result-ignored): the controller itself rejects a caller whose token yields no
-    // SISU_ID, even if the admin guard let it through, and never saves with an unknown author.
+    // SISU_ID, even if the superadmin guard let it through, and never saves with an unknown author.
     [Fact]
     public async Task PutPoliticaAdmin_TokenUnreadable_Returns401_AndDoesNotSave()
     {
         var repository = new StubPoliticaClaveRepository();
-        var controller = new SeguridadController(repository, new AllowAllAdmin())
+        var controller = new SeguridadController(repository, new AllowAllSuperAdmin())
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
@@ -401,11 +419,11 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
         Assert.Equal(PoliticaClave.PorDefecto, repository.Politica);
     }
 
-    private sealed class AllowAllAdmin : IUserAdminAuthorization
+    private sealed class AllowAllSuperAdmin : ISuperAdminAuthorization
     {
-        public Task<IActionResult?> RequireAdminAsync(HttpRequest request, CancellationToken cancellationToken) => Task.FromResult<IActionResult?>(null);
-        public Task<IActionResult?> RequireSelfOrAdminAsync(HttpRequest request, long targetSisuId, CancellationToken cancellationToken) => Task.FromResult<IActionResult?>(null);
-        public Task<bool> IsAdminAsync(long sisuId, CancellationToken cancellationToken) => Task.FromResult(true);
+        public Task<IActionResult?> RequireSuperAdminAsync(HttpRequest request, CancellationToken cancellationToken) => Task.FromResult<IActionResult?>(null);
+        public Task<bool> IsSuperAdminAsync(long sisuId, CancellationToken cancellationToken) => Task.FromResult(true);
+        public Task<bool> EsCuentaSuperAdminAsync(long sisuId, CancellationToken cancellationToken) => Task.FromResult(true);
     }
 
     private string SeedStoredHash(long sisuId)

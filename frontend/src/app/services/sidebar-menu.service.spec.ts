@@ -48,19 +48,17 @@ describe('SidebarMenuService', () => {
     expect(unresolved).toEqual([]);
   });
 
-  // F2 (odd/tasks/seguridad.md S2): AUGE_MENU 205 "Módulo de Seguridad" under 200 "Configuración"
-  // (Database/SeguridadAccesos/F2-T2-MENU_MODULO_SEGURIDAD.sql) opens the /seguridad screen.
-  it('maps menu 205 to the Módulo de Seguridad route', () => {
+  // odd/tasks/seguridad.md T9 (S2, S6; user: "lo de modulo de seguridad paso a lo de superusuarios a ese menu"):
+  // the Módulo de Seguridad moved to the static Superadministrador group, so the legacy AUGE_MENU 205 under
+  // 200 "Configuración" no longer shows anything, even for a user who still holds it.
+  it('no longer shows menu 205 (Módulo de Seguridad) under Configuración', () => {
     const tree = [{ id: 200, label: 'Configuración', children: [{ id: 204, label: 'Usuarios' }, { id: 205, label: 'Módulo de Seguridad' }] }];
 
     const groups = service.buildMenuGroups(tree, new Set([200, 204, 205]));
 
-    expect(groups[0].children).toEqual([
-      { label: 'Usuarios', path: '/usuarios', icon: 'users' },
-      { label: 'Módulo de Seguridad', path: '/seguridad', icon: 'sliders-horizontal' }
-    ]);
-    expect(collectRoutePaths(routes).has('/seguridad')).toBe(true);
-    expect(service.buildMenuGroups(tree, new Set([200, 204]))[0].children.map((c) => c.path)).toEqual(['/usuarios']);
+    expect(groups.map((g) => g.label)).toEqual(['Configuración']);
+    expect(groups[0].children).toEqual([{ label: 'Usuarios', path: '/usuarios', icon: 'users' }]);
+    expect(service.getFlatPermittedItems([{ id: 205, label: 'Módulo de Seguridad' }], new Set([205]))).toEqual([]);
   });
 
   // F1 (odd/tasks/roles.md T2b/T4, S5): AUGE_MENU 206 "Roles" under 200 "Configuración", next to 204 "Usuarios"
@@ -207,7 +205,9 @@ describe('SidebarMenuService superadmin group', () => {
           { label: 'Panel', path: '/panel', icon: 'shield' },
           { label: 'Logs de Acceso', path: '/logs-acceso', icon: 'shield' },
           { label: 'Auditoría', path: '/auditoria', icon: 'shield' },
-          { label: 'Superadministradores', path: '/superadministradores', icon: 'shield' }
+          { label: 'Superadministradores', path: '/superadministradores', icon: 'shield' },
+          // T9 (S2, S6): the password policy screen moved here from Configuración.
+          { label: 'Módulo de Seguridad', path: '/seguridad', icon: 'shield' }
         ]
       }
     ]);
@@ -223,6 +223,13 @@ describe('SidebarMenuService superadmin group', () => {
       new Set(Array.from({ length: 50 }, (_, i) => 600 + i))
     );
     expect(items.map((i) => i.path)).not.toContain('/logs-acceso');
+  });
+
+  // T9: /seguridad is a superadmin path now; no AUGE_MENU id (205 included) resolves to it.
+  it('no AUGE_MENU id resolves to /seguridad', () => {
+    const ids = [...Array.from({ length: 50 }, (_, i) => 180 + i), 205, 206];
+    const items = service.getFlatPermittedItems(ids.map((id) => ({ id, label: 'Módulo de Seguridad' })), new Set(ids));
+    expect(items.map((i) => i.path)).not.toContain('/seguridad');
   });
 
   it('is shown under SISTEMA with a shield icon', () => {

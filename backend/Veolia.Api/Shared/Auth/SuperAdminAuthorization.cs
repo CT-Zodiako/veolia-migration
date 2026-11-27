@@ -24,7 +24,8 @@ public interface ISuperAdminAuthorization
 
     /// <summary>
     /// T8d: superadmin account (SISU_SUPERADMIN = 1) whatever its estado: the exclusive-profile filter, so a
-    /// deactivated superadmin with a live token is still kept out of the normal endpoints.
+    /// deactivated superadmin with a live token is still kept out of the normal endpoints; T9 (L67): also the layout
+    /// menu calls (getUserMenu, getGeneralMenuTree), which answer such an account an empty menu.
     /// </summary>
     Task<bool> EsCuentaSuperAdminAsync(long sisuId, CancellationToken cancellationToken);
 }

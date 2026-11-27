@@ -4,7 +4,8 @@ import { ModuloSeguridadComponent } from './modulo-seguridad.component';
 import { PoliticaClave, PoliticaClaveService } from '../../services/politica-clave.service';
 
 // F2 "Módulo de Seguridad" (docs/requerimientos-seguridad-accesos.md §4 RF-F2-1..4, odd/tasks/seguridad.md S2).
-// Admin-only: the server answers 403 to non-admins and the screen shows the denial instead of the form.
+// Superadmin-only since T9 (S2, S6): the server answers 403 to everyone else and the screen shows the denial
+// instead of the form.
 
 const POLITICA: PoliticaClave = { longitudMinima: 12, exigirNumeros: true, exigirEspecial: false, longitudMinimaPiso: 10, longitudMinimaTecho: 72 };
 
@@ -38,16 +39,16 @@ describe('ModuloSeguridadComponent', () => {
     expect(el.textContent).not.toContain('Módulo de Seguridad');
   });
 
-  // RF-F2-1: a non-admin who opens /seguridad gets the server denial, never the form.
+  // RF-F2-1 + T9: a non-superadmin who reaches /seguridad gets the server denial, never the form.
   it('shows the access denial and no form when the server answers 403', () => {
     const { component, fixture, el } = setup({
-      obtenerAdmin: vi.fn(() => throwError(() => ({ status: 403, error: { message: 'No tiene permisos para administrar usuarios' } })))
+      obtenerAdmin: vi.fn(() => throwError(() => ({ status: 403, error: { message: 'Acceso denegado: esta opción es exclusiva del superadministrador' } })))
     });
     fixture.detectChanges();
 
     expect(component.accesoDenegado).toBe(true);
     expect(el.querySelector('form')).toBeNull();
-    expect(el.querySelector('.error-message')?.textContent?.trim()).toBe('No tiene permisos para administrar usuarios');
+    expect(el.querySelector('.error-message')?.textContent?.trim()).toBe('Acceso denegado: esta opción es exclusiva del superadministrador');
   });
 
   // Criterio: "Dado un administrador, cuando intenta fijar la longitud mínima en 8, entonces el sistema lo impide."

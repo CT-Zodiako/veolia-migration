@@ -85,22 +85,25 @@ public sealed class PoliticaClaveVerifierProbeTests : IClassFixture<AuthApiSmoke
     public async Task P4_PutRejectsWithoutUpdate(string json, string? message)
     {
         var before = factory.PoliticaClaveRepository.Calls.Count(c => c.StartsWith("Update"));
-        var r = await SendRaw("PUT", Url, json, TestJwt.Build(TestJwt.AdminSisuId));
+        var r = await SendRaw("PUT", Url, json, TestJwt.Build(TestJwt.SuperAdminSisuId));
         Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
         if (message is not null) Assert.Equal(message, (await Json(r)).GetProperty("message").GetString());
         Assert.Equal(before, factory.PoliticaClaveRepository.Calls.Count(c => c.StartsWith("Update")));
         Assert.Equal(PoliticaClave.PorDefecto, factory.PoliticaClaveRepository.Politica);
     }
 
-    // RF-F2-1: non-admin gets 403 on both admin endpoints even with an invalid (below-floor) body.
+    // RF-F2-1 + T9 (S2, S6): a non-superadmin (plain user or admin) gets 403 on both policy admin endpoints even
+    // with an invalid (below-floor) body.
     [Theory]
-    [InlineData("GET")]
-    [InlineData("PUT")]
-    public async Task P5_NonAdmin403(string method)
+    [InlineData("GET", TestJwt.NonAdminSisuId)]
+    [InlineData("PUT", TestJwt.NonAdminSisuId)]
+    [InlineData("GET", TestJwt.AdminSisuId)]
+    [InlineData("PUT", TestJwt.AdminSisuId)]
+    public async Task P5_NonSuperAdmin403(string method, long sisuId)
     {
-        var r = await SendRaw(method, Url, method == "PUT" ? "{\"longitudMinima\":8,\"exigirNumeros\":false,\"exigirEspecial\":false}" : null, TestJwt.Build(TestJwt.NonAdminSisuId));
+        var r = await SendRaw(method, Url, method == "PUT" ? "{\"longitudMinima\":8,\"exigirNumeros\":false,\"exigirEspecial\":false}" : null, TestJwt.Build(sisuId));
         Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode);
-        Assert.Equal("No tiene permisos para administrar usuarios", (await Json(r)).GetProperty("message").GetString());
+        Assert.Equal("Acceso denegado: esta opción es exclusiva del superadministrador", (await Json(r)).GetProperty("message").GetString());
         Assert.DoesNotContain(factory.PoliticaClaveRepository.Calls, c => c.StartsWith("Update"));
     }
 

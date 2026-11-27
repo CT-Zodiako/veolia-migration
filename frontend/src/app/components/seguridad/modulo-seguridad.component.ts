@@ -6,9 +6,10 @@ import { POLITICA_CLAVE_POR_DEFECTO, PoliticaClaveService } from '../../services
 
 /**
  * F2 "Módulo de Seguridad" (docs/requerimientos-seguridad-accesos.md §4 RF-F2-1..4,
- * odd/tasks/seguridad.md S2): the admin sets the password policy for new passwords. The server
- * checks the caller is an admin (403 otherwise) and enforces the 10-character floor; the
- * checks here only avoid a useless round trip.
+ * odd/tasks/seguridad.md S2): sets the password policy for new passwords. Since T9 (S2, S6) the screen
+ * belongs to the Superadministrador section: the server checks the caller is an active superadmin
+ * (403 otherwise, admins included) and enforces the 10-character floor; the checks here only avoid a
+ * useless round trip.
  */
 @Component({
   selector: 'app-modulo-seguridad',

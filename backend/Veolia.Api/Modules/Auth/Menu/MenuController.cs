@@ -126,11 +126,13 @@ public class MenuController(
 
     // Fail closed like SuperAdminExclusivoFilter: null (logged; the action answers 503) when the flag cannot be
     // read, so a possible superadmin never gets the normal menu; a cancelled request propagates.
+    // T9 (L67): same lookup as the exclusive filter, the superadmin ACCOUNT whatever its estado (T8d), so a
+    // superadmin deactivated with a live token gets the empty menu too instead of normal items it cannot open.
     private async Task<bool?> EsSuperAdminAsync(long sisuId, CancellationToken cancellationToken)
     {
         try
         {
-            return await superAdminAuthorization.IsSuperAdminAsync(sisuId, cancellationToken);
+            return await superAdminAuthorization.EsCuentaSuperAdminAsync(sisuId, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

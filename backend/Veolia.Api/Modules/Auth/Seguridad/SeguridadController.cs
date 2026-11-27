@@ -5,15 +5,17 @@ namespace Veolia.Api.Modules.Auth.Seguridad;
 
 /// <summary>
 /// F2 "Módulo de Seguridad" (docs/requerimientos-seguridad-accesos.md §4, odd/tasks/seguridad.md S2).
-/// The screen endpoints are reserved to user administrators (menu 204 of system 1, RF-F2-1),
-/// checked server-side; superadmin grants no admin rights (S5). The active policy is also
-/// readable by every signed-in user so the frontend can validate before sending (RF-F2-6).
+/// T9 (S2, S6; user, verbatim: "lo de modulo de seguridad paso a lo de superusuarios a ese menu"): the screen
+/// moved to the Superadministrador section, so its endpoints (seguridad/politicaClave GET and PUT) are reserved to
+/// active superadmins, checked server-side before anything else; admins (menu 204) and everyone else get the
+/// superadmin guard's 403. They are allowlisted for the exclusive profile ([PermitirSuperAdmin]). The active policy
+/// is still readable by every signed-in user so the password forms can validate before sending (RF-F2-6).
 /// </summary>
 [ApiController]
 [Route("api/v1/auth")]
 public class SeguridadController(
     IPoliticaClaveRepository politicaClaveRepository,
-    IUserAdminAuthorization userAdminAuthorization) : ControllerBase
+    ISuperAdminAuthorization superAdminAuthorization) : ControllerBase
 {
     public const string ActualizadaMessage = "Política de contraseñas actualizada";
     public const string CamposObligatoriosMessage = "Debe indicar longitudMinima, exigirNumeros y exigirEspecial";
@@ -27,11 +29,12 @@ public class SeguridadController(
     public async Task<IActionResult> GetPoliticaVigente(CancellationToken cancellationToken)
         => Ok(ToResponse(await politicaClaveRepository.GetAsync(cancellationToken)));
 
-    // RF-F2-1: Módulo de Seguridad screen load.
+    // RF-F2-1: Módulo de Seguridad screen load (T9: superadmin section).
     [HttpGet("seguridad/politicaClave")]
+    [PermitirSuperAdmin] // T9 (S2, S6): superadmin section.
     public async Task<IActionResult> GetPoliticaAdmin(CancellationToken cancellationToken)
     {
-        if (await userAdminAuthorization.RequireAdminAsync(Request, cancellationToken) is { } denied)
+        if (await superAdminAuthorization.RequireSuperAdminAsync(Request, cancellationToken) is { } denied)
         {
             return denied;
         }
@@ -40,10 +43,12 @@ public class SeguridadController(
     }
 
     // RF-F2-2..4: the minimum length cannot go below the 10-character system floor.
+    // The superadmin guard runs before the body is validated: a non-superadmin always gets 403.
     [HttpPut("seguridad/politicaClave")]
+    [PermitirSuperAdmin] // T9 (S2, S6): superadmin section.
     public async Task<IActionResult> PutPoliticaAdmin([FromBody] PoliticaClaveRequest? request, CancellationToken cancellationToken)
     {
-        if (await userAdminAuthorization.RequireAdminAsync(Request, cancellationToken) is { } denied)
+        if (await superAdminAuthorization.RequireSuperAdminAsync(Request, cancellationToken) is { } denied)
         {
             return denied;
         }
@@ -65,13 +70,13 @@ public class SeguridadController(
             return BadRequest(new { message = SobreTechoMessage });
         }
 
-        // The acting admin is recorded with the change: never save without a readable SISU_ID.
+        // The acting superadmin is recorded with the change: never save without a readable SISU_ID.
         if (!AuthTokenContextAccessor.TryRead(Request.Headers["x-access-token"].FirstOrDefault(), out var caller))
         {
             return Unauthorized(new { message = "No Autorizado!" });
         }
 
-        // RF-F2-9: the repository audits each changed parameter (previous/new value, acting admin,
+        // RF-F2-9: the repository audits each changed parameter (previous/new value, acting user,
         // date-time) in the same transaction as the change (odd/tasks/seguridad.md T4).
         var cambio = await politicaClaveRepository.UpdateAsync(
             new PoliticaClave(longitudMinima, exigirNumeros, exigirEspecial), caller.SisuId, cancellationToken);

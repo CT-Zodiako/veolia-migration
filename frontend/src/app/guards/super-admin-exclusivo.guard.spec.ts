@@ -40,7 +40,6 @@ describe('SuperAdminExclusivoGuard (T8, S6)', () => {
     '/',
     '/usuarios',
     '/roles',
-    '/seguridad',
     '/documentacion',
     '/suministros/reversion',
     '/suministros/cargue-mensual',
@@ -50,7 +49,8 @@ describe('SuperAdminExclusivoGuard (T8, S6)', () => {
     expect(await navegar(url, true)).toBe('/panel');
   });
 
-  it.each(['/panel', '/logs-acceso', '/auditoria', '/superadministradores', '/cambiar-clave'])(
+  // T9 (S2, S6): /seguridad (Módulo de Seguridad) is part of the superadmin section.
+  it.each(['/panel', '/logs-acceso', '/auditoria', '/superadministradores', '/seguridad', '/cambiar-clave'])(
     'lets a superadmin open %s (superadmin section and own password change)',
     async (url) => {
       expect(await navegar(url, true)).toBe(url);
@@ -65,7 +65,8 @@ describe('SuperAdminExclusivoGuard (T8, S6)', () => {
   );
 
   // Pinned (F6, S1): the superadmin section stays closed to everyone else (SuperAdminGuard sends them to Inicio).
-  it.each(['/panel', '/logs-acceso', '/auditoria', '/superadministradores'])(
+  // T9: admins included, the Módulo de Seguridad too.
+  it.each(['/panel', '/logs-acceso', '/auditoria', '/superadministradores', '/seguridad'])(
     'keeps %s closed to a non-superadmin',
     async (url) => {
       expect(await navegar(url, false)).toBe('/');

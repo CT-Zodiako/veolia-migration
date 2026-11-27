@@ -98,7 +98,7 @@ describe('LayoutComponent (legacy App.vue + MenuService.js)', () => {
     ['/', 'Inicio'],
     ['/usuarios', 'Gestión de Usuarios'],
     ['/cambiar-clave', 'Cambiar Contraseña'],
-    // F2 (odd/tasks/seguridad.md S2): Módulo de Seguridad, admin screen.
+    // F2 (odd/tasks/seguridad.md S2): Módulo de Seguridad, superadmin screen since T9 (title unchanged).
     ['/seguridad', 'Módulo de Seguridad'],
     // F4 (odd/tasks/seguridad.md S3): Logs de Acceso, superadmin screen.
     ['/logs-acceso', 'Logs de Acceso'],
@@ -207,6 +207,18 @@ describe('LayoutComponent (legacy App.vue + MenuService.js)', () => {
     expect(component.menuSections.map((s) => [s.label, s.groups.map((g) => g.label)])).toEqual([
       ['SISTEMA', ['Superadministrador']]
     ]);
+  });
+
+  // T9 (S2, S6): an admin still holding AUGE_MENU 205 no longer gets Módulo de Seguridad under Configuración.
+  it('no longer shows Módulo de Seguridad under Configuración to an admin holding menu 205', () => {
+    const tree = [{ id: 200, label: 'Configuración', children: [{ id: 204, label: 'Usuarios' }, { id: 205, label: 'Módulo de Seguridad' }] }];
+    const { component } = setup({
+      auth: {
+        getGeneralMenuTree: vi.fn(() => of(tree)),
+        getUserMenu: vi.fn(() => of([{ MENU_ID: 200 }, { MENU_ID: 204 }, { MENU_ID: 205 }]))
+      }
+    });
+    expect(component.menuGroups.map((g) => [g.label, g.children.map((c) => c.path)])).toEqual([['Configuración', ['/usuarios']]]);
   });
 
   it('keeps the normal menu, without the superadmin group, for everyone else', () => {
@@ -339,7 +351,15 @@ describe('LayoutComponent shell (rendered)', () => {
     const { texts } = await render('/panel', true);
     expect(texts('.menu-section-title')).toEqual(['SISTEMA']);
     expect(texts('.menu-section .nav-label')).toEqual(['Superadministrador']);
-    expect(texts('.submenu-item')).toEqual(['Panel', 'Logs de Acceso', 'Auditoría', 'Superadministradores']);
+    expect(texts('.submenu-item')).toEqual(['Panel', 'Logs de Acceso', 'Auditoría', 'Superadministradores', 'Módulo de Seguridad']);
+  });
+
+  // T9 (S2, S6): the Módulo de Seguridad is a Superadministrador entry: active there, same top-bar title.
+  it('marks Módulo de Seguridad active under Superadministrador for a superadmin', async () => {
+    const { texts } = await render('/seguridad', true);
+    expect(texts('.submenu-item.active')).toEqual(['Módulo de Seguridad']);
+    expect(texts('.top-bar-title')).toEqual(['Módulo de Seguridad']);
+    expect(texts('.top-bar-breadcrumb')).toEqual(['Superadministrador']);
   });
 
   // T8 (S6): the logo is the superadmin's way back to its Panel; for everyone else the header is unchanged.

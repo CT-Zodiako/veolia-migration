@@ -80,8 +80,9 @@ export const routes: Routes = [
       { path: 'aps-usuario', component: ApsxUsuarioComponent },
       { path: 'asignacion-sistema', component: AsignacionSistemaComponent },
       { path: 'menu-usuario', component: MenuxUsuarioComponent },
-      // F2 Módulo de Seguridad (AUGE_MENU 205); the API only answers admins (menu 204).
-      { path: 'seguridad', loadComponent: () => import('./components/seguridad/modulo-seguridad.component').then(m => m.ModuloSeguridadComponent) },
+      // F2 Módulo de Seguridad (odd/tasks/seguridad.md T9, S2/S6): Superadministrador section, superadmin only; the API
+      // also answers 403 to anyone else (admins included).
+      { path: 'seguridad', canActivate: [SuperAdminGuard], loadComponent: () => import('./components/seguridad/modulo-seguridad.component').then(m => m.ModuloSeguridadComponent) },
       // F1 Roles (odd/tasks/roles.md T4): protected like /usuarios; the API only answers admins (menu 204, 403 otherwise).
       { path: 'roles', loadComponent: () => import('./components/roles/roles.component').then(m => m.RolesComponent) },
       // superadmin-panel (S1, S5): usage dashboard, landing page of Superadministrador; superadmin only, also checked by the API (403).

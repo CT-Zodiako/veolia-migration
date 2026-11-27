@@ -52,6 +52,10 @@ En la base de pruebas ya se hizo el 2026-11-26 (ver [BITACORA-BD.md](BITACORA-BD
    - Falla sin cambiar nada con ORA-20811 si el `MENU_ID` 206 ya es otra opción, o con ORA-20812 si no existe la 204.
    - Verificaciones: 1, las filas 204 y 206 con el mismo `MENU_PADRE` y `MENU_SISTEMA` (ninguna otra con ruta `/roles`); 2, 0 filas (todo administrador activo tiene la 206); 3, informativa, asignaciones de la 206 desactivadas.
    - Aplíquelo después de `F1-T2-ROLES.sql` y antes de desplegar la pantalla de roles (`odd/tasks/roles.md` T4).
+10. Opcional: `F2-T9-MENU_205_DESACTIVAR.sql` (o `dbeaver/F2-T9-MENU_205_DESACTIVAR.dbeaver.sql`): pone `MENU_ESTADO = 0` en la opción 205 "Módulo de Seguridad" de `TARIFICADOR.AUGE_MENU` (`odd/tasks/seguridad.md` T9).
+   - La pantalla pasó a la sección Superadministrador (no sale de `AUGE_MENU`): la API solo responde a superadministradores y el frontend ya no muestra la 205 bajo Configuración aunque siga activa. El script solo deja la tabla de menús coherente.
+   - Solo cambia la fila 205 con ruta `/seguridad`, padre 200 y sistema 1 si sigue activa; no la borra ni toca `AUGE_USUAMENU`. Se puede repetir. Reversión comentada al final (`MENU_ESTADO = 1`).
+   - Aplíquelo después de `F2-T2-MENU_MODULO_SEGURIDAD.sql` y de desplegar la API y el frontend de T9.
 
 Después de cada script revise sus consultas de verificación del final: tablas, índices, secuencias y triggers con `OWNER = VEOLIA_SEG` y triggers con `STATUS = ENABLED`; permisos de TARIFICADOR exactamente los indicados arriba; sinónimos de TARIFICADOR apuntando a VEOLIA_SEG.
 

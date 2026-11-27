@@ -22,6 +22,8 @@ public sealed class SeguridadAccesosDbeaverScriptTests
     [
         "F0-T5-ESQUEMA_VEOLIA_SEG.sql", "F6-T1-SISU_SUPERADMIN.sql", "F2-T2-POLITICACLAVE.sql", Menu, LogAcceso, Fechas, "F5-T4-AUDITORIA.sql",
         "F1-T2-ROLES.sql", "F1-T2b-MENU_ROLES.sql",
+        // T9 (S2, S6): optional deactivation of menu 205.
+        "F2-T9-MENU_205_DESACTIVAR.sql",
     ];
 
     public static TheoryData<string> MainScripts() => new(Deployment);

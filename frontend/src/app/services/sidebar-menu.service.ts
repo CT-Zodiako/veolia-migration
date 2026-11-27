@@ -57,8 +57,9 @@ export class SidebarMenuService {
     { label: 'Usuarios', path: '/usuarios', icon: 'users', keywords: ['usuario', 'usuarios'], menuId: 204 },
     // F1 (odd/tasks/roles.md T2b/T4): AUGE_MENU 206 "Roles" under Configuración, created by the T2b script (b4c6a3b).
     { label: 'Roles', path: '/roles', icon: 'users', keywords: ['roles'], menuId: 206 },
-    // F2 (odd/tasks/seguridad.md S2): AUGE_MENU 205 creado por Database/SeguridadAccesos/F2-T2-MENU_MODULO_SEGURIDAD.sql.
-    { label: 'Módulo de Seguridad', path: '/seguridad', icon: 'sliders-horizontal', keywords: ['modulo de seguridad'], menuId: 205 },
+    // F2 Módulo de Seguridad (/seguridad): AUGE_MENU 205 ya no se mapea. Desde odd/tasks/seguridad.md T9 (S2, S6)
+    // la pantalla es del grupo estático Superadministrador (gruposSuperAdmin), así que la 205 no se muestra bajo
+    // Configuración aunque siga activa (Database/SeguridadAccesos/F2-T9-MENU_205_DESACTIVAR.sql la desactiva).
     { label: 'Cálculo Tarifas', path: '/calculo', icon: 'calculator', keywords: ['calculo', 'tarifa', 'costos'], menuId: 401 },
     { label: 'Detallado Tarifas', path: '/tarifas', icon: 'file-text', keywords: ['tarifa', 'detallado tarifas'], menuId: 501 },
     { label: 'Detallado Tarifas', path: '/tarifas-general', icon: 'folder-open', keywords: ['tarifa general', 'detallado tarifas gerencial'], menuId: 601 },
@@ -164,6 +165,7 @@ export class SidebarMenuService {
    * (AuthService.isSuperAdmin), never from AUGE_MENU, so no menu assignment can show them. The id is
    * negative so it never collides with an AUGE_MENU id. T4 (S4): Auditoría (F5) and the grant screen (RF-F6-3).
    * superadmin-panel S1: "Panel" (usage dashboard) is the first entry, the landing page of the section.
+   * T9 (S2, S6): "Módulo de Seguridad" (password policy, /seguridad) moved here from Configuración (AUGE_MENU 205).
    */
   gruposSuperAdmin(esSuperAdmin: boolean): MenuGroup[] {
     if (!esSuperAdmin) {
@@ -179,7 +181,8 @@ export class SidebarMenuService {
         { label: 'Panel', path: '/panel', icon: 'shield' },
         { label: 'Logs de Acceso', path: '/logs-acceso', icon: 'shield' },
         { label: 'Auditoría', path: '/auditoria', icon: 'shield' },
-        { label: 'Superadministradores', path: '/superadministradores', icon: 'shield' }
+        { label: 'Superadministradores', path: '/superadministradores', icon: 'shield' },
+        { label: 'Módulo de Seguridad', path: '/seguridad', icon: 'shield' }
       ]
     }];
   }
