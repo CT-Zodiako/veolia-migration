@@ -35,6 +35,7 @@
                 <th>Creación</th>
                 <th>Último cambio</th>
                 <th>Desactivación</th>
+                <th>Roles</th>
                 <th>Acciones</th>
               </tr>
               <tr class="filter-row">
@@ -68,6 +69,7 @@
                 <th></th>
                 <th></th>
                 <th></th>
+                <th></th>
               </tr>
             </ng-template>
             <ng-template pTemplate="body" let-usuario>
@@ -88,6 +90,17 @@
                 <td class="nowrap">{{ fecha(usuario.SISU_FECHA_CREACION) }}</td>
                 <td class="nowrap">{{ fecha(usuario.SISU_FECHA_MODIFICACION) }}</td>
                 <td class="nowrap">{{ fechaDesactivacion(usuario) }}</td>
+                <td class="roles-cell">
+                  @if (rolesDe(usuario); as rolesUsuario) {
+                    @for (rol of rolesUsuario; track rol.id) {
+                      <span class="rol-tag" [class.inactivo]="!rol.activo" [attr.title]="rol.activo ? null : 'Inactivo: no otorga acceso'">{{ rol.nombre }}</span>
+                    } @empty {
+                      <span class="sin-roles">Sin roles</span>
+                    }
+                  } @else {
+                    <span class="sin-roles" [attr.aria-label]="rolesNoDisponibles ? 'Roles no disponibles' : 'Cargando roles'">{{ rolesNoDisponibles ? '—' : '…' }}</span>
+                  }
+                </td>
                 <td class="actions-cell">
                   <ng-container *ngIf="!protegido(usuario); else soloSuperAdmin">
                     <p-button icon="pi pi-pencil" severity="info" size="small" (click)="editUsuario(usuario)"></p-button>
@@ -96,6 +109,13 @@
                   <ng-template #soloSuperAdmin>
                     <i class="pi pi-lock protegido" pTooltip="Solo un superadministrador puede modificar este usuario"></i>
                   </ng-template>
+                  <p-button
+                    icon="pi pi-shield"
+                    severity="secondary"
+                    size="small"
+                    pTooltip="Roles y accesos"
+                    [ariaLabel]="'Roles y accesos de ' + usuario.SISU_NOMBRE + ' ' + usuario.SISU_APELLIDO"
+                    (click)="abrirRolesUsuario(usuario)"></p-button>
                 </td>
               </tr>
             </ng-template>
@@ -115,6 +135,13 @@
             <p-button label="Cerrar" icon="pi pi-times" severity="secondary" (click)="closeResetDialog()"></p-button>
           </ng-template>
         </p-dialog>
+
+        @if (panelRolesUsuario; as panel) {
+          <app-roles-usuario-panel
+            [usuario]="panel"
+            (cerrar)="cerrarRolesUsuario()"
+            (rolesCambiados)="alCambiarRoles(panel.SISU_ID, $event)"></app-roles-usuario-panel>
+        }
 
         <!-- Modal Form -->
         <div *ngIf="showForm" class="modal-overlay" (click)="closeForm()">

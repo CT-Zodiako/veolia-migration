@@ -10,11 +10,17 @@ import { AsignacionSistemaComponent } from './asignacion-sistema/asignacion-sist
 import { ApsxUsuarioComponent } from './apsx-usuario/apsx-usuario.component';
 import { POLITICA_CLAVE_POR_DEFECTO, PoliticaClave, PoliticaClaveService, mensajeRechazoClave } from '../../services/politica-clave.service';
 import { PasswordStrengthComponent } from '../shared/password-strength.component';
+import { from, map, mergeMap, catchError, of } from 'rxjs';
+import { RolDeUsuario, RolesService } from '../../services/roles.service';
+import { RolesUsuarioPanelComponent } from './roles-usuario/roles-usuario-panel.component';
+
+// F1 (odd/tasks/roles.md T4): the roles API answers per user only; a few requests at a time.
+const ROLES_EN_PARALELO = 4;
 
 @Component({
   selector: 'app-usuarios',
   standalone: true,
-  imports: [CommonModule, FormsModule, ...CommonPrimeNgModules, DialogModule, PermisosComponent, AsignacionSistemaComponent, ApsxUsuarioComponent, PasswordStrengthComponent],
+  imports: [CommonModule, FormsModule, ...CommonPrimeNgModules, DialogModule, PermisosComponent, AsignacionSistemaComponent, ApsxUsuarioComponent, PasswordStrengthComponent, RolesUsuarioPanelComponent],
   templateUrl: './usuarios.component.html',
   styleUrls: ['./usuarios.component.css']
 })
@@ -51,6 +57,12 @@ export class UsuariosComponent implements OnInit {
   // without it the request goes out and the server's 400 message is shown (the server is the authority).
   politicaCargada = false;
 
+  // F1 (odd/tasks/roles.md T4, S1 RF-F1-7, S5): roles column and "Roles y accesos" side panel.
+  /** Roles per SISU_ID; a user missing from the map is still loading (or unavailable when rolesNoDisponibles). */
+  rolesPorUsuario = new Map<number, RolDeUsuario[]>();
+  rolesNoDisponibles = false;
+  panelRolesUsuario: Usuario | null = null;
+
   // Legacy GestionUsuarios.vue: "Contiene" filters on apellidos, nombres and correo.
   get filteredUsuarios(): Usuario[] {
     const filtros: Array<[keyof Usuario, string]> = [
@@ -71,7 +83,8 @@ export class UsuariosComponent implements OnInit {
     private authService: AuthService,
     private confirmationService: ConfirmationService,
     private cdr: ChangeDetectorRef,
-    private politicaClaveService: PoliticaClaveService
+    private politicaClaveService: PoliticaClaveService,
+    private rolesService: RolesService
   ) {}
 
   ngOnInit(): void {
@@ -94,6 +107,7 @@ export class UsuariosComponent implements OnInit {
       next: (usuarios: Usuario[]) => {
         this.usuarios = usuarios;
         this.loading = false;
+        this.cargarRolesUsuarios();
         this.cdr.detectChanges();
       },
       error: (err: any) => {
@@ -102,6 +116,59 @@ export class UsuariosComponent implements OnInit {
         this.cdr.detectChanges();
       }
     });
+  }
+
+  /**
+   * Roles of every listed user for the chips. When no role has users nobody is asked; otherwise one request per
+   * user (GET roles/usuarios/{sisuId}), a few at a time. A failure leaves the column as "—" and never blocks the list.
+   */
+  cargarRolesUsuarios(): void {
+    const ids = this.usuarios.map((u) => u.SISU_ID).filter((id): id is number => typeof id === 'number');
+    this.rolesNoDisponibles = false;
+    this.rolesService.listar().subscribe({
+      next: (roles) => {
+        if (!(roles ?? []).some((r) => r.usuariosAsignados > 0)) {
+          this.rolesPorUsuario = new Map(ids.map((id) => [id, []]));
+          this.cdr.detectChanges();
+          return;
+        }
+        this.rolesPorUsuario = new Map();
+        from(ids).pipe(
+          mergeMap((id) => this.rolesService.rolesDeUsuario(id).pipe(
+            map((lista) => [id, lista ?? []] as const),
+            catchError(() => of(null))
+          ), ROLES_EN_PARALELO)
+        ).subscribe((resultado) => {
+          if (resultado) {
+            this.rolesPorUsuario.set(resultado[0], [...resultado[1]]);
+            this.cdr.detectChanges();
+          }
+        });
+      },
+      error: () => {
+        this.rolesNoDisponibles = true;
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  rolesDe(usuario: Usuario): RolDeUsuario[] | undefined {
+    return usuario.SISU_ID != null ? this.rolesPorUsuario.get(usuario.SISU_ID) : undefined;
+  }
+
+  abrirRolesUsuario(usuario: Usuario): void {
+    this.panelRolesUsuario = usuario;
+  }
+
+  cerrarRolesUsuario(): void {
+    this.panelRolesUsuario = null;
+  }
+
+  alCambiarRoles(sisuId: number | undefined, roles: RolDeUsuario[]): void {
+    if (sisuId == null) return;
+    this.rolesPorUsuario.set(sisuId, roles);
+    this.rolesPorUsuario = new Map(this.rolesPorUsuario);
+    this.cdr.detectChanges();
   }
 
   openNewForm(): void {

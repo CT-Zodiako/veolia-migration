@@ -10,6 +10,8 @@ import { PermisosComponent } from './permisos/permisos.component';
 import { AsignacionSistemaComponent } from './asignacion-sistema/asignacion-sistema.component';
 import { ApsxUsuarioComponent } from './apsx-usuario/apsx-usuario.component';
 import { POLITICA_CLAVE_POR_DEFECTO, PoliticaClaveService } from '../../services/politica-clave.service';
+import { Rol, RolDeUsuario, RolesService } from '../../services/roles.service';
+import { RolesUsuarioPanelComponent } from './roles-usuario/roles-usuario-panel.component';
 
 const usuarios: Usuario[] = [
   { SISU_ID: 1, SISU_NOMBRE: 'Ana', SISU_APELLIDO: 'Zuluaga', SISU_CORREO: 'ana@veolia.com', SISU_ESTADO: 1 },
@@ -17,7 +19,15 @@ const usuarios: Usuario[] = [
   { SISU_ID: 3, SISU_NOMBRE: 'Marta', SISU_APELLIDO: 'Méndez', SISU_CORREO: 'marta@veolia.com', SISU_ESTADO: 0 }
 ];
 
-function render(opts: { registro?: () => unknown; obtenerVigente?: () => unknown; getAllUsers?: () => unknown; updateUsuario?: () => unknown; resetPass?: () => unknown } = {}) {
+function render(opts: {
+  registro?: () => unknown;
+  obtenerVigente?: () => unknown;
+  getAllUsers?: () => unknown;
+  updateUsuario?: () => unknown;
+  resetPass?: () => unknown;
+  listarRoles?: () => unknown;
+  rolesDeUsuario?: (sisuId: number) => unknown;
+} = {}) {
   const auth = {
     getAllUsers: vi.fn(opts.getAllUsers ?? (() => of(usuarios.map((u) => ({ ...u }))))),
     updateUsuario: vi.fn(opts.updateUsuario ?? (() => of({ rowsAffected: 1 }))),
@@ -26,21 +36,27 @@ function render(opts: { registro?: () => unknown; obtenerVigente?: () => unknown
   };
   const confirmation = { confirm: vi.fn() };
   const politicaClave = { obtenerVigente: vi.fn(opts.obtenerVigente ?? (() => of({ ...POLITICA_CLAVE_POR_DEFECTO }))) };
+  // F1 (odd/tasks/roles.md T4): roles column; by default no role exists.
+  const roles = {
+    listar: vi.fn(opts.listarRoles ?? (() => of([]))),
+    rolesDeUsuario: vi.fn(opts.rolesDeUsuario ?? (() => of([])))
+  };
   TestBed.configureTestingModule({
     imports: [UsuariosComponent],
     providers: [
       { provide: AuthService, useValue: auth },
+      { provide: RolesService, useValue: roles },
       { provide: ConfirmationService, useValue: confirmation },
       { provide: PoliticaClaveService, useValue: politicaClave }
     ]
   });
   TestBed.overrideComponent(UsuariosComponent, {
-    remove: { imports: [PermisosComponent, AsignacionSistemaComponent, ApsxUsuarioComponent] },
+    remove: { imports: [PermisosComponent, AsignacionSistemaComponent, ApsxUsuarioComponent, RolesUsuarioPanelComponent] },
     add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] }
   });
   const fixture = TestBed.createComponent(UsuariosComponent);
   fixture.detectChanges();
-  return { fixture, component: fixture.componentInstance, auth, confirmation, politicaClave };
+  return { fixture, component: fixture.componentInstance, auth, confirmation, politicaClave, roles };
 }
 
 function apellidos(fixture: ReturnType<typeof render>['fixture']): string[] {
@@ -249,5 +265,52 @@ describe('UsuariosComponent', () => {
     component.resetPassword(component.usuarios[0]);
 
     expect((confirmation.confirm.mock.calls[0][0] as Confirmation).message).toMatch(/^¿Seguro que desea reiniciar la contraseña de /);
+  }, RENDER_TIMEOUT);
+
+  // F1 (odd/tasks/roles.md T4, S1 RF-F1-7, S5): a "Roles" column with one chip per role (an inactive one is marked),
+  // read per user only when some role has users; the shield action opens the "Roles y accesos" side panel.
+  it('shows the roles of each user as chips, marking inactive roles', () => {
+    const rol = (id: number, nombre: string, activo: boolean): RolDeUsuario => ({ id, nombre, descripcion: null, estado: activo ? 1 : 0, activo, items: [] });
+    const listado: Rol[] = [{ id: 1, nombre: 'Analista', descripcion: null, estado: 1, activo: true, usuariosAsignados: 1, cantidadItems: 2 }];
+    const porUsuario: Record<number, RolDeUsuario[]> = { 1: [rol(1, 'Analista', true), rol(2, 'Histórico', false)] };
+    const { fixture, roles } = render({ listarRoles: () => of(listado), rolesDeUsuario: (id: number) => of(porUsuario[id] ?? []) });
+    fixture.detectChanges();
+
+    const headers = Array.from(fixture.nativeElement.querySelectorAll('thead tr:first-child th') as NodeListOf<HTMLElement>).map((th) => th.textContent?.trim());
+    expect(headers.slice(8)).toEqual(['Roles', 'Acciones']);
+    expect(roles.rolesDeUsuario).toHaveBeenCalledTimes(3);
+    // Sorted by surname: Arango (2), Méndez (3), Zuluaga (1).
+    const celdas = Array.from(fixture.nativeElement.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>).map((tr) => tr.cells[8]);
+    expect(celdas.map((td) => Array.from(td.querySelectorAll('.rol-tag, .sin-roles')).map((c) => c.textContent?.trim()).join(' | ')))
+      .toEqual(['Sin roles', 'Sin roles', 'Analista | Histórico']);
+    expect(Array.from(celdas[2].querySelectorAll('.rol-tag')).map((c) => c.classList.contains('inactivo'))).toEqual([false, true]);
+  }, RENDER_TIMEOUT);
+
+  it('does not read each user when no role has users', () => {
+    const listado: Rol[] = [{ id: 1, nombre: 'Analista', descripcion: null, estado: 1, activo: true, usuariosAsignados: 0, cantidadItems: 2 }];
+    const { fixture, roles } = render({ listarRoles: () => of(listado) });
+    fixture.detectChanges();
+
+    expect(roles.rolesDeUsuario).not.toHaveBeenCalled();
+    const celdas = Array.from(fixture.nativeElement.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>).map((tr) => tr.cells[8].textContent?.trim());
+    expect(celdas).toEqual(['Sin roles', 'Sin roles', 'Sin roles']);
+  }, RENDER_TIMEOUT);
+
+  it('opens the roles side panel from the shield action, also on protected rows, and refreshes the chips it changes', () => {
+    const { fixture, component } = render({ getAllUsers: () => of([{ ...usuarios[0], SISU_PROTEGIDO: 1 }]) });
+    const fila = fixture.nativeElement.querySelector('tbody tr') as HTMLTableRowElement;
+    const escudo = fila.querySelector('.pi-shield')?.closest('button') as HTMLButtonElement;
+    expect(escudo).not.toBeNull();
+
+    escudo.click();
+    fixture.detectChanges();
+    expect(component.panelRolesUsuario?.SISU_ID).toBe(1);
+    expect(fixture.nativeElement.querySelector('app-roles-usuario-panel')).not.toBeNull();
+
+    component.alCambiarRoles(1, [{ id: 3, nombre: 'Consulta', descripcion: null, estado: 1, activo: true, items: [] }]);
+    component.cerrarRolesUsuario();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-roles-usuario-panel')).toBeNull();
+    expect((fixture.nativeElement.querySelector('tbody tr') as HTMLTableRowElement).cells[8].textContent?.trim()).toBe('Consulta');
   }, RENDER_TIMEOUT);
 });
