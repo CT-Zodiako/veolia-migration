@@ -698,7 +698,7 @@ public sealed class SeguridadAccesosF4ScriptTests
     {
         var script = Read("F4-T3-LOGACCESO.sql");
 
-        Assert.Contains("CREATE TABLE VEOLIA_SEG.AUGE_LOGACCESO (", script);
+        Assert.Contains("CREATE TABLE TARIFICADOR.AUGE_LOGACCESO (", script);
         foreach (var column in new[] { "LOAC_ID NUMBER NOT NULL", "LOAC_FECHA TIMESTAMP DEFAULT SYSTIMESTAMP NOT NULL", "LOAC_EVENTO VARCHAR2(30) NOT NULL",
                      "LOAC_RESULTADO VARCHAR2(10) NOT NULL", "LOAC_MOTIVO VARCHAR2(40)", "LOAC_SISU_ID NUMBER", "LOAC_CORREO VARCHAR2(254)",
                      "LOAC_SUPERADMIN NUMBER(1,0) DEFAULT 0 NOT NULL", "LOAC_SIST_ID NUMBER", "LOAC_IP VARCHAR2(45)", "LOAC_USERAGENT VARCHAR2(512)" })
@@ -706,11 +706,11 @@ public sealed class SeguridadAccesosF4ScriptTests
             Assert.Contains(column, script);
         }
 
-        var create = script[script.IndexOf("CREATE TABLE VEOLIA_SEG.AUGE_LOGACCESO", StringComparison.Ordinal)..script.IndexOf("COMMENT ON TABLE", StringComparison.Ordinal)];
+        var create = script[script.IndexOf("CREATE TABLE TARIFICADOR.AUGE_LOGACCESO", StringComparison.Ordinal)..script.IndexOf("COMMENT ON TABLE", StringComparison.Ordinal)];
         Assert.DoesNotContain("PASS", create);
         Assert.DoesNotContain("CODIGO", create);
-        // T5 (L20): the sequence is created in VEOLIA_SEG with CACHE 20 from the start, so no ALTER branch is needed.
-        Assert.Contains("CREATE SEQUENCE VEOLIA_SEG.SAUGE_LOGACCESO START WITH 1 INCREMENT BY 1 CACHE 20 NOCYCLE", script);
+        // T6 (L24): the sequence is created in TARIFICADOR with CACHE 20 from the start, so no ALTER branch is needed.
+        Assert.Contains("CREATE SEQUENCE TARIFICADOR.SAUGE_LOGACCESO START WITH 1 INCREMENT BY 1 CACHE 20 NOCYCLE", script);
         Assert.DoesNotContain("ALTER SEQUENCE", script);
         Assert.DoesNotContain("NOCACHE", script);
     }
@@ -720,9 +720,9 @@ public sealed class SeguridadAccesosF4ScriptTests
     {
         var script = Read("F4-T3-LOGACCESO.sql");
 
-        Assert.Contains("CREATE INDEX VEOLIA_SEG.IX_LOAC_FECHA ON VEOLIA_SEG.AUGE_LOGACCESO (LOAC_FECHA)", script);
-        Assert.Contains("CREATE INDEX VEOLIA_SEG.IX_LOAC_SISU_FECHA ON VEOLIA_SEG.AUGE_LOGACCESO (LOAC_SISU_ID, LOAC_FECHA)", script);
-        Assert.Contains("CREATE INDEX VEOLIA_SEG.IX_LOAC_CORREO_FECHA ON VEOLIA_SEG.AUGE_LOGACCESO (LOWER(LOAC_CORREO), LOAC_FECHA)", script);
+        Assert.Contains("CREATE INDEX TARIFICADOR.IX_LOAC_FECHA ON TARIFICADOR.AUGE_LOGACCESO (LOAC_FECHA)", script);
+        Assert.Contains("CREATE INDEX TARIFICADOR.IX_LOAC_SISU_FECHA ON TARIFICADOR.AUGE_LOGACCESO (LOAC_SISU_ID, LOAC_FECHA)", script);
+        Assert.Contains("CREATE INDEX TARIFICADOR.IX_LOAC_CORREO_FECHA ON TARIFICADOR.AUGE_LOGACCESO (LOWER(LOAC_CORREO), LOAC_FECHA)", script);
     }
 
     // Insert-only: the trigger rejects every UPDATE and any DELETE younger than the 12-month retention.
@@ -731,7 +731,7 @@ public sealed class SeguridadAccesosF4ScriptTests
     {
         var script = Read("F4-T3-LOGACCESO.sql");
 
-        Assert.Contains("CREATE OR REPLACE TRIGGER VEOLIA_SEG.TRG_LOGACCESO_SOLO_INSERCION BEFORE UPDATE OR DELETE ON VEOLIA_SEG.AUGE_LOGACCESO FOR EACH ROW", script);
+        Assert.Contains("CREATE OR REPLACE TRIGGER TARIFICADOR.TRG_LOGACCESO_SOLO_INSERCION BEFORE UPDATE OR DELETE ON TARIFICADOR.AUGE_LOGACCESO FOR EACH ROW", script);
         Assert.Contains("IF UPDATING THEN RAISE_APPLICATION_ERROR(-20401", script);
         Assert.Contains("IF DELETING AND :OLD.LOAC_FECHA >= ADD_MONTHS(SYSTIMESTAMP, -12) THEN RAISE_APPLICATION_ERROR(-20402", script);
     }
@@ -743,7 +743,7 @@ public sealed class SeguridadAccesosF4ScriptTests
         var script = Read("F4-T3-LOGACCESO_PURGA.sql");
 
         Assert.Contains("c_meses_retencion CONSTANT PLS_INTEGER := 12;", script);
-        Assert.Contains("DELETE FROM VEOLIA_SEG.AUGE_LOGACCESO WHERE LOAC_FECHA < v_corte AND ROWNUM <= c_lote;", script);
+        Assert.Contains("DELETE FROM TARIFICADOR.AUGE_LOGACCESO WHERE LOAC_FECHA < v_corte AND ROWNUM <= c_lote;", script);
         Assert.Contains("NO se ejecuta solo", script);
         Assert.DoesNotMatch(@"(?m)^\s*BEGIN\s+DBMS_SCHEDULER", File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Veolia.Api", "Database", "SeguridadAccesos", "F4-T3-LOGACCESO_PURGA.sql")));
     }

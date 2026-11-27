@@ -1,7 +1,7 @@
 -- ============================================================
 -- F2 CONTRASENAS SEGURAS: OPCION DE MENU "MODULO DE SEGURIDAD"
 -- docs/requerimientos-seguridad-accesos.md §4 (RF-F2-1)
--- odd/tasks/seguridad.md T2 (S2); esquema explicito en T5 (L20)
+-- odd/tasks/seguridad.md T2 (S2); esquema explicito (L24)
 --
 -- Crea la opcion MENU_ID 205 "Módulo de Seguridad" bajo el nodo
 -- 200 "Configuración" del sistema 1 (VEO-Regulator), ruta
@@ -31,11 +31,11 @@
 --
 -- Requiere la secuencia SAUGE_USUAMENU (la misma que usa la API al
 -- asignar menus). El menu 205 y sus asignaciones quedan en el esquema
--- de la aplicacion TARIFICADOR (no en VEOLIA_SEG).
+-- de la aplicacion TARIFICADOR.
 --
--- Ejecutar como ADMIN (SQL Developer, Run Script F5). No depende de
--- CURRENT_SCHEMA: todas las tablas y la secuencia van calificadas con
--- TARIFICADOR.
+-- Ejecutar conectado como TARIFICADOR (SQL Developer Run Script F5 o
+-- DBeaver, ver README.md). No depende de CURRENT_SCHEMA: todas las
+-- tablas y la secuencia van calificadas con TARIFICADOR.
 -- Script versionado: su aplicacion en cada base de datos es una
 -- decision humana aparte.
 -- ============================================================

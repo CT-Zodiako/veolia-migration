@@ -3,16 +3,17 @@ using System.Text.RegularExpressions;
 namespace Veolia.Api.Tests;
 
 /// <summary>
-/// T5 (odd/tasks/seguridad.md S1-S4, L20): the versioned security scripts (never executed by the tests) are
-/// run by ADMIN, so every object they touch is schema-explicit. The new tables, sequences, indexes and
-/// triggers live in the schema-only account VEOLIA_SEG; TARIFICADOR sees them through private synonyms
-/// with the same names (the app keeps unqualified names under CURRENT_SCHEMA = TARIFICADOR) and gets only
-/// the grants it needs: policy SELECT/INSERT/UPDATE, logs and audit INSERT/SELECT, sequences SELECT.
-/// Columns of TARIFICADOR.AUGE_SISUSUARIO and menu 205 stay in TARIFICADOR.
+/// T6 (odd/tasks/seguridad.md S1-S4, L24, supersedes the T5 schema split of L20): the versioned security
+/// scripts (never executed by the tests) are run connected as TARIFICADOR, the owner of the application
+/// schema, and create every new object (policy, access log and audit tables, their sequences, indexes and
+/// insert-only triggers) directly in TARIFICADOR. Every name is qualified with TARIFICADOR so nothing depends
+/// on CURRENT_SCHEMA. There is no second schema: no synonyms, no object grants and no ANY privileges. The
+/// abandoned second schema was never created in the database (L26), so neither the scripts nor the README
+/// mention it; ANY privileges appear only in the README's optional note on revoking them from the admin user.
 /// </summary>
 public sealed class SeguridadAccesosT5ScriptTests
 {
-    private const string F0 = "F0-T5-ESQUEMA_VEOLIA_SEG.sql";
+    private const string RemovedF0 = "F0-T5-ESQUEMA_VEOLIA_SEG.sql";
     private const string SuperAdmin = "F6-T1-SISU_SUPERADMIN.sql";
     private const string Seed = "F6-T1-SEED_SUPERADMIN.sql";
     private const string Politica = "F2-T2-POLITICACLAVE.sql";
@@ -21,89 +22,78 @@ public sealed class SeguridadAccesosT5ScriptTests
     private const string Purga = "F4-T3-LOGACCESO_PURGA.sql";
     private const string Fechas = "F5-T4-SISU_FECHAS.sql";
     private const string Auditoria = "F5-T4-AUDITORIA.sql";
+    private const string RevokeNoteHeading = "## Opcional: retirar privilegios del usuario administrador";
+    private const string SecondSchema = "VEOLIA_SEG";
 
-    private static readonly string[] AllScripts = [F0, SuperAdmin, Seed, Politica, Menu, LogAcceso, Purga, Fechas, Auditoria];
+    private static readonly string[] AllScripts = [SuperAdmin, Seed, Politica, Menu, LogAcceso, Purga, Fechas, Auditoria];
 
     public static TheoryData<string> Scripts() => new(AllScripts);
-
-    public static TheoryData<string> TarificadorScripts() => new([SuperAdmin, Seed, Menu, Fechas]);
 
     private static string Folder => Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Veolia.Api", "Database", "SeguridadAccesos");
 
     private static string Raw(string name) => File.ReadAllText(Path.Combine(Folder, name));
 
+    private static string Readme() => Raw("README.md");
+
     private static string Collapse(string text) => Regex.Replace(text, @"\s+", " ");
 
-    // What SQL Developer runs: line comments removed, whitespace collapsed.
+    // What SQL Developer / DBeaver run: line comments removed, whitespace collapsed.
     private static string Executable(string name) => Collapse(Regex.Replace(Raw(name), @"--[^\n]*", " "));
 
     // Only the comment lines (header, verification notes and the commented rollback).
     private static string Comments(string name) => string.Join("\n",
         Raw(name).Split('\n').Select(line => line.Trim()).Where(line => line.StartsWith("--", StringComparison.Ordinal)));
 
-    // Object grants only: the privilege list is plain words and commas (a quoted system privilege name such as
-    // 'GRANT ANY OBJECT PRIVILEGE' in a verification query is not a grant).
-    private static HashSet<string> Grants(string name) => Regex.Matches(Executable(name), @"\bGRANT\s+([A-Z][A-Z, ]*?)\s+ON\s+([\w.]+)\s+TO\s+(\w+)\s*;")
-        .Select(m => $"{m.Groups[1].Value} ON {m.Groups[2].Value} TO {m.Groups[3].Value}")
-        .ToHashSet();
-
-    private static HashSet<string> Synonyms(string name) => Regex.Matches(Executable(name), @"CREATE OR REPLACE SYNONYM (\S+) FOR ([^;\s]+)\s*;")
-        .Select(m => $"{m.Groups[1].Value} FOR {m.Groups[2].Value}")
-        .ToHashSet();
-
-    // Real database (user report): TARIFICADOR's default tablespace is USERS and there is no DATA tablespace
-    // (not an Autonomous Database); the scripts run as an administrator user such as TARIFICADOR_ADMIN.
-    [Fact]
-    public void F0_CreatesVeoliaSegAsSchemaOnlyAccount_Idempotently_WithQuotaOnUsers()
+    private static string Section(string readme, string heading)
     {
-        var sql = Executable(F0);
-        var comments = Comments(F0);
+        var start = readme.IndexOf(heading, StringComparison.Ordinal);
+        Assert.True(start >= 0, $"README: missing '{heading}' section");
+        var next = readme.IndexOf("\n## ", start + 1, StringComparison.Ordinal);
+        return readme[start..(next < 0 ? readme.Length : next)];
+    }
 
-        Assert.Contains("FROM ALL_USERS WHERE USERNAME = 'VEOLIA_SEG'", sql);
-        Assert.Contains("'CREATE USER VEOLIA_SEG NO AUTHENTICATION DEFAULT TABLESPACE USERS QUOTA UNLIMITED ON USERS'", sql);
-        Assert.Contains("'ALTER USER VEOLIA_SEG QUOTA UNLIMITED ON USERS'", sql);
-        Assert.DoesNotMatch(@"\bDATA\b", sql);
-        Assert.DoesNotContain("IDENTIFIED", sql);
-        Assert.Matches(@"-- .*IDENTIFIED BY .*ACCOUNT LOCK", comments);
-        Assert.Contains("usuario administrador con privilegios ANY (por ejemplo TARIFICADOR_ADMIN)", Collapse(comments.Replace("--", " ")));
-        Assert.DoesNotContain("Autonomous", comments);
-        Assert.DoesNotMatch(@"\bDATA\b", comments);
-        Assert.DoesNotMatch(@"\bGRANT\s+[A-Z, ]+\s+TO\s+VEOLIA_SEG\b", sql);
-        Assert.Contains("FROM ALL_USERS WHERE USERNAME = 'TARIFICADOR'", sql);
+    private static string ReadmeWithoutRevokeNote()
+    {
+        var readme = Readme();
+        return readme.Replace(Section(readme, RevokeNoteHeading), string.Empty, StringComparison.Ordinal);
+    }
+
+    // The text that must never describe a second schema, synonyms, object grants or ANY privileges.
+    private static void AssertNoSchemaSplit(string what, string text)
+    {
+        Assert.False(text.Contains(SecondSchema, StringComparison.OrdinalIgnoreCase), $"{what}: mentions {SecondSchema}");
+        Assert.False(text.Contains("DROP USER", StringComparison.OrdinalIgnoreCase), $"{what}: drops a user");
+        Assert.False(Regex.IsMatch(text, @"(?i)synonym|sin[oó]nimo"), $"{what}: mentions synonyms");
+        Assert.False(Regex.IsMatch(text, @"\bANY\b"), $"{what}: mentions ANY privileges");
+        Assert.False(Regex.IsMatch(text, @"\bGRANT\b"), $"{what}: mentions GRANT");
+        Assert.False(text.Contains("F0-", StringComparison.Ordinal), $"{what}: mentions the removed F0 script");
     }
 
     [Fact]
-    public void F0_VerifiesAccountQuotaAndAdminPrivileges_AndKeepsRollbackCommented()
+    public void F0SchemaScript_IsRemoved_AndOnlyTheEightScriptsRemain()
     {
-        var sql = Executable(F0);
-
-        Assert.Contains("FROM DBA_USERS WHERE USERNAME = 'VEOLIA_SEG'", sql);
-        Assert.Contains("FROM DBA_TS_QUOTAS WHERE USERNAME = 'VEOLIA_SEG'", sql);
-        Assert.Contains("FROM SESSION_PRIVS", sql);
-        Assert.Contains("SELECT USERNAME, AUTHENTICATION_TYPE,", sql);
-        foreach (var privilege in new[] { "CREATE ANY TABLE", "CREATE ANY INDEX", "CREATE ANY SEQUENCE", "CREATE ANY TRIGGER", "CREATE ANY SYNONYM", "GRANT ANY OBJECT PRIVILEGE", "DELETE ANY TABLE" })
-        {
-            Assert.Contains($"'{privilege}'", sql);
-        }
-
-        Assert.Contains("-- DROP USER VEOLIA_SEG CASCADE;", Comments(F0));
-        Assert.Contains("DEFAULT_TABLESPACE = USERS", Comments(F0));
-        Assert.Contains("Verificacion 2: cuota en USERS", Comments(F0));
-    }
-
-    // Verification 4 lists objects of whoever runs the script (e.g. TARIFICADOR_ADMIN), not a literal ADMIN.
-    [Fact]
-    public void F0_Verification4_ListsObjectsOfTheConnectedUser()
-    {
-        var sql = Executable(F0);
-
-        Assert.Contains("WHERE OWNER IN ('TARIFICADOR', 'VEOLIA_SEG', SYS_CONTEXT('USERENV', 'SESSION_USER'))", sql);
-        Assert.DoesNotContain("'ADMIN'", sql);
+        Assert.False(File.Exists(Path.Combine(Folder, RemovedF0)), $"{RemovedF0} must be removed");
+        Assert.Equal(
+            AllScripts.Order(StringComparer.Ordinal),
+            Directory.GetFiles(Folder, "*.sql").Select(Path.GetFileName).Order(StringComparer.Ordinal));
     }
 
     [Theory]
     [MemberData(nameof(Scripts))]
-    public void EveryAugeObject_IsSchemaQualified(string name)
+    public void NoScript_MentionsASecondSchemaSynonymsGrantsOrAnyPrivileges(string name)
+    {
+        var raw = Raw(name);
+
+        AssertNoSchemaSplit(name, raw);
+        // DBA_ views need privileges that TARIFICADOR does not have; PUBLIC would widen access.
+        Assert.DoesNotContain("DBA_", raw);
+        Assert.DoesNotContain("PUBLIC", Executable(name));
+        Assert.False(Regex.IsMatch(raw, @"\bADMIN\b"), $"{name}: still says it runs as ADMIN");
+    }
+
+    [Theory]
+    [MemberData(nameof(Scripts))]
+    public void EveryAugeObject_IsQualifiedWithTarificador(string name)
     {
         var sql = Executable(name);
 
@@ -111,181 +101,143 @@ public sealed class SeguridadAccesosT5ScriptTests
         Assert.True(unqualified.Count == 0, $"{name}: unqualified {string.Join(", ", unqualified)}");
 
         var foreignOwner = Regex.Matches(sql, @"(\w+)\.S?AUGE_\w+")
-            .Where(m => m.Groups[1].Value is not ("TARIFICADOR" or "VEOLIA_SEG"))
+            .Where(m => m.Groups[1].Value != "TARIFICADOR")
             .Select(m => m.Value)
             .ToList();
         Assert.True(foreignOwner.Count == 0, $"{name}: unexpected owner {string.Join(", ", foreignOwner)}");
 
-        var createdUnqualified = Regex.Matches(sql, @"CREATE (?:OR REPLACE )?(?:UNIQUE )?(?:TABLE|INDEX|SEQUENCE|TRIGGER|SYNONYM|VIEW) (\S+)")
+        var notInTarificador = Regex.Matches(sql, @"CREATE (?:OR REPLACE )?(?:UNIQUE )?(?:TABLE|INDEX|SEQUENCE|TRIGGER|VIEW) (\S+)")
             .Select(m => m.Groups[1].Value)
-            .Where(objectName => !objectName.Contains('.'))
+            .Where(objectName => !objectName.StartsWith("TARIFICADOR.", StringComparison.Ordinal))
             .ToList();
-        Assert.True(createdUnqualified.Count == 0, $"{name}: created without schema {string.Join(", ", createdUnqualified)}");
+        Assert.True(notInTarificador.Count == 0, $"{name}: created outside TARIFICADOR {string.Join(", ", notInTarificador)}");
+
+        foreach (Match on in Regex.Matches(sql, @"\bON (\S+) \("))
+        {
+            Assert.StartsWith("TARIFICADOR.", on.Groups[1].Value, StringComparison.Ordinal);
+        }
     }
 
+    // ALL_ views filtered by OWNER = 'TARIFICADOR' give the same answer whoever is connected (never USER_ views).
     [Theory]
     [MemberData(nameof(Scripts))]
-    public void DictionaryChecks_FilterByOwner_NeverUserViews(string name)
+    public void DictionaryChecks_FilterByTarificadorOwner_NeverUserViews(string name)
     {
         var sql = Executable(name);
 
         Assert.DoesNotMatch(@"\bUSER_(TABLES|SEQUENCES|INDEXES|TRIGGERS|TAB_COLUMNS|CONSTRAINTS|SYNONYMS|OBJECTS|TAB_PRIVS)\b", sql);
-        foreach (Match match in Regex.Matches(sql, @"FROM (?:ALL|DBA)_(?:TABLES|SEQUENCES|INDEXES|TRIGGERS|SYNONYMS|TAB_COLUMNS|CONSTRAINTS|OBJECTS)\b"))
+        foreach (Match match in Regex.Matches(sql, @"FROM ALL_(?:TABLES|SEQUENCES|INDEXES|TRIGGERS|TAB_COLUMNS|CONSTRAINTS|OBJECTS)\b"))
         {
             var end = sql.IndexOf(';', match.Index);
             var clause = sql[match.Index..(end < 0 ? sql.Length : end)];
-            Assert.True(clause.Contains("OWNER = '", StringComparison.Ordinal) || clause.Contains("OWNER IN ('", StringComparison.Ordinal),
-                $"{name}: no OWNER filter in '{clause}'");
+            Assert.True(clause.Contains("OWNER = 'TARIFICADOR'", StringComparison.Ordinal), $"{name}: no TARIFICADOR owner filter in '{clause}'");
         }
     }
 
     [Theory]
     [MemberData(nameof(Scripts))]
-    public void EveryScript_SaysItRunsAsAdmin_AndNeverDropsOrRevokesOutsideTheCommentedRollback(string name)
+    public void EveryScript_SaysItRunsConnectedAsTarificador_AndNeverDropsOrRevokesOutsideTheCommentedRollback(string name)
     {
-        // F0 names the administrator generically (the real database runs them as TARIFICADOR_ADMIN).
-        Assert.Contains(name == F0 ? "Ejecutar como un usuario administrador con privilegios ANY" : "Ejecutar como ADMIN", Comments(name));
-        // 'DROP ANY TABLE' and similar quoted system privilege names in verification queries are not statements.
-        Assert.DoesNotMatch(@"\b(DROP|REVOKE|TRUNCATE)\s+(?!ANY\b)", Executable(name));
-        Assert.DoesNotContain("PUBLIC", Executable(name));
+        Assert.Contains("Ejecutar conectado como TARIFICADOR", Collapse(Comments(name).Replace("--", " ")));
+        Assert.DoesNotMatch(@"\b(DROP|REVOKE|TRUNCATE)\s", Executable(name));
         Assert.DoesNotContain("WITH GRANT OPTION", Executable(name));
+    }
+
+    // Real database (L23): TARIFICADOR's default tablespace is USERS and there is no DATA tablespace.
+    [Theory]
+    [MemberData(nameof(Scripts))]
+    public void Scripts_NeverNameTheDataTablespace(string name)
+    {
+        var raw = Raw(name);
+
+        Assert.DoesNotMatch(@"\bDATA\b", raw);
+        foreach (Match tablespace in Regex.Matches(raw, @"TABLESPACE\s+(\w+)"))
+        {
+            Assert.Equal("USERS", tablespace.Groups[1].Value);
+        }
     }
 
     [Theory]
     [InlineData(Politica, "AUGE_POLITICACLAVE")]
     [InlineData(LogAcceso, "AUGE_LOGACCESO")]
     [InlineData(Auditoria, "AUGE_AUDITORIA")]
-    public void NewTables_AreCreatedInVeoliaSeg_Idempotently_AfterCheckingTheSchemaAndNameClashes(string name, string table)
+    public void NewTables_AreCreatedInTarificador_Idempotently(string name, string table)
     {
         var sql = Executable(name);
 
-        Assert.Contains($"FROM ALL_TABLES WHERE OWNER = 'VEOLIA_SEG' AND TABLE_NAME = '{table}'", sql);
-        Assert.Contains($"CREATE TABLE VEOLIA_SEG.{table} (", sql);
-        Assert.DoesNotContain("CREATE TABLE TARIFICADOR.", sql);
-        Assert.Contains("FROM ALL_USERS WHERE USERNAME = 'VEOLIA_SEG'", sql);
-        Assert.Contains("FROM ALL_OBJECTS WHERE OWNER = 'TARIFICADOR'", sql);
-        Assert.Contains("OBJECT_TYPE <> 'SYNONYM'", sql);
+        Assert.Contains($"FROM ALL_TABLES WHERE OWNER = 'TARIFICADOR' AND TABLE_NAME = '{table}'", sql);
+        Assert.Contains($"CREATE TABLE TARIFICADOR.{table} (", sql);
+        Assert.Contains($"COMMENT ON TABLE TARIFICADOR.{table} IS", sql);
+        Assert.Contains("ya existia; no se modifico.", sql);
     }
 
     [Theory]
     [InlineData(LogAcceso, "SAUGE_LOGACCESO")]
     [InlineData(Auditoria, "SAUGE_AUDITORIA")]
-    public void Sequences_AreCreatedInVeoliaSeg_Idempotently(string name, string sequence)
+    public void Sequences_AreCreatedInTarificador_Idempotently(string name, string sequence)
     {
         var sql = Executable(name);
 
-        Assert.Contains($"FROM ALL_SEQUENCES WHERE SEQUENCE_OWNER = 'VEOLIA_SEG' AND SEQUENCE_NAME = '{sequence}'", sql);
-        Assert.Contains($"'CREATE SEQUENCE VEOLIA_SEG.{sequence} START WITH 1 INCREMENT BY 1 CACHE 20 NOCYCLE'", sql);
+        Assert.Contains($"FROM ALL_SEQUENCES WHERE SEQUENCE_OWNER = 'TARIFICADOR' AND SEQUENCE_NAME = '{sequence}'", sql);
+        Assert.Contains($"'CREATE SEQUENCE TARIFICADOR.{sequence} START WITH 1 INCREMENT BY 1 CACHE 20 NOCYCLE'", sql);
     }
 
     [Theory]
-    [InlineData(LogAcceso, "TRG_LOGACCESO_SOLO_INSERCION", "AUGE_LOGACCESO", "IX_LOAC_FECHA")]
-    [InlineData(Auditoria, "TRG_AUDITORIA_SOLO_INSERCION", "AUGE_AUDITORIA", "IX_AUDI_FECHA")]
-    public void InsertOnlyTriggersAndIndexes_LiveInVeoliaSeg(string name, string trigger, string table, string index)
+    [InlineData(LogAcceso, "TRG_LOGACCESO_SOLO_INSERCION", "AUGE_LOGACCESO", new[] { "IX_LOAC_FECHA", "IX_LOAC_SISU_FECHA", "IX_LOAC_CORREO_FECHA" })]
+    [InlineData(Auditoria, "TRG_AUDITORIA_SOLO_INSERCION", "AUGE_AUDITORIA", new[] { "IX_AUDI_FECHA", "IX_AUDI_ACTOR_FECHA", "IX_AUDI_TIPO_FECHA", "IX_AUDI_OBJETIVO_FECHA" })]
+    public void InsertOnlyTriggersAndIndexes_LiveInTarificador_AndAreVerified(string name, string trigger, string table, string[] indexes)
     {
         var sql = Executable(name);
 
-        Assert.Contains($"CREATE OR REPLACE TRIGGER VEOLIA_SEG.{trigger} BEFORE UPDATE OR DELETE ON VEOLIA_SEG.{table} FOR EACH ROW", sql);
-        Assert.Contains($"FROM ALL_INDEXES WHERE OWNER = 'VEOLIA_SEG' AND INDEX_NAME = '{index}'", sql);
-        Assert.Contains($"CREATE INDEX VEOLIA_SEG.{index} ON VEOLIA_SEG.{table} (", sql);
-        Assert.Contains($"FROM ALL_TRIGGERS WHERE OWNER = 'VEOLIA_SEG' AND TRIGGER_NAME = '{trigger}'", sql);
-    }
-
-    // Least privilege (L12, L20): the policy is editable, logs and audit only take INSERT and SELECT, so
-    // TARIFICADOR can neither modify nor delete them; sequences only need SELECT for NEXTVAL.
-    [Fact]
-    public void Grants_AreExactlyTheLeastPrivilegeSets()
-    {
-        Assert.Equal(["SELECT, INSERT, UPDATE ON VEOLIA_SEG.AUGE_POLITICACLAVE TO TARIFICADOR"], Grants(Politica));
-        Assert.Equal(
-            ["SELECT ON VEOLIA_SEG.SAUGE_LOGACCESO TO TARIFICADOR", "SELECT, INSERT ON VEOLIA_SEG.AUGE_LOGACCESO TO TARIFICADOR"],
-            Grants(LogAcceso).OrderBy(grant => grant, StringComparer.Ordinal));
-        Assert.Equal(
-            ["SELECT ON VEOLIA_SEG.SAUGE_AUDITORIA TO TARIFICADOR", "SELECT, INSERT ON VEOLIA_SEG.AUGE_AUDITORIA TO TARIFICADOR"],
-            Grants(Auditoria).OrderBy(grant => grant, StringComparer.Ordinal));
-
-        foreach (var name in new[] { F0, SuperAdmin, Seed, Menu, Purga, Fechas })
+        Assert.Contains($"CREATE OR REPLACE TRIGGER TARIFICADOR.{trigger} BEFORE UPDATE OR DELETE ON TARIFICADOR.{table} FOR EACH ROW", sql);
+        foreach (var index in indexes)
         {
-            Assert.Empty(Grants(name));
+            Assert.Contains($"FROM ALL_INDEXES WHERE OWNER = 'TARIFICADOR' AND INDEX_NAME = '{index}'", sql);
+            Assert.Contains($"CREATE INDEX TARIFICADOR.{index} ON TARIFICADOR.{table} (", sql);
         }
+
+        // Verification at the end: table, indexes and the trigger ENABLED, all in TARIFICADOR.
+        Assert.Contains($"FROM ALL_TABLES WHERE OWNER = 'TARIFICADOR' AND TABLE_NAME = '{table}';", sql);
+        Assert.Contains($"FROM ALL_INDEXES WHERE OWNER = 'TARIFICADOR' AND TABLE_NAME = '{table}' ORDER BY INDEX_NAME;", sql);
+        Assert.Contains($"SELECT OWNER, TRIGGER_NAME, STATUS FROM ALL_TRIGGERS WHERE OWNER = 'TARIFICADOR' AND TRIGGER_NAME = '{trigger}';", sql);
     }
 
     [Fact]
-    public void Synonyms_KeepTheSameNamesInTarificador()
+    public void Politica_SeedsTheDefaultRowInTarificador_AndVerifiesIt()
     {
-        Assert.Equal(["TARIFICADOR.AUGE_POLITICACLAVE FOR VEOLIA_SEG.AUGE_POLITICACLAVE"], Synonyms(Politica));
-        Assert.Equal(
-            ["TARIFICADOR.AUGE_LOGACCESO FOR VEOLIA_SEG.AUGE_LOGACCESO", "TARIFICADOR.SAUGE_LOGACCESO FOR VEOLIA_SEG.SAUGE_LOGACCESO"],
-            Synonyms(LogAcceso).OrderBy(synonym => synonym, StringComparer.Ordinal));
-        Assert.Equal(
-            ["TARIFICADOR.AUGE_AUDITORIA FOR VEOLIA_SEG.AUGE_AUDITORIA", "TARIFICADOR.SAUGE_AUDITORIA FOR VEOLIA_SEG.SAUGE_AUDITORIA"],
-            Synonyms(Auditoria).OrderBy(synonym => synonym, StringComparer.Ordinal));
+        var sql = Executable(Politica);
+
+        Assert.Contains("MERGE INTO TARIFICADOR.AUGE_POLITICACLAVE t USING (SELECT 1 AS POCL_ID FROM DUAL) src ON (t.POCL_ID = src.POCL_ID) WHEN NOT MATCHED THEN", sql);
+        Assert.DoesNotContain("WHEN MATCHED", sql);
+        Assert.Contains("FROM TARIFICADOR.AUGE_POLITICACLAVE;", sql);
     }
 
     [Theory]
-    [InlineData(Politica, "AUGE_POLITICACLAVE", "'INSERT', 'SELECT', 'UPDATE'")]
-    [InlineData(LogAcceso, "AUGE_LOGACCESO", "'INSERT', 'SELECT'")]
-    [InlineData(Auditoria, "AUGE_AUDITORIA", "'INSERT', 'SELECT'")]
-    public void Verification_ChecksGrantsSynonymsAndNoExtraPrivilege(string name, string table, string allowed)
-    {
-        var sql = Executable(name);
-
-        Assert.Contains($"FROM DBA_TAB_PRIVS WHERE GRANTEE = 'TARIFICADOR' AND OWNER = 'VEOLIA_SEG' AND TABLE_NAME = '{table}'", sql);
-        Assert.Contains($"AND PRIVILEGE NOT IN ({allowed})", sql);
-        Assert.Contains($"FROM ALL_SYNONYMS WHERE OWNER = 'TARIFICADOR' AND SYNONYM_NAME IN ('{table}'", sql);
-    }
-
-    // UPDATE ANY / DELETE ANY / DROP ANY TABLE (TRUNCATE) or ALTER ANY TRIGGER on TARIFICADOR would bypass the
-    // object grants: the log and audit scripts list them (expected 0 rows), directly or through roles.
-    [Theory]
-    [InlineData(LogAcceso)]
-    [InlineData(Auditoria)]
-    public void Verification_ListsSystemPrivilegesThatWouldBypassInsertOnly(string name)
-    {
-        var sql = Executable(name);
-
-        Assert.Contains("FROM DBA_SYS_PRIVS", sql);
-        Assert.Contains("FROM DBA_ROLE_PRIVS", sql);
-        foreach (var privilege in new[] { "UPDATE ANY TABLE", "DELETE ANY TABLE", "DROP ANY TABLE", "ALTER ANY TABLE", "ALTER ANY TRIGGER", "DROP ANY TRIGGER" })
-        {
-            Assert.Contains($"'{privilege}'", sql);
-        }
-    }
-
-    [Theory]
-    [InlineData(Politica, new[] { "AUGE_POLITICACLAVE" }, new string[0])]
-    [InlineData(LogAcceso, new[] { "AUGE_LOGACCESO" }, new[] { "SAUGE_LOGACCESO" })]
-    [InlineData(Auditoria, new[] { "AUGE_AUDITORIA" }, new[] { "SAUGE_AUDITORIA" })]
-    public void Rollback_IsCommented_DropsSynonymsThenRevokesThenDropsObjects(string name, string[] tables, string[] sequences)
+    [InlineData(Politica, new[] { "AUGE_POLITICACLAVE" }, new string[0], new string[0])]
+    [InlineData(LogAcceso, new[] { "AUGE_LOGACCESO" }, new[] { "SAUGE_LOGACCESO" }, new[] { "TRG_LOGACCESO_SOLO_INSERCION" })]
+    [InlineData(Auditoria, new[] { "AUGE_AUDITORIA" }, new[] { "SAUGE_AUDITORIA" }, new[] { "TRG_AUDITORIA_SOLO_INSERCION" })]
+    public void Rollback_IsCommented_AndTargetsTarificador(string name, string[] tables, string[] sequences, string[] triggers)
     {
         var comments = Comments(name);
 
         foreach (var table in tables)
         {
-            var dropSynonym = comments.IndexOf($"-- DROP SYNONYM TARIFICADOR.{table};", StringComparison.Ordinal);
-            var revoke = comments.IndexOf($"FROM TARIFICADOR;", StringComparison.Ordinal);
-            var dropTable = comments.IndexOf($"-- DROP TABLE VEOLIA_SEG.{table} PURGE;", StringComparison.Ordinal);
-            Assert.True(dropSynonym >= 0 && revoke > dropSynonym && dropTable > revoke, $"{name}: rollback order for {table}");
-            Assert.Matches($@"-- REVOKE [A-Z, ]+ ON VEOLIA_SEG\.{table} FROM TARIFICADOR;", comments);
+            Assert.Contains($"-- DROP TABLE TARIFICADOR.{table} PURGE;", comments);
+        }
+
+        foreach (var trigger in triggers)
+        {
+            var dropTrigger = comments.IndexOf($"-- DROP TRIGGER TARIFICADOR.{trigger};", StringComparison.Ordinal);
+            var dropTable = comments.IndexOf($"-- DROP TABLE TARIFICADOR.{tables[0]} PURGE;", StringComparison.Ordinal);
+            Assert.True(dropTrigger >= 0 && dropTable > dropTrigger, $"{name}: rollback order for {trigger}");
         }
 
         foreach (var sequence in sequences)
         {
-            Assert.Contains($"-- DROP SYNONYM TARIFICADOR.{sequence};", comments);
-            Assert.Contains($"-- REVOKE SELECT ON VEOLIA_SEG.{sequence} FROM TARIFICADOR;", comments);
-            Assert.Contains($"-- DROP SEQUENCE VEOLIA_SEG.{sequence};", comments);
+            Assert.Contains($"-- DROP SEQUENCE TARIFICADOR.{sequence};", comments);
         }
-    }
 
-    // Columns of AUGE_SISUSUARIO and menu 205 stay in the application schema.
-    [Theory]
-    [MemberData(nameof(TarificadorScripts))]
-    public void TarificadorScripts_TouchOnlyTarificadorObjects(string name)
-    {
-        var sql = Executable(name);
-
-        Assert.Contains("TARIFICADOR.AUGE_", sql);
-        Assert.DoesNotContain("VEOLIA_SEG", sql);
+        Assert.DoesNotContain("REVOKE", comments);
     }
 
     [Fact]
@@ -316,65 +268,190 @@ public sealed class SeguridadAccesosT5ScriptTests
         Assert.Contains("'COMMENT ON COLUMN TARIFICADOR.AUGE_SISUSUARIO.' || p_columna", sql);
     }
 
-    // TARIFICADOR has no DELETE on the log: the retention purge runs as ADMIN against VEOLIA_SEG.
+    // The manual retention purge runs as the owner TARIFICADOR (the trigger only lets rows of 12 months or more go).
     [Fact]
-    public void Purge_RunsAsAdminAgainstVeoliaSeg()
+    public void Purge_RunsConnectedAsTarificador_AndStaysManual()
     {
         var sql = Executable(Purga);
 
-        Assert.Contains("DELETE FROM VEOLIA_SEG.AUGE_LOGACCESO WHERE LOAC_FECHA < v_corte AND ROWNUM <= c_lote;", sql);
-        Assert.Contains("TARIFICADOR no puede borrar", Comments(Purga));
+        Assert.Contains("DELETE FROM TARIFICADOR.AUGE_LOGACCESO WHERE LOAC_FECHA < v_corte AND ROWNUM <= c_lote;", sql);
+        Assert.Contains("FROM TARIFICADOR.AUGE_LOGACCESO WHERE LOAC_FECHA < ADD_MONTHS(SYSTIMESTAMP, -12);", sql);
+        Assert.Contains("NO se ejecuta solo", Comments(Purga));
+        Assert.DoesNotMatch(@"(?m)^\s*BEGIN\s+DBMS_SCHEDULER", Raw(Purga));
     }
 
     [Fact]
-    public void Readme_GivesRunOrderBackupsAdminCaveatAndErrorReport()
+    public void Readme_GivesRunOrderAsTarificador_BackupsAndErrorReport()
     {
-        var readme = File.ReadAllText(Path.Combine(Folder, "README.md"));
-        var order = readme[readme.IndexOf("## Orden de ejecución", StringComparison.Ordinal)..];
+        var readme = Readme();
+        var order = Section(readme, "## Orden de ejecución");
 
-        var steps = new[] { F0, SuperAdmin, Politica, Menu, LogAcceso, Fechas, Auditoria, Seed }
+        var steps = new[] { SuperAdmin, Politica, Menu, LogAcceso, Fechas, Auditoria, Seed }
             .Select(step => order.IndexOf(step, StringComparison.Ordinal))
             .ToArray();
         Assert.All(steps, position => Assert.True(position >= 0));
         Assert.Equal(steps.OrderBy(position => position), steps);
 
+        var backup = Section(readme, "## Antes de empezar: respaldo");
+        var dropBackup = Section(readme, "## Después de verificar el despliegue: borrar los respaldos");
         foreach (var table in new[] { "AUGE_SISUSUARIO", "AUGE_MENU", "AUGE_USUAMENU" })
         {
-            Assert.Contains($"CREATE TABLE TARIFICADOR.BK_{table}_20261126 AS SELECT * FROM TARIFICADOR.{table};", readme);
-            Assert.Contains($"DROP TABLE TARIFICADOR.BK_{table}_20261126 PURGE;", readme);
+            Assert.Contains($"CREATE TABLE TARIFICADOR.BK_{table}_20261126 AS SELECT * FROM TARIFICADOR.{table};", backup);
+            Assert.Contains($"DROP TABLE TARIFICADOR.BK_{table}_20261126 PURGE;", dropBackup);
         }
 
+        Assert.Contains("conectado como **TARIFICADOR**", readme);
         Assert.Contains("hashes", readme);
         Assert.Contains("fuera del horario laboral", readme);
         Assert.Contains("DDL_LOCK_TIMEOUT", readme);
-        Assert.Contains("AUTHENTICATION_TYPE = NONE", readme);
-        Assert.Contains("DEFAULT_TABLESPACE = USERS", readme);
-        Assert.DoesNotContain("DEFAULT_TABLESPACE = DATA", readme);
-        Assert.Contains("TARIFICADOR_ADMIN", readme);
+        Assert.Contains("USERS", readme);
+        Assert.DoesNotMatch(@"\bDATA\b", readme);
         Assert.Contains("Run Script (F5)", readme);
-        Assert.Contains("solo en la primera ejecución", readme);
-        Assert.Contains("ORA-20700", readme);
-        Assert.Matches(@"\| ORA-01031 \|[^\n]*DELETE ANY TABLE", readme);
         Assert.Contains("UTF-8", readme);
         Assert.Contains("Tools > Preferences > Environment > Encoding", readme);
-
         Assert.Contains(Purga, readme);
-        Assert.Contains("Si la aplicación se conecta como ADMIN", readme);
-        Assert.Contains("TARIFICADOR", readme);
-        Assert.Contains("ORA-", readme);
+        Assert.Contains("CURRENT_SCHEMA", readme);
+
+        var errors = Section(readme, "## Si aparece un error ORA-");
+        foreach (var code in new[] { "ORA-00054", "ORA-00904", "ORA-00955", "ORA-01031", "ORA-01950", "ORA-20601", "ORA-20621" })
+        {
+            Assert.Matches($@"\| {code}[ ,|]", errors);
+        }
+
+        foreach (var obsolete in new[] { "ORA-20700", "ORA-20400", "ORA-20500", "ORA-20620", "ORA-20403", "ORA-20502", "ORA-20622", "ORA-00959" })
+        {
+            Assert.DoesNotContain(obsolete, readme);
+        }
     }
 
-    // DBeaver Community (how the user runs them): strip the SQL*Plus-only lines without saving, Alt+X, Stop on error.
     [Fact]
-    public void Readme_ExplainsDBeaverCommunityExecution()
+    public void Readme_OutsideTheRevokeNote_HasNoSecondSchemaSynonymsGrantsOrAnyPrivileges()
     {
-        var readme = File.ReadAllText(Path.Combine(Folder, "README.md"));
-        var start = readme.IndexOf("## DBeaver Community", StringComparison.Ordinal);
-        Assert.True(start >= 0, "README: missing '## DBeaver Community' section");
-        var next = readme.IndexOf("\n## ", start + 1, StringComparison.Ordinal);
-        var section = readme[start..(next < 0 ? readme.Length : next)];
+        var rest = ReadmeWithoutRevokeNote();
 
-        Assert.Contains("TARIFICADOR_ADMIN", section);
+        AssertNoSchemaSplit("README (outside the revoke note)", rest);
+        Assert.DoesNotContain("TARIFICADOR_ADMIN", rest);
+        Assert.DoesNotContain("REVOKE", rest);
+    }
+
+    // L26/L29: the second schema was never created, so neither the README (not even its revoke note) nor the
+    // bitacora names it or carries a cleanup of it (no account drop, no dictionary check of its objects).
+    [Theory]
+    [InlineData("README.md")]
+    [InlineData("BITACORA-BD.md")]
+    public void Docs_HaveNoSecondSchemaOrItsCleanup_Anywhere(string doc)
+    {
+        var text = Raw(doc);
+
+        Assert.DoesNotContain(SecondSchema, text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("DROP USER", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("DBA_OBJECTS", text);
+        Assert.DoesNotContain("## Limpieza", text);
+    }
+
+    // L29 (DBA_SYS_PRIVS): of the ANY privileges only SELECT ANY TABLE is granted, to TARIFICADOR_ADMIN; the scripts do
+    // not need it, revoking it is optional and done by an admin user, never by the scripts. The other three were not
+    // granted to TARIFICADOR or TARIFICADOR_ADMIN, so there is nothing to revoke for them.
+    [Fact]
+    public void Readme_RevokeNote_OptionallyRevokesOnlySelectAnyTableFromTheAdminUser()
+    {
+        var note = Section(Readme(), RevokeNoteHeading);
+
+        Assert.Contains("no lo necesitan", note);
+        Assert.Contains("TARIFICADOR_ADMIN", note);
+        Assert.Matches(@"(?i)opcional", note);
+        Assert.Contains("REVOKE SELECT ANY TABLE FROM TARIFICADOR_ADMIN;", note);
+        Assert.Equal(1, Regex.Matches(note, @"\bREVOKE ").Count);
+        foreach (var privilege in new[] { "SELECT ANY SEQUENCE", "CREATE ANY SYNONYM", "SELECT ANY DICTIONARY" })
+        {
+            Assert.Contains(privilege, note);
+        }
+
+        Assert.Contains("no se otorgaron a TARIFICADOR ni a TARIFICADOR_ADMIN", note);
+        Assert.DoesNotContain("CASCADE", note);
+
+        // L27/L30: the API connects with the user configured in ConnectionStrings:Oracle (locally on 2026-11-26
+        // tarificador_admin, with role DBA) and switches CURRENT_SCHEMA, so it reaches TARIFICADOR objects through that
+        // user's privileges: the warning must come before the REVOKE statement. The committed connection string names
+        // another user, so the README must not present tarificador_admin as the configured User Id.
+        var warning = note.IndexOf("**No lo retire mientras la API se conecte con ese usuario**", StringComparison.Ordinal);
+        Assert.True(warning >= 0 && warning < note.IndexOf("REVOKE ", StringComparison.Ordinal), "revoke note: warning missing or after the REVOKE statements");
+        Assert.Contains("con el usuario configurado en `ConnectionStrings:Oracle`", note);
+        Assert.Contains("en el entorno local de pruebas del 2026-11-26, `tarificador_admin`, que tiene el rol DBA", note);
+        Assert.DoesNotContain("User Id=", note);
+        Assert.Contains("necesita SELECT, INSERT y UPDATE sobre las tablas nuevas de TARIFICADOR y SELECT sobre `SAUGE_LOGACCESO` y `SAUGE_AUDITORIA`", note);
+        Assert.Contains("rol DBA, por ser el propietario o por permisos explícitos", note);
+        Assert.Contains("Los scripts no otorgan ningún permiso.", note);
+        Assert.Contains("`ALTER SESSION SET CURRENT_SCHEMA = TARIFICADOR`", note);
+        Assert.Contains("backend/Veolia.Api/Shared/Data/OracleConnectionFactory.cs", note);
+        Assert.Contains("se conecte como TARIFICADOR", note);
+    }
+
+    // L27: every statement actually run against the database for this feature is logged, append-only, in a
+    // versioned bitacora next to the scripts, linked from the README.
+    [Fact]
+    public void Bitacora_LogsTheStatementsAlreadyRun_AndIsLinkedFromTheReadme()
+    {
+        Assert.Contains("[BITACORA-BD.md](BITACORA-BD.md)", ReadmeWithoutRevokeNote());
+
+        var bitacora = Raw("BITACORA-BD.md");
+        Assert.Contains("| Fecha | Base (host) | Usuario conectado | Qué se ejecutó | Resultado / verificación |", bitacora);
+        Assert.Contains("solo se agregan", bitacora);
+        Assert.Contains("la más reciente al final", bitacora);
+        Assert.Contains("| 2026-11-26 | `192.168.13.35:1521` |", bitacora);
+        Assert.DoesNotContain("a confirmar", bitacora);
+
+        // L29: the grants row records only what DBA_SYS_PRIVS confirmed; the other three privileges appear only in its
+        // result, as not granted.
+        // A4: the grant is recorded as observed in the dictionary, not as a statement known to have been executed.
+        var rows = bitacora.Split('\n');
+        var grantsRow = Array.FindIndex(rows, line => line.Contains("Observado en DBA_SYS_PRIVS (2026-11-26): TARIFICADOR_ADMIN tiene SELECT ANY TABLE (sin ADMIN OPTION); reportado por el usuario como otorgado ese día", StringComparison.Ordinal));
+        Assert.True(grantsRow >= 0, "bitacora: grants row not stated as observed");
+        var grants = rows[grantsRow];
+        Assert.DoesNotContain("Otorgamiento", bitacora);
+
+        // L30: the role check is a query (no change), appended after the earlier rows.
+        var roleRow = Array.FindIndex(rows, line => line.Contains("USER_ROLE_PRIVS", StringComparison.Ordinal));
+        Assert.True(roleRow > grantsRow, "bitacora: USER_ROLE_PRIVS row missing or not appended after the grants row");
+        Assert.StartsWith("| 2026-11-26 | `192.168.13.35:1521` | TARIFICADOR_ADMIN |", rows[roleRow]);
+        Assert.Contains("`DBA NO YES`", rows[roleRow]);
+        Assert.Contains("rol DBA, sin ADMIN OPTION, rol por defecto", rows[roleRow]);
+        Assert.Contains("Consulta, sin cambios.", rows[roleRow]);
+        const string confirmado = "confirmado con DBA_SYS_PRIVS 2026-11-26; SELECT ANY SEQUENCE, CREATE ANY SYNONYM y SELECT ANY DICTIONARY no figuran para TARIFICADOR ni TARIFICADOR_ADMIN";
+        var resultado = grants.IndexOf(confirmado, StringComparison.Ordinal);
+        Assert.True(resultado >= 0, "bitacora: grants row without the DBA_SYS_PRIVS confirmation");
+        foreach (var privilege in new[] { "SELECT ANY SEQUENCE", "CREATE ANY SYNONYM", "SELECT ANY DICTIONARY" })
+        {
+            Assert.True(grants.IndexOf(privilege, StringComparison.Ordinal) > resultado, $"bitacora: {privilege} recorded as granted");
+        }
+
+        foreach (var table in new[] { "AUGE_SISUSUARIO", "AUGE_MENU", "AUGE_USUAMENU" })
+        {
+            Assert.Contains($"`CREATE TABLE TARIFICADOR.BK_{table}_20261126 AS SELECT * FROM TARIFICADOR.{table};`", bitacora);
+        }
+
+        Assert.Contains("COUNT(*) original = copia en las 3 tablas", bitacora);
+        Assert.Contains("No se creó ningún esquema separado", bitacora);
+        Assert.Contains("esquema aparte del plan anterior", bitacora);
+
+        var pendiente = Section(bitacora, "## Pendiente");
+        var steps = new[] { SuperAdmin, Politica, Menu, LogAcceso, Fechas, Auditoria, Seed }
+            .Select(step => pendiente.IndexOf(step, StringComparison.Ordinal))
+            .ToArray();
+        Assert.All(steps, position => Assert.True(position >= 0));
+        Assert.Equal(steps.OrderBy(position => position), steps);
+        Assert.DoesNotContain(Purga, pendiente);
+    }
+
+    // DBeaver Community (how the user runs them): connection TARIFICADOR, strip the SQL*Plus-only lines without
+    // saving, Alt+X, Stop on error.
+    [Fact]
+    public void Readme_ExplainsDBeaverCommunityExecution_ConnectedAsTarificador()
+    {
+        var section = Section(Readme(), "## DBeaver Community");
+
+        Assert.Contains("**TARIFICADOR**", section);
+        Assert.DoesNotContain("TARIFICADOR_ADMIN", section);
         Assert.Contains("`SET SERVEROUTPUT ON`", section);
         Assert.Contains("`WHENEVER SQLERROR", section);
         Assert.Contains("no guarde", section);

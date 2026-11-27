@@ -60,10 +60,10 @@ public sealed class SeguridadAccesosF5ScriptTests
     {
         var script = Script("F5-T4-AUDITORIA.sql");
 
-        Assert.Contains("CREATE INDEX VEOLIA_SEG.IX_AUDI_FECHA ON VEOLIA_SEG.AUGE_AUDITORIA (AUDI_FECHA)", script);
-        Assert.Contains("CREATE INDEX VEOLIA_SEG.IX_AUDI_ACTOR_FECHA ON VEOLIA_SEG.AUGE_AUDITORIA (LOWER(AUDI_ACTOR_CORREO), AUDI_FECHA)", script);
-        Assert.Contains("CREATE INDEX VEOLIA_SEG.IX_AUDI_TIPO_FECHA ON VEOLIA_SEG.AUGE_AUDITORIA (AUDI_TIPO, AUDI_FECHA)", script);
-        Assert.Contains("CREATE INDEX VEOLIA_SEG.IX_AUDI_OBJETIVO_FECHA ON VEOLIA_SEG.AUGE_AUDITORIA (AUDI_SISU_OBJETIVO, AUDI_FECHA)", script);
+        Assert.Contains("CREATE INDEX TARIFICADOR.IX_AUDI_FECHA ON TARIFICADOR.AUGE_AUDITORIA (AUDI_FECHA)", script);
+        Assert.Contains("CREATE INDEX TARIFICADOR.IX_AUDI_ACTOR_FECHA ON TARIFICADOR.AUGE_AUDITORIA (LOWER(AUDI_ACTOR_CORREO), AUDI_FECHA)", script);
+        Assert.Contains("CREATE INDEX TARIFICADOR.IX_AUDI_TIPO_FECHA ON TARIFICADOR.AUGE_AUDITORIA (AUDI_TIPO, AUDI_FECHA)", script);
+        Assert.Contains("CREATE INDEX TARIFICADOR.IX_AUDI_OBJETIVO_FECHA ON TARIFICADOR.AUGE_AUDITORIA (AUDI_SISU_OBJETIVO, AUDI_FECHA)", script);
     }
 
     // Regla: solo inserción — every UPDATE and every DELETE is rejected (no retention window defined, D9 only a reference).
@@ -72,9 +72,9 @@ public sealed class SeguridadAccesosF5ScriptTests
     {
         var script = Script("F5-T4-AUDITORIA.sql");
 
-        // T5 (L20): table and trigger live in VEOLIA_SEG.
-        Assert.Contains("CREATE TABLE VEOLIA_SEG.AUGE_AUDITORIA (", script);
-        Assert.Contains("CREATE OR REPLACE TRIGGER VEOLIA_SEG.TRG_AUDITORIA_SOLO_INSERCION BEFORE UPDATE OR DELETE ON VEOLIA_SEG.AUGE_AUDITORIA FOR EACH ROW BEGIN RAISE_APPLICATION_ERROR(", script);
+        // T6 (L24): table and trigger live in TARIFICADOR, the application schema.
+        Assert.Contains("CREATE TABLE TARIFICADOR.AUGE_AUDITORIA (", script);
+        Assert.Contains("CREATE OR REPLACE TRIGGER TARIFICADOR.TRG_AUDITORIA_SOLO_INSERCION BEFORE UPDATE OR DELETE ON TARIFICADOR.AUGE_AUDITORIA FOR EACH ROW BEGIN RAISE_APPLICATION_ERROR(", script);
         Assert.DoesNotContain("IF DELETING", script);
     }
 }

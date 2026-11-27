@@ -1,7 +1,7 @@
 -- ============================================================
 -- F6 PERFIL SUPERADMIN: CARGA DEL PRIMER SUPERADMINISTRADOR
 -- docs/requerimientos-seguridad-accesos.md §8 (RF-F6-2)
--- odd/tasks/seguridad.md T1 (S1); esquema explicito en T5 (L20)
+-- odd/tasks/seguridad.md T1 (S1); esquema explicito (L24)
 --
 -- Requiere F6-T1-SISU_SUPERADMIN.sql aplicado antes.
 --
@@ -11,10 +11,11 @@
 --   @F6-T1-SEED_SUPERADMIN.sql
 -- Si la variable no esta definida, la herramienta la solicita.
 --
--- Ejecutar como ADMIN. No depende de CURRENT_SCHEMA: la tabla va
--- calificada como TARIFICADOR.AUGE_SISUSUARIO (el indicador queda en
--- el esquema de la aplicacion, no en VEOLIA_SEG). Si falla con
--- ORA-00904 SISU_SUPERADMIN falta aplicar F6-T1-SISU_SUPERADMIN.sql.
+-- Ejecutar conectado como TARIFICADOR (SQL Developer; ver README.md
+-- antes de usarlo en DBeaver). No depende de CURRENT_SCHEMA: la tabla
+-- va calificada como TARIFICADOR.AUGE_SISUSUARIO (el indicador queda
+-- en el esquema de la aplicacion). Si falla con ORA-00904
+-- SISU_SUPERADMIN falta aplicar F6-T1-SISU_SUPERADMIN.sql.
 --
 -- Reglas:
 --   * El usuario debe existir y estar activo (SISU_ESTADO = 1).
