@@ -1,7 +1,7 @@
 -- ============================================================
 -- F5 AUDITORIA Y FECHAS DE USUARIO: FECHAS EN AUGE_SISUSUARIO
 -- docs/requerimientos-seguridad-accesos.md §7 (RF-F5-1..6, D10, D11)
--- odd/tasks/seguridad.md T4 (S4); esquema explicito (L24)
+-- odd/tasks/seguridad.md T4 (S4); esquema explicito (L20, L35)
 --
 -- Tres fechas opcionales en el usuario:
 --   SISU_FECHA_CREACION      se registra al crear el usuario (RF-F5-2).
@@ -24,11 +24,12 @@
 -- auditoria en la misma transaccion; sin ellas fallan sin cambiar nada.
 --
 -- Las columnas quedan en la tabla de la aplicacion
--- TARIFICADOR.AUGE_SISUSUARIO.
+-- TARIFICADOR.AUGE_SISUSUARIO (no en VEOLIA_SEG).
 --
 -- Idempotente: cada columna solo se agrega si no existe.
--- Ejecutar conectado como TARIFICADOR (SQL Developer Run Script F5 o
--- DBeaver, ver README.md). No depende de CURRENT_SCHEMA: la tabla
+-- Ejecutar conectado como TARIFICADOR_ADMIN, el usuario
+-- administrador con rol DBA (SQL Developer Run Script F5 o DBeaver,
+-- ver README.md). No depende de CURRENT_SCHEMA: la tabla
 -- va calificada con TARIFICADOR.
 -- Script versionado: su aplicacion en cada base de datos es una
 -- decision humana aparte. Respaldar AUGE_SISUSUARIO antes (RT-1).

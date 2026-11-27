@@ -1,7 +1,7 @@
 -- ============================================================
 -- F6 PERFIL SUPERADMIN: INDICADOR EN AUGE_SISUSUARIO
 -- docs/requerimientos-seguridad-accesos.md §8 (RF-F6-1)
--- odd/tasks/seguridad.md T1 (S1, S5); esquema explicito (L24)
+-- odd/tasks/seguridad.md T1 (S1, S5); esquema explicito (L20, L35)
 --
 -- Indicador propio de superadministrador, independiente de los
 -- items de menu (AUGE_USUAMENU / AUGE_MENU) y de los roles (F1):
@@ -12,14 +12,15 @@
 -- F6-T1-SEED_SUPERADMIN.sql.
 --
 -- La columna queda en la tabla de la aplicacion
--- TARIFICADOR.AUGE_SISUSUARIO.
+-- TARIFICADOR.AUGE_SISUSUARIO (no en VEOLIA_SEG).
 --
 -- Idempotente: la columna y la restriccion solo se agregan si no
 -- existen; el comentario se puede repetir. Puede ejecutarse varias
 -- veces (por ejemplo despues de un intento anterior incompleto).
 --
--- Ejecutar conectado como TARIFICADOR (SQL Developer Run Script F5 o
--- DBeaver, ver README.md). No depende de CURRENT_SCHEMA: la tabla
+-- Ejecutar conectado como TARIFICADOR_ADMIN, el usuario
+-- administrador con rol DBA (SQL Developer Run Script F5 o DBeaver,
+-- ver README.md). No depende de CURRENT_SCHEMA: la tabla
 -- va calificada con TARIFICADOR.
 -- Script versionado: su aplicacion en cada base de datos es una
 -- decision humana aparte. Respaldar AUGE_SISUSUARIO antes (README).
