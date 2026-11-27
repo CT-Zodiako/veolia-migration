@@ -72,7 +72,8 @@ public sealed class SeguridadAccesosT5ScriptTests
         Assert.Contains("FROM DBA_USERS WHERE USERNAME = 'VEOLIA_SEG'", sql);
         Assert.Contains("FROM DBA_TS_QUOTAS WHERE USERNAME = 'VEOLIA_SEG'", sql);
         Assert.Contains("FROM SESSION_PRIVS", sql);
-        foreach (var privilege in new[] { "CREATE ANY TABLE", "CREATE ANY INDEX", "CREATE ANY SEQUENCE", "CREATE ANY TRIGGER", "CREATE ANY SYNONYM", "GRANT ANY OBJECT PRIVILEGE" })
+        Assert.Contains("SELECT USERNAME, AUTHENTICATION_TYPE,", sql);
+        foreach (var privilege in new[] { "CREATE ANY TABLE", "CREATE ANY INDEX", "CREATE ANY SEQUENCE", "CREATE ANY TRIGGER", "CREATE ANY SYNONYM", "GRANT ANY OBJECT PRIVILEGE", "DELETE ANY TABLE" })
         {
             Assert.Contains($"'{privilege}'", sql);
         }
@@ -319,7 +320,18 @@ public sealed class SeguridadAccesosT5ScriptTests
         foreach (var table in new[] { "AUGE_SISUSUARIO", "AUGE_MENU", "AUGE_USUAMENU" })
         {
             Assert.Contains($"CREATE TABLE TARIFICADOR.BK_{table}_20261126 AS SELECT * FROM TARIFICADOR.{table};", readme);
+            Assert.Contains($"DROP TABLE TARIFICADOR.BK_{table}_20261126 PURGE;", readme);
         }
+
+        Assert.Contains("hashes", readme);
+        Assert.Contains("fuera del horario laboral", readme);
+        Assert.Contains("DDL_LOCK_TIMEOUT", readme);
+        Assert.Contains("AUTHENTICATION_TYPE = NONE", readme);
+        Assert.Contains("solo en la primera ejecución", readme);
+        Assert.Contains("ORA-20700", readme);
+        Assert.Matches(@"\| ORA-01031 \|[^\n]*DELETE ANY TABLE", readme);
+        Assert.Contains("UTF-8", readme);
+        Assert.Contains("Tools > Preferences > Environment > Encoding", readme);
 
         Assert.Contains(Purga, readme);
         Assert.Contains("Si la aplicación se conecta como ADMIN", readme);

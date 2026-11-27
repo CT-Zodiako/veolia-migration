@@ -34,7 +34,11 @@
 -- ============================================================
 
 SET SERVEROUTPUT ON
+-- DDL_LOCK_TIMEOUT: el ALTER TABLE sobre AUGE_SISUSUARIO espera hasta
+-- 30 s a que terminen las transacciones en curso en vez de fallar de
+-- inmediato (ORA-00054). Ejecutar fuera del horario laboral.
 WHENEVER SQLERROR EXIT SQL.SQLCODE ROLLBACK
+ALTER SESSION SET DDL_LOCK_TIMEOUT = 30;
 
 DECLARE
     PROCEDURE agregar(p_columna VARCHAR2, p_comentario VARCHAR2) IS

@@ -132,7 +132,9 @@ public sealed class SuperAdminAuthorizationContractTests(AuthApiSmokeFactory fac
         Assert.Equal("SISU_SUPERADMIN", SuperAdminRepository.FlagColumn);
         Assert.Contains("'ALTER TABLE TARIFICADOR.AUGE_SISUSUARIO ADD (SISU_SUPERADMIN NUMBER(1,0) DEFAULT 0 NOT NULL)'", ddl);
         Assert.Contains("&&SUPERADMIN_SISU_ID", seed);
-        Assert.Contains("UPDATE TARIFICADOR.AUGE_SISUSUARIO\n    SET SISU_SUPERADMIN = 1", seed.ReplaceLineEndings("\n"));
+        Assert.Contains("UPDATE TARIFICADOR.AUGE_SISUSUARIO SET SISU_SUPERADMIN = 1", System.Text.RegularExpressions.Regex.Replace(seed, @"\s+", " "));
+        // ALTER TABLE on the live AUGE_SISUSUARIO waits up to 30 s for in-flight transactions (ORA-00054 otherwise).
+        Assert.Contains("WHENEVER SQLERROR EXIT SQL.SQLCODE ROLLBACK ALTER SESSION SET DDL_LOCK_TIMEOUT = 30;", System.Text.RegularExpressions.Regex.Replace(ddl, @"\s+", " "));
     }
 
     private ISuperAdminAuthorization Resolve()

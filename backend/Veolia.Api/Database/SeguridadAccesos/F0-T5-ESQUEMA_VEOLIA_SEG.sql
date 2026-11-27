@@ -60,8 +60,9 @@ SELECT USERNAME, TABLESPACE_NAME, MAX_BYTES
 FROM DBA_TS_QUOTAS WHERE USERNAME = 'VEOLIA_SEG';
 
 -- Verificacion 3: privilegios que ADMIN necesita para los scripts
--- siguientes. Debe devolver 0 filas; si lista alguno, enviar el
--- resultado antes de seguir.
+-- siguientes (DELETE ANY TABLE solo para F4-T3-LOGACCESO_PURGA.sql).
+-- Debe devolver 0 filas; si lista alguno, enviar el resultado antes de
+-- seguir.
 SELECT p.PRIVILEGE AS PRIVILEGIO_FALTANTE
 FROM (
     SELECT 'CREATE ANY TABLE' AS PRIVILEGE FROM DUAL
@@ -76,16 +77,16 @@ FROM (
     UNION ALL SELECT 'SELECT ANY TABLE' FROM DUAL
     UNION ALL SELECT 'INSERT ANY TABLE' FROM DUAL
     UNION ALL SELECT 'UPDATE ANY TABLE' FROM DUAL
+    UNION ALL SELECT 'DELETE ANY TABLE' FROM DUAL
     UNION ALL SELECT 'SELECT ANY DICTIONARY' FROM DUAL
 ) p
 WHERE p.PRIVILEGE NOT IN (SELECT PRIVILEGE FROM SESSION_PRIVS);
 
--- Verificacion 4 (antes de los demas scripts): objetos de seguridad
--- que ya existan en cualquier esquema. En una base sin T5 debe
--- devolver 0 filas. Despues de todos los scripts debe listar solo
--- objetos de VEOLIA_SEG y sinonimos (SYNONYM) de TARIFICADOR. Un
--- objeto en ADMIN o una tabla en TARIFICADOR con estos nombres viene
--- de una ejecucion anterior: enviar el resultado antes de seguir.
+-- Verificacion 4: objetos de seguridad que ya existan. En la primera
+-- ejecucion debe devolver 0 filas. En una ejecucion posterior es
+-- normal ver objetos de VEOLIA_SEG y sinonimos (SYNONYM) de
+-- TARIFICADOR. Detenerse y enviar el resultado solo si aparece un
+-- objeto de ADMIN o un objeto de TARIFICADOR que no sea SYNONYM.
 SELECT OWNER, OBJECT_NAME, OBJECT_TYPE
 FROM ALL_OBJECTS
 WHERE OWNER IN ('ADMIN', 'TARIFICADOR', 'VEOLIA_SEG')
