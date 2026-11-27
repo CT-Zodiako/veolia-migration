@@ -16,8 +16,12 @@ namespace Veolia.Api.Modules.Auth.Panel;
 /// Dates are the stored wall-clock values (as in Logs de acceso): days <c>AAAA-MM-DD</c>, date-times
 /// <c>AAAA-MM-DDTHH:mm:ss</c>. Period parameters (resumen, sistemas, usuarios, motivos, actividad):
 /// <c>desde</c>, <c>hasta</c> (required, inclusive, at most 92 days, not before the 12-month retention, not
-/// after today), <c>horaDesde</c>/<c>horaHasta</c> (0-23, optional), <c>sistema</c> (SIST_ID, optional),
+/// after today, desde not after hasta), <c>horaDesde</c>/<c>horaHasta</c> (0-23, optional), <c>sistema</c> (SIST_ID, optional),
 /// <c>tipoUsuario</c> (todos | superadmin | normal, default todos). Audit figures ignore sistema/tipoUsuario.
+/// </para>
+/// <para>
+/// Every response also carries <c>degradado</c> (boolean, T2b): true when a security script is not applied
+/// (ORA-00942 / ORA-00904) and the affected figures are zeros/empty instead of real data.
 /// </para>
 /// <para>Routes and response fields (JSON):</para>
 /// <list type="bullet">
@@ -26,25 +30,27 @@ namespace Veolia.Api.Modules.Auth.Panel;
 /// ingresos {total, anterior, variacionPct, hoy, ultimos7Dias},
 /// fallidos {total, anterior, variacionPct, motivoPrincipal {motivo, etiqueta, cantidad} | null},
 /// usuariosActivos {total, anterior, variacionPct, habilitados},
-/// cambiosAuditados {total, anterior, variacionPct, tipoPrincipal {tipo, etiqueta, cantidad} | null}.
+/// cambiosAuditados {total, anterior, variacionPct, tipoPrincipal {tipo, etiqueta, cantidad} | null}, degradado.
 /// "anterior"/"variacionPct" are null without a previous period (before retention); variacionPct is also null
 /// when the previous figure is 0. "Hoy" alone compares with the same weekday last week up to now.</item>
 /// <item><c>GET calendario?sistema&amp;tipoUsuario</c> → inicio (Monday 52 weeks before the current week), fin (today),
-/// retencion, semanas (53), sistema, tipoUsuario, total, maximo, dias [{fecha, ingresos, fueraDeRetencion}] through today.</item>
+/// retencion, semanas (53), sistema, tipoUsuario, total, maximo, dias [{fecha, ingresos, fueraDeRetencion}] through today, degradado.</item>
 /// <item><c>GET dia?fecha&amp;sistema&amp;tipoUsuario</c> → fecha, sistema, tipoUsuario, esHoy, generado, ingresos, fallidos,
-/// salidas, eventos, horas [24 × {hora, ingresos, fallidos, salidas, eventos}].</item>
+/// salidas, eventos, horas [24 × {hora, ingresos, fallidos, salidas, eventos}], degradado. The date must be inside the
+/// retention and not after today ("La fecha no puede ser posterior a hoy").</item>
 /// <item><c>GET sistemas</c> → periodo, anterior, totalIngresos, sistemas [{idSistema, nombre, ingresos, participacionPct,
-/// ingresosAnterior, variacionPct, usuariosUnicos, fallidos, ingresosPorHora[24]}]; every system is listed
+/// ingresosAnterior, variacionPct, usuariosUnicos, fallidos, ingresosPorHora[24]}], degradado; every system is listed
 /// (periodo.sistema only marks the selected one).</item>
 /// <item><c>GET usuarios?orden=ingresos|fallidos&amp;limite=1..50 (10)</c> → periodo, orden, limite,
 /// ranking [{sisuId, correo, superAdmin, ingresos, fallidos, ultimoIngreso}],
-/// cuentasConFallidos [{sisuId, correo, existe, superAdmin, fallidos, ultimoFallo, ultimoMotivo, ultimoMotivoEtiqueta, ultimaIp}].</item>
+/// cuentasConFallidos [{sisuId, correo, existe, superAdmin, fallidos, ultimoFallo, ultimoMotivo, ultimoMotivoEtiqueta, ultimaIp}], degradado.</item>
 /// <item><c>GET motivos</c> → periodo, total, motivos [{motivo, etiqueta, cantidad, porcentaje}] (every known reason),
-/// fallidosPorHora[24], franjaPico {hora, cantidad} | null, cuentasConTresOMas.</item>
+/// fallidosPorHora[24], franjaPico {hora, cantidad} | null, cuentasConTresOMas (accounts with at least
+/// minimoFallidosCuenta failures; name kept for compatibility), minimoFallidosCuenta (3), degradado.</item>
 /// <item><c>GET actividad?limite=1..50 (8)&amp;fuente=todo|accesos|cambios</c> → periodo, limite, fuente, totalAccesos,
 /// totalCambios, eventos [{fuente (acceso | cambio), id, fecha, tipo, tipoEtiqueta, resultado, motivo, motivoEtiqueta,
 /// correo, superAdmin, actorCorreo, objetivoCorreo, idSistema, sistemaNombre, ip, campo, valorAnterior, valorNuevo,
-/// valorOculto}] newest first; password changes never carry values (valorOculto = true).</item>
+/// valorOculto}] newest first, degradado; password changes never carry values (valorOculto = true).</item>
 /// </list>
 /// </summary>
 [ApiController]
@@ -110,7 +116,8 @@ public class PanelController(
             new PanelCambiosResponse(datos.Cambios, Anterior(datos.CambiosAnterior), PanelPeriodo.Variacion(datos.Cambios, Anterior(datos.CambiosAnterior)),
                 datos.TipoPrincipal is { } tipo && datos.TipoPrincipalCantidad > 0
                     ? new PanelTipoPrincipalResponse(tipo, AuditoriaTipos.Etiqueta(tipo), datos.TipoPrincipalCantidad)
-                    : null)));
+                    : null),
+            datos.Degradado));
     }
 
     [HttpGet("calendario")]
@@ -131,7 +138,8 @@ public class PanelController(
         var inicio = PanelPeriodo.InicioCalendario(hoy);
         var retencion = PanelPeriodo.Retencion(hoy);
         var desde = inicio > retencion ? inicio : retencion;
-        var conteos = (await panelRepository.CalendarioAsync(new PanelRango(desde, hoy.AddDays(1)), idSistema, tipo, cancellationToken))
+        var lectura = await panelRepository.CalendarioAsync(new PanelRango(desde, hoy.AddDays(1)), idSistema, tipo, cancellationToken);
+        var conteos = lectura.Filas
             .GroupBy(c => c.Dia.Date)
             .ToDictionary(g => g.Key, g => g.Sum(c => c.Ingresos));
 
@@ -143,7 +151,7 @@ public class PanelController(
         }
 
         return Ok(new PanelCalendarioResponse(Dia(inicio), Dia(hoy), Dia(retencion), PanelPeriodo.SemanasCalendario, idSistema,
-            tipo ?? TiposUsuario.Todos, dias.Sum(d => d.ingresos), dias.Count == 0 ? 0 : dias.Max(d => d.ingresos), dias));
+            tipo ?? TiposUsuario.Todos, dias.Sum(d => d.ingresos), dias.Count == 0 ? 0 : dias.Max(d => d.ingresos), dias, lectura.Degradado));
     }
 
     [HttpGet("dia")]
@@ -162,21 +170,21 @@ public class PanelController(
         }
 
         if (!ConsultaSuperAdmin.TryReadRango(fecha, fecha, out var dia, out var diaSiguiente, out error)
-            || !PanelPeriodo.TryValidarDias(dia!.Value, dia.Value, ahora.Date, out error)
+            || !PanelPeriodo.TryValidarDia(dia!.Value, ahora.Date, out error)
             || !LogAccesoFiltros.TryReadSistema(sistema, out var idSistema, out error)
             || !LogAccesoFiltros.TryReadTipoUsuario(tipoUsuario, out var tipo, out error))
         {
             return BadRequest(new { message = error });
         }
 
-        var conteos = await panelRepository.DiaAsync(new PanelRango(dia.Value, diaSiguiente!.Value), idSistema, tipo, cancellationToken);
+        var lectura = await panelRepository.DiaAsync(new PanelRango(dia.Value, diaSiguiente!.Value), idSistema, tipo, cancellationToken);
         var horas = Enumerable.Range(0, 24)
-            .Select(h => conteos.Where(c => c.Hora == h).ToList())
+            .Select(h => lectura.Filas.Where(c => c.Hora == h).ToList())
             .Select((c, h) => new PanelHoraResponse(h, c.Sum(x => x.Ingresos), c.Sum(x => x.Fallidos), c.Sum(x => x.Salidas), c.Sum(x => x.Eventos)))
             .ToList();
 
         return Ok(new PanelDiaResponse(Dia(dia.Value), idSistema, tipo ?? TiposUsuario.Todos, dia.Value == ahora.Date, ConsultaSuperAdmin.Fecha(ahora),
-            horas.Sum(h => h.ingresos), horas.Sum(h => h.fallidos), horas.Sum(h => h.salidas), horas.Sum(h => h.eventos), horas));
+            horas.Sum(h => h.ingresos), horas.Sum(h => h.fallidos), horas.Sum(h => h.salidas), horas.Sum(h => h.eventos), horas, lectura.Degradado));
     }
 
     [HttpGet("sistemas")]
@@ -197,10 +205,10 @@ public class PanelController(
 
         // Every system is listed whatever the selected one (artboard 03 highlights it in the table).
         var anterior = PanelPeriodo.Anterior(consulta.Desde, consulta.Hasta, ahora);
-        var filas = await panelRepository.SistemasAsync(consulta with { Sistema = null }, anterior, cancellationToken);
-        var total = filas.Sum(f => f.Ingresos);
+        var lectura = await panelRepository.SistemasAsync(consulta with { Sistema = null }, anterior, cancellationToken);
+        var total = lectura.Filas.Sum(f => f.Ingresos);
 
-        var sistemas = filas
+        var sistemas = lectura.Filas
             .OrderByDescending(f => f.Ingresos)
             .ThenBy(f => f.IdSistema is null)
             .ThenBy(f => f.Nombre, StringComparer.OrdinalIgnoreCase)
@@ -221,7 +229,7 @@ public class PanelController(
             })
             .ToList();
 
-        return Ok(new PanelSistemasResponse(Periodo(consulta, ahora), AnteriorDe(anterior, consulta), total, sistemas));
+        return Ok(new PanelSistemasResponse(Periodo(consulta, ahora), AnteriorDe(anterior, consulta), total, sistemas, lectura.Degradado));
     }
 
     [HttpGet("usuarios")]
@@ -260,7 +268,8 @@ public class PanelController(
             datos.Ranking.Select(u => new PanelUsuarioResponse(u.SisuId, u.Correo, u.SuperAdmin, u.Ingresos, u.Fallidos,
                 u.UltimoIngreso is { } ultimo ? ConsultaSuperAdmin.Fecha(ultimo) : null)).ToList(),
             datos.Cuentas.Select(c => new PanelCuentaFallidaResponse(c.SisuId, c.Correo, c.SisuId is not null, c.SuperAdmin, c.Fallidos,
-                ConsultaSuperAdmin.Fecha(c.UltimoFallo), c.UltimoMotivo, LogAccesoMotivos.Etiqueta(c.UltimoMotivo), c.UltimaIp)).ToList()));
+                ConsultaSuperAdmin.Fecha(c.UltimoFallo), c.UltimoMotivo, LogAccesoMotivos.Etiqueta(c.UltimoMotivo), c.UltimaIp)).ToList(),
+            datos.Degradado));
     }
 
     [HttpGet("motivos")]
@@ -301,7 +310,9 @@ public class PanelController(
             codigos.Select(m => new PanelMotivoResponse(m.Motivo, EtiquetaMotivo(m.Motivo), m.Cantidad, Porcentaje(m.Cantidad, total))).ToList(),
             porHora,
             pico > 0 ? new PanelFranjaResponse(porHora.IndexOf(pico), pico) : null,
-            datos.CuentasConMinimo));
+            datos.CuentasConMinimo,
+            MinimoFallidosCuenta,
+            datos.Degradado));
     }
 
     [HttpGet("actividad")]
@@ -343,7 +354,7 @@ public class PanelController(
             .Select(e => e.Respuesta)
             .ToList();
 
-        return Ok(new PanelActividadResponse(Periodo(consulta, ahora), tope, origen, datos.TotalAccesos, datos.TotalCambios, eventos));
+        return Ok(new PanelActividadResponse(Periodo(consulta, ahora), tope, origen, datos.TotalAccesos, datos.TotalCambios, eventos, datos.Degradado));
     }
 
     // ---------- helpers ----------
@@ -414,8 +425,25 @@ public class PanelController(
             : e.Evento == LogAccesoEventos.Logout ? "Salida"
             : e.Evento;
         return (new OrdenEvento(e.Fecha, 0, e.Id), new PanelEventoResponse(
-            "acceso", e.Id, ConsultaSuperAdmin.Fecha(e.Fecha), e.Evento, etiqueta, e.Resultado, e.Motivo, LogAccesoMotivos.Etiqueta(e.Motivo),
-            e.Correo, e.SuperAdmin, null, null, e.IdSistema, e.SistemaNombre, e.Ip, null, null, null, false));
+            fuente: "acceso",
+            id: e.Id,
+            fecha: ConsultaSuperAdmin.Fecha(e.Fecha),
+            tipo: e.Evento,
+            tipoEtiqueta: etiqueta,
+            resultado: e.Resultado,
+            motivo: e.Motivo,
+            motivoEtiqueta: LogAccesoMotivos.Etiqueta(e.Motivo),
+            correo: e.Correo,
+            superAdmin: e.SuperAdmin,
+            actorCorreo: null,
+            objetivoCorreo: null,
+            idSistema: e.IdSistema,
+            sistemaNombre: e.SistemaNombre,
+            ip: e.Ip,
+            campo: null,
+            valorAnterior: null,
+            valorNuevo: null,
+            valorOculto: false));
     }
 
     // Password changes are audited without values (UsuariosRepository writes null); the panel never shows
@@ -425,9 +453,25 @@ public class PanelController(
         var oculto = a.Tipo is AuditoriaTipos.ClaveCambiada or AuditoriaTipos.ClaveRestablecida
             || string.Equals(a.Campo, CampoContrasena, StringComparison.OrdinalIgnoreCase);
         return (new OrdenEvento(a.Fecha, 1, a.Id), new PanelEventoResponse(
-            "cambio", a.Id, ConsultaSuperAdmin.Fecha(a.Fecha), a.Tipo, AuditoriaTipos.Etiqueta(a.Tipo), null, null, null,
-            null, false, a.ActorCorreo, a.ObjetivoCorreo, null, null, null, a.Campo,
-            oculto ? null : a.ValorAnterior, oculto ? null : a.ValorNuevo, oculto));
+            fuente: "cambio",
+            id: a.Id,
+            fecha: ConsultaSuperAdmin.Fecha(a.Fecha),
+            tipo: a.Tipo,
+            tipoEtiqueta: AuditoriaTipos.Etiqueta(a.Tipo),
+            resultado: null,
+            motivo: null,
+            motivoEtiqueta: null,
+            correo: null,
+            superAdmin: false,
+            actorCorreo: a.ActorCorreo,
+            objetivoCorreo: a.ObjetivoCorreo,
+            idSistema: null,
+            sistemaNombre: null,
+            ip: null,
+            campo: a.Campo,
+            valorAnterior: oculto ? null : a.ValorAnterior,
+            valorNuevo: oculto ? null : a.ValorNuevo,
+            valorOculto: oculto));
     }
 }
 
@@ -455,7 +499,8 @@ public sealed record PanelResumenResponse(
     PanelIngresosResponse ingresos,
     PanelFallidosResponse fallidos,
     PanelUsuariosActivosResponse usuariosActivos,
-    PanelCambiosResponse cambiosAuditados);
+    PanelCambiosResponse cambiosAuditados,
+    bool degradado);
 
 public sealed record PanelCalendarioDiaResponse(string fecha, long ingresos, bool fueraDeRetencion);
 
@@ -468,7 +513,8 @@ public sealed record PanelCalendarioResponse(
     string tipoUsuario,
     long total,
     long maximo,
-    IReadOnlyList<PanelCalendarioDiaResponse> dias);
+    IReadOnlyList<PanelCalendarioDiaResponse> dias,
+    bool degradado);
 
 public sealed record PanelHoraResponse(int hora, long ingresos, long fallidos, long salidas, long eventos);
 
@@ -482,7 +528,8 @@ public sealed record PanelDiaResponse(
     long fallidos,
     long salidas,
     long eventos,
-    IReadOnlyList<PanelHoraResponse> horas);
+    IReadOnlyList<PanelHoraResponse> horas,
+    bool degradado);
 
 public sealed record PanelSistemaResponse(
     int? idSistema,
@@ -495,7 +542,12 @@ public sealed record PanelSistemaResponse(
     long fallidos,
     IReadOnlyList<long> ingresosPorHora);
 
-public sealed record PanelSistemasResponse(PanelPeriodoResponse periodo, PanelAnteriorResponse? anterior, long totalIngresos, IReadOnlyList<PanelSistemaResponse> sistemas);
+public sealed record PanelSistemasResponse(
+    PanelPeriodoResponse periodo,
+    PanelAnteriorResponse? anterior,
+    long totalIngresos,
+    IReadOnlyList<PanelSistemaResponse> sistemas,
+    bool degradado);
 
 public sealed record PanelUsuarioResponse(long sisuId, string? correo, bool superAdmin, long ingresos, long fallidos, string? ultimoIngreso);
 
@@ -515,7 +567,8 @@ public sealed record PanelUsuariosResponse(
     string orden,
     int limite,
     IReadOnlyList<PanelUsuarioResponse> ranking,
-    IReadOnlyList<PanelCuentaFallidaResponse> cuentasConFallidos);
+    IReadOnlyList<PanelCuentaFallidaResponse> cuentasConFallidos,
+    bool degradado);
 
 public sealed record PanelMotivoResponse(string? motivo, string etiqueta, long cantidad, int porcentaje);
 
@@ -527,7 +580,9 @@ public sealed record PanelMotivosResponse(
     IReadOnlyList<PanelMotivoResponse> motivos,
     IReadOnlyList<long> fallidosPorHora,
     PanelFranjaResponse? franjaPico,
-    long cuentasConTresOMas);
+    long cuentasConTresOMas,
+    int minimoFallidosCuenta,
+    bool degradado);
 
 public sealed record PanelEventoResponse(
     string fuente,
@@ -556,4 +611,5 @@ public sealed record PanelActividadResponse(
     string fuente,
     long totalAccesos,
     long totalCambios,
-    IReadOnlyList<PanelEventoResponse> eventos);
+    IReadOnlyList<PanelEventoResponse> eventos,
+    bool degradado);

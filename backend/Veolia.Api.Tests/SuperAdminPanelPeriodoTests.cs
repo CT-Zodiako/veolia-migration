@@ -118,9 +118,30 @@ public sealed class SuperAdminPanelPeriodoTests
     [InlineData("2025-11-25", "2025-12-01", "El registro de accesos guarda 12 meses: elija una fecha desde el 26/11/2025")]
     [InlineData("2026-11-20", "2026-11-27", "La fecha hasta no puede ser posterior a hoy")]
     [InlineData("2026-08-26", "2026-11-26", "El rango máximo es de 92 días")]
-    public void TryValidarDias_RejectsRetentionFutureAndLongRanges(string desde, string hasta, string mensaje)
+    [InlineData("2026-11-26", "2026-11-20", "La fecha desde no puede ser posterior a la fecha hasta")]
+    [InlineData("2026-11-21", "2026-11-20", "La fecha desde no puede ser posterior a la fecha hasta")]
+    public void TryValidarDias_RejectsRetentionFutureLongAndInvertedRanges(string desde, string hasta, string mensaje)
     {
         Assert.False(PanelPeriodo.TryValidarDias(DateTime.Parse(desde), DateTime.Parse(hasta), Hoy, out var error));
+        Assert.Equal(mensaje, error);
+    }
+
+    // T2b: the "dia" route validates one date, so its messages speak of "la fecha".
+    [Theory]
+    [InlineData("2025-11-26")]
+    [InlineData("2026-11-26")]
+    public void TryValidarDia_AcceptsDaysInsideRetentionUpToToday(string dia)
+    {
+        Assert.True(PanelPeriodo.TryValidarDia(DateTime.Parse(dia), Hoy, out var error));
+        Assert.Equal(string.Empty, error);
+    }
+
+    [Theory]
+    [InlineData("2026-11-27", "La fecha no puede ser posterior a hoy")]
+    [InlineData("2025-11-25", "El registro de accesos guarda 12 meses: elija una fecha desde el 26/11/2025")]
+    public void TryValidarDia_RejectsFutureAndBeforeRetention(string dia, string mensaje)
+    {
+        Assert.False(PanelPeriodo.TryValidarDia(DateTime.Parse(dia), Hoy, out var error));
         Assert.Equal(mensaje, error);
     }
 }

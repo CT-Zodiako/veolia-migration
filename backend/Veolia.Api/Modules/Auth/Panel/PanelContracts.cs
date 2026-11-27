@@ -35,10 +35,17 @@ public sealed record PanelResumenDatos(
     long Cambios,
     long CambiosAnterior,
     string? TipoPrincipal,
-    long TipoPrincipalCantidad)
+    long TipoPrincipalCantidad,
+    bool Degradado = false)
 {
     public static readonly PanelResumenDatos Vacio = new(0, 0, 0, 0, 0, 0, 0, 0, 0, null, 0, 0, 0, null, 0);
 }
+
+/// <summary>
+/// Rows of one panel read. <see cref="Degradado"/> = a security script is missing (ORA-00942 / ORA-00904) and
+/// the affected figures are empty, as opposed to real zeros (T2b).
+/// </summary>
+public sealed record PanelFilas<T>(IReadOnlyList<T> Filas, bool Degradado = false);
 
 public sealed record PanelConteoDia(DateTime Dia, long Ingresos);
 
@@ -64,11 +71,11 @@ public sealed record PanelCuentaFallidaFila(
     string? UltimoMotivo,
     string? UltimaIp);
 
-public sealed record PanelUsuariosDatos(IReadOnlyList<PanelUsuarioFila> Ranking, IReadOnlyList<PanelCuentaFallidaFila> Cuentas);
+public sealed record PanelUsuariosDatos(IReadOnlyList<PanelUsuarioFila> Ranking, IReadOnlyList<PanelCuentaFallidaFila> Cuentas, bool Degradado = false);
 
 public sealed record PanelMotivoConteo(string? Motivo, long Cantidad);
 
-public sealed record PanelMotivosDatos(IReadOnlyList<PanelMotivoConteo> Motivos, IReadOnlyList<long> PorHora, long CuentasConMinimo);
+public sealed record PanelMotivosDatos(IReadOnlyList<PanelMotivoConteo> Motivos, IReadOnlyList<long> PorHora, long CuentasConMinimo, bool Degradado = false);
 
 public sealed record PanelEventoAcceso(
     long Id,
@@ -87,7 +94,8 @@ public sealed record PanelActividadDatos(
     IReadOnlyList<PanelEventoAcceso> Accesos,
     long TotalAccesos,
     IReadOnlyList<AuditoriaFila> Cambios,
-    long TotalCambios);
+    long TotalCambios,
+    bool Degradado = false);
 
 /// <summary>Panel ordering of the users ranking.</summary>
 public static class PanelOrdenUsuarios
@@ -99,25 +107,29 @@ public static class PanelOrdenUsuarios
 /// <summary>
 /// Read-only aggregates over AUGE_LOGACCESO, AUGE_AUDITORIA, AUGE_SISUSUARIO and AUGE_SISTEMA for the
 /// superadmin panel. Every query is bounded by a validated date range (or the 53-week calendar) and a row
-/// limit; filter values are bind variables.
+/// limit; filter values are bind variables. Every result carries <c>Degradado</c>: true when a security script
+/// is missing and the affected figures fell back to empty.
 /// </summary>
 public interface IPanelRepository
 {
     Task<PanelResumenDatos> ResumenAsync(PanelConsulta consulta, PanelRangosResumen rangos, CancellationToken cancellationToken);
 
     /// <summary>Successful logins per day (TRUNC(LOAC_FECHA)) in <paramref name="rango"/>; days without logins are absent.</summary>
-    Task<IReadOnlyList<PanelConteoDia>> CalendarioAsync(PanelRango rango, int? sistema, string? tipoUsuario, CancellationToken cancellationToken);
+    Task<PanelFilas<PanelConteoDia>> CalendarioAsync(PanelRango rango, int? sistema, string? tipoUsuario, CancellationToken cancellationToken);
 
     /// <summary>Events per hour (EXTRACT(HOUR ...)) in <paramref name="rango"/>; hours without events are absent.</summary>
-    Task<IReadOnlyList<PanelConteoHora>> DiaAsync(PanelRango rango, int? sistema, string? tipoUsuario, CancellationToken cancellationToken);
+    Task<PanelFilas<PanelConteoHora>> DiaAsync(PanelRango rango, int? sistema, string? tipoUsuario, CancellationToken cancellationToken);
 
     /// <summary>Every active system plus any system id found in the log; <paramref name="anterior"/> null = no comparison.</summary>
-    Task<IReadOnlyList<PanelSistemaFila>> SistemasAsync(PanelConsulta consulta, PanelRango? anterior, CancellationToken cancellationToken);
+    Task<PanelFilas<PanelSistemaFila>> SistemasAsync(PanelConsulta consulta, PanelRango? anterior, CancellationToken cancellationToken);
 
     Task<PanelUsuariosDatos> UsuariosAsync(PanelConsulta consulta, string orden, int limite, CancellationToken cancellationToken);
 
     Task<PanelMotivosDatos> MotivosAsync(PanelConsulta consulta, int minimoCuenta, CancellationToken cancellationToken);
 
-    /// <summary>Newest <paramref name="limite"/> access events (filters applied) and audit rows (period and hours only).</summary>
+    /// <summary>
+    /// Newest <paramref name="limite"/> access events (filters applied) and audit rows (period and hours only), each a
+    /// plain top-N; the period totals are separate counts, run only when a top-N is full.
+    /// </summary>
     Task<PanelActividadDatos> ActividadAsync(PanelConsulta consulta, int limite, CancellationToken cancellationToken);
 }

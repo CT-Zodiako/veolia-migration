@@ -126,7 +126,7 @@ public sealed class SuperAdminPanelContractTests(AuthApiSmokeFactory factory) : 
     [InlineData("/dia", "Indique la fecha del día")]
     [InlineData("/dia?fecha=2026-13-01", "Las fechas deben tener el formato AAAA-MM-DD")]
     [InlineData("/dia?fecha=2025-11-25", "El registro de accesos guarda 12 meses: elija una fecha desde el 26/11/2025")]
-    [InlineData("/dia?fecha=2026-11-27", "La fecha hasta no puede ser posterior a hoy")]
+    [InlineData("/dia?fecha=2026-11-27", "La fecha no puede ser posterior a hoy")]
     [InlineData("/dia?fecha=2026-11-26&sistema=-3", "El sistema debe ser un número entero positivo")]
     [InlineData("/calendario?tipoUsuario=todo", "El tipo de usuario debe ser todos, superadmin o normal")]
     [InlineData("/calendario?sistema=1.5", "El sistema debe ser un número entero positivo")]
@@ -412,7 +412,8 @@ public sealed class SuperAdminPanelContractTests(AuthApiSmokeFactory factory) : 
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal((new PanelConsulta(new DateTime(2026, 11, 20), new DateTime(2026, 11, 26), null, null, 1, null), 3), Assert.Single(panel.MotivosConsultas));
-        Assert.Equal((20L, 2L), (body.GetProperty("total").GetInt64(), body.GetProperty("cuentasConTresOMas").GetInt64()));
+        Assert.Equal((20L, 2L, 3), (body.GetProperty("total").GetInt64(), body.GetProperty("cuentasConTresOMas").GetInt64(),
+            body.GetProperty("minimoFallidosCuenta").GetInt32()));
         var motivos = body.GetProperty("motivos").EnumerateArray()
             .Select(m => (m.GetProperty("motivo").ValueKind == JsonValueKind.Null ? null : m.GetProperty("motivo").GetString(),
                 m.GetProperty("etiqueta").GetString(), m.GetProperty("cantidad").GetInt64(), m.GetProperty("porcentaje").GetInt32()))
@@ -513,7 +514,70 @@ public sealed class SuperAdminPanelContractTests(AuthApiSmokeFactory factory) : 
         Assert.Equal(esperado, body.GetProperty("eventos").EnumerateArray().Select(e => e.GetProperty("fuente").GetString()!).ToArray());
     }
 
+    // ---------- T2b: degraded flag and stable JSON contract ----------
+
+    // A missing security script gives zeros: "degradado" tells them from real zeros on every route.
+    [Theory]
+    [MemberData(nameof(Rutas))]
+    public async Task EveryRoute_ReportsDegradado(string ruta)
+    {
+        var (client, panel) = Build();
+
+        var normal = await GetAsync(client, Base + ruta, SuperAdminToken);
+        panel.Degradado = true;
+        var degradado = await GetAsync(client, Base + ruta, SuperAdminToken);
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK), (normal.StatusCode, degradado.StatusCode));
+        Assert.False((await ReadJsonAsync(normal)).GetProperty("degradado").GetBoolean());
+        Assert.True((await ReadJsonAsync(degradado)).GetProperty("degradado").GetBoolean());
+    }
+
+    // The frontend consumes these shapes: T2 fields keep their names and order; T2b only appends fields.
+    [Theory]
+    [InlineData("/resumen?desde=2026-11-20&hasta=2026-11-26", "periodo,anterior,generado,retencion,ingresos,fallidos,usuariosActivos,cambiosAuditados,degradado")]
+    [InlineData("/calendario", "inicio,fin,retencion,semanas,sistema,tipoUsuario,total,maximo,dias,degradado")]
+    [InlineData("/dia?fecha=2026-11-26", "fecha,sistema,tipoUsuario,esHoy,generado,ingresos,fallidos,salidas,eventos,horas,degradado")]
+    [InlineData("/sistemas?desde=2026-11-20&hasta=2026-11-26", "periodo,anterior,totalIngresos,sistemas,degradado")]
+    [InlineData("/usuarios?desde=2026-11-20&hasta=2026-11-26", "periodo,orden,limite,ranking,cuentasConFallidos,degradado")]
+    [InlineData("/motivos?desde=2026-11-20&hasta=2026-11-26", "periodo,total,motivos,fallidosPorHora,franjaPico,cuentasConTresOMas,minimoFallidosCuenta,degradado")]
+    [InlineData("/actividad?desde=2026-11-20&hasta=2026-11-26", "periodo,limite,fuente,totalAccesos,totalCambios,eventos,degradado")]
+    public async Task Responses_KeepTheirFields(string ruta, string campos)
+    {
+        var (client, _) = Build();
+
+        var body = await ReadJsonAsync(await GetAsync(client, Base + ruta, SuperAdminToken));
+
+        Assert.Equal(campos, string.Join(',', body.EnumerateObject().Select(p => p.Name)));
+    }
+
+    // PanelEventoResponse: access and audit events share one shape; every value sits in its own field.
+    [Fact]
+    public async Task Actividad_EventFields_AreNamedAndNotShifted()
+    {
+        var (client, panel) = Build();
+        panel.Actividad = new PanelActividadDatos(
+            [new PanelEventoAcceso(9, Ahora.AddMinutes(-1), "LOGIN", "FALLIDO", LogAccesoMotivos.ClaveIncorrecta, 202, "ana@veolia.com", true, 4, "SUI853", "10.0.0.7")], 1,
+            [new AuditoriaFila(5, Ahora.AddMinutes(-2), AuditoriaTipos.UsuarioModificado, 303, "actor@veolia.com", 202, "objetivo@veolia.com", "Nombre", "Ana", "Ana M")], 1);
+
+        var body = await ReadJsonAsync(await GetAsync(client, Base + "/actividad?desde=2026-11-26&hasta=2026-11-26", SuperAdminToken));
+        var eventos = body.GetProperty("eventos").EnumerateArray().ToList();
+
+        const string Campos = "fuente,id,fecha,tipo,tipoEtiqueta,resultado,motivo,motivoEtiqueta,correo,superAdmin,actorCorreo,objetivoCorreo,idSistema,sistemaNombre,ip,campo,valorAnterior,valorNuevo,valorOculto";
+        Assert.All(eventos, e => Assert.Equal(Campos, string.Join(',', e.EnumerateObject().Select(p => p.Name))));
+        Assert.Equal("{\"fuente\":\"acceso\",\"id\":9,\"fecha\":\"2026-11-26T10:41:30\",\"tipo\":\"LOGIN\",\"tipoEtiqueta\":\"Intento fallido\",\"resultado\":\"FALLIDO\","
+            + "\"motivo\":\"CLAVE_INCORRECTA\",\"motivoEtiqueta\":\"Contraseña incorrecta\",\"correo\":\"ana@veolia.com\",\"superAdmin\":true,\"actorCorreo\":null,"
+            + "\"objetivoCorreo\":null,\"idSistema\":4,\"sistemaNombre\":\"SUI853\",\"ip\":\"10.0.0.7\",\"campo\":null,\"valorAnterior\":null,\"valorNuevo\":null,\"valorOculto\":false}",
+            Compacto(eventos[0]));
+        Assert.Equal("{\"fuente\":\"cambio\",\"id\":5,\"fecha\":\"2026-11-26T10:40:30\",\"tipo\":\"USUARIO_MODIFICADO\",\"tipoEtiqueta\":\"" + AuditoriaTipos.Etiqueta(AuditoriaTipos.UsuarioModificado) + "\","
+            + "\"resultado\":null,\"motivo\":null,\"motivoEtiqueta\":null,\"correo\":null,\"superAdmin\":false,\"actorCorreo\":\"actor@veolia.com\","
+            + "\"objetivoCorreo\":\"objetivo@veolia.com\",\"idSistema\":null,\"sistemaNombre\":null,\"ip\":null,\"campo\":\"Nombre\",\"valorAnterior\":\"Ana\",\"valorNuevo\":\"Ana M\",\"valorOculto\":false}",
+            Compacto(eventos[1]));
+    }
+
     // ---------- helpers ----------
+
+    private static string Compacto(JsonElement elemento)
+        => JsonSerializer.Serialize(elemento, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
 
     private static string SuperAdminToken => TestJwt.Build(TestJwt.SuperAdminSisuId);
 
@@ -569,53 +633,56 @@ public sealed class SuperAdminPanelContractTests(AuthApiSmokeFactory factory) : 
         public PanelMotivosDatos Motivos { get; set; } = new([], new long[24], 0);
         public PanelActividadDatos Actividad { get; set; } = new([], 0, [], 0);
 
+        /// <summary>Every read reports the missing-script fallback (T2b).</summary>
+        public bool Degradado { get; set; }
+
         public Task<PanelResumenDatos> ResumenAsync(PanelConsulta consulta, PanelRangosResumen rangos, CancellationToken cancellationToken)
         {
             Calls.Enqueue("Resumen");
             Resumenes.Enqueue((consulta, rangos));
-            return Task.FromResult(Resumen);
+            return Task.FromResult(Resumen with { Degradado = Resumen.Degradado || Degradado });
         }
 
-        public Task<IReadOnlyList<PanelConteoDia>> CalendarioAsync(PanelRango rango, int? sistema, string? tipoUsuario, CancellationToken cancellationToken)
+        public Task<PanelFilas<PanelConteoDia>> CalendarioAsync(PanelRango rango, int? sistema, string? tipoUsuario, CancellationToken cancellationToken)
         {
             Calls.Enqueue("Calendario");
             Calendarios.Enqueue((rango, sistema, tipoUsuario));
-            return Task.FromResult(Calendario);
+            return Task.FromResult(new PanelFilas<PanelConteoDia>(Calendario, Degradado));
         }
 
-        public Task<IReadOnlyList<PanelConteoHora>> DiaAsync(PanelRango rango, int? sistema, string? tipoUsuario, CancellationToken cancellationToken)
+        public Task<PanelFilas<PanelConteoHora>> DiaAsync(PanelRango rango, int? sistema, string? tipoUsuario, CancellationToken cancellationToken)
         {
             Calls.Enqueue("Dia");
             Dias.Enqueue((rango, sistema, tipoUsuario));
-            return Task.FromResult(Horas);
+            return Task.FromResult(new PanelFilas<PanelConteoHora>(Horas, Degradado));
         }
 
-        public Task<IReadOnlyList<PanelSistemaFila>> SistemasAsync(PanelConsulta consulta, PanelRango? anterior, CancellationToken cancellationToken)
+        public Task<PanelFilas<PanelSistemaFila>> SistemasAsync(PanelConsulta consulta, PanelRango? anterior, CancellationToken cancellationToken)
         {
             Calls.Enqueue("Sistemas");
             SistemasConsultas.Enqueue((consulta, anterior));
-            return Task.FromResult(Sistemas);
+            return Task.FromResult(new PanelFilas<PanelSistemaFila>(Sistemas, Degradado));
         }
 
         public Task<PanelUsuariosDatos> UsuariosAsync(PanelConsulta consulta, string orden, int limite, CancellationToken cancellationToken)
         {
             Calls.Enqueue("Usuarios");
             UsuariosConsultas.Enqueue((consulta, orden, limite));
-            return Task.FromResult(Usuarios);
+            return Task.FromResult(Usuarios with { Degradado = Usuarios.Degradado || Degradado });
         }
 
         public Task<PanelMotivosDatos> MotivosAsync(PanelConsulta consulta, int minimoCuenta, CancellationToken cancellationToken)
         {
             Calls.Enqueue("Motivos");
             MotivosConsultas.Enqueue((consulta, minimoCuenta));
-            return Task.FromResult(Motivos);
+            return Task.FromResult(Motivos with { Degradado = Motivos.Degradado || Degradado });
         }
 
         public Task<PanelActividadDatos> ActividadAsync(PanelConsulta consulta, int limite, CancellationToken cancellationToken)
         {
             Calls.Enqueue("Actividad");
             ActividadConsultas.Enqueue((consulta, limite));
-            return Task.FromResult(Actividad);
+            return Task.FromResult(Actividad with { Degradado = Actividad.Degradado || Degradado });
         }
     }
 }

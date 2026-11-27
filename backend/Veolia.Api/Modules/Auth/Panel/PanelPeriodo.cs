@@ -21,6 +21,9 @@ public static class PanelPeriodo
     public const string MaxDiasMessage = "El rango máximo es de 92 días";
     public const string FuturoMessage = "La fecha hasta no puede ser posterior a hoy";
 
+    /// <summary>Single-date routes (dia): the message speaks of "la fecha", not "la fecha hasta".</summary>
+    public const string FechaFuturaMessage = "La fecha no puede ser posterior a hoy";
+
     /// <summary>First day still inside the 12-month retention.</summary>
     public static DateTime Retencion(DateTime hoy) => hoy.Date.AddMonths(-MesesRetencion);
 
@@ -69,8 +72,37 @@ public static class PanelPeriodo
             ? null
             : (int)Math.Round((actual - anterior.Value) * 100m / anterior.Value, MidpointRounding.AwayFromZero);
 
-    /// <summary>Inclusive days must be inside the retention, not after today, and at most <see cref="MaxDias"/>.</summary>
+    /// <summary>
+    /// Inclusive days must be in order (desde not after hasta), inside the retention, not after today, and at
+    /// most <see cref="MaxDias"/>.
+    /// </summary>
     public static bool TryValidarDias(DateTime desde, DateTime hasta, DateTime hoy, out string error)
+    {
+        if (desde.Date > hasta.Date)
+        {
+            error = ConsultaSuperAdmin.RangoInvalidoMessage;
+            return false;
+        }
+
+        if (!TryValidarDentroDeRetencion(desde, hasta, hoy, FuturoMessage, out error))
+        {
+            return false;
+        }
+
+        if ((hasta.Date - desde.Date).Days + 1 > MaxDias)
+        {
+            error = MaxDiasMessage;
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>One day (dia route): inside the retention and not after today.</summary>
+    public static bool TryValidarDia(DateTime dia, DateTime hoy, out string error)
+        => TryValidarDentroDeRetencion(dia, dia, hoy, FechaFuturaMessage, out error);
+
+    private static bool TryValidarDentroDeRetencion(DateTime desde, DateTime hasta, DateTime hoy, string futuroMessage, out string error)
     {
         error = string.Empty;
         var retencion = Retencion(hoy);
@@ -82,13 +114,7 @@ public static class PanelPeriodo
 
         if (hasta.Date > hoy.Date)
         {
-            error = FuturoMessage;
-            return false;
-        }
-
-        if ((hasta.Date - desde.Date).Days + 1 > MaxDias)
-        {
-            error = MaxDiasMessage;
+            error = futuroMessage;
             return false;
         }
 

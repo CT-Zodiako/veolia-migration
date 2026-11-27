@@ -36,24 +36,27 @@ public sealed class SuperAdminPanelRepositoryTests
 
     // ---------- Resumen (S2) ----------
 
+    // T2b: log, audit and active users are three statements, so each one falls back on its own.
     [Fact]
-    public async Task Resumen_OneLogStatementAndOneAuditStatement_AllFiltersBound()
+    public async Task Resumen_LogAuditAndActiveUsersStatements_AllFiltersBound()
     {
         var db = new PanelRecConnection();
-        db.Results.Enqueue(Tabla(["INGRESOS", "INGRESOS_ANTERIOR", "FALLIDOS", "FALLIDOS_ANTERIOR", "USUARIOS", "USUARIOS_ANTERIOR", "INGRESOS_HOY", "INGRESOS_SIETE_DIAS", "HABILITADOS", "MOTIVO_PRINCIPAL", "MOTIVO_PRINCIPAL_N"],
-            [210m, 200m, 12m, 16m, 40m, 38m, 31m, 210m, 64m, "CLAVE_INCORRECTA", 8m]));
+        db.Results.Enqueue(LogResumen([210m, 200m, 12m, 16m, 40m, 38m, 31m, 210m, "CLAVE_INCORRECTA", 8m]));
         db.Results.Enqueue(Tabla(["CAMBIOS", "CAMBIOS_ANTERIOR", "TIPO_PRINCIPAL", "TIPO_PRINCIPAL_N"], [9m, 6m, "ASIGNACION_MENUS", 4m]));
+        db.Results.Enqueue(Habilitados(64m));
 
         var datos = await Repository(db).ResumenAsync(Filtrada, Rangos, default);
 
         Assert.Equal(new PanelResumenDatos(210, 200, 12, 16, 40, 38, 31, 210, 64, "CLAVE_INCORRECTA", 8, 9, 6, "ASIGNACION_MENUS", 4), datos);
-        Assert.Equal(2, db.Commands.Count);
+        Assert.False(datos.Degradado);
+        Assert.Equal(3, db.Commands.Count);
         var (log, binds) = db.Commands[0];
         Assert.Contains("FROM AUGE_LOGACCESO WHERE ((LOAC_FECHA >= :desde AND LOAC_FECHA < :hasta) OR (LOAC_FECHA >= :anteriorDesde AND LOAC_FECHA < :anteriorHasta) OR (LOAC_FECHA >= :sieteDesde AND LOAC_FECHA < :sieteHasta))", log);
         Assert.Contains("AND EXTRACT(HOUR FROM LOAC_FECHA) BETWEEN :horaDesde AND :horaHasta AND LOAC_SIST_ID = :sistema AND " + SuperAdminCond, log);
         Assert.Contains("COUNT(DISTINCT CASE WHEN LOAC_FECHA >= :desde AND LOAC_FECHA < :hasta AND " + Ingreso + " THEN LOAC_SISU_ID END) AS USUARIOS", log);
         Assert.Contains("GROUP BY LOAC_MOTIVO ORDER BY N DESC, LOAC_MOTIVO NULLS LAST FETCH FIRST 1 ROW ONLY", log);
-        Assert.Contains("(SELECT COUNT(*) FROM AUGE_SISUSUARIO hu WHERE hu.SISU_ESTADO = 1 AND EXISTS (SELECT 1 FROM AUGE_USUASISTEMA us WHERE us.USUA_ID = hu.SISU_ID AND us.SIST_ID = :sistema AND us.USSI_ESTADO = 1) AND hu.SISU_SUPERADMIN = 1) AS HABILITADOS", log);
+        Assert.DoesNotContain("HABILITADOS", log);
+        Assert.DoesNotContain("AUGE_SISUSUARIO hu", log);
         Assert.Equal(D20, binds["desde"]);
         Assert.Equal(D27, binds["hasta"]);
         Assert.Equal(new DateTime(2026, 11, 13), binds["anteriorDesde"]);
@@ -73,6 +76,11 @@ public sealed class SuperAdminPanelRepositoryTests
         Assert.DoesNotContain("SUPERADMIN", audit);
         Assert.False(auditBinds.ContainsKey("sistema"));
         Assert.Equal((7, 18), (auditBinds["horaDesde"], auditBinds["horaHasta"]));
+
+        var (habilitados, habilitadosBinds) = db.Commands[2];
+        Assert.Equal("SELECT COUNT(*) AS HABILITADOS FROM AUGE_SISUSUARIO hu WHERE hu.SISU_ESTADO = 1 AND EXISTS (SELECT 1 FROM AUGE_USUASISTEMA us WHERE us.USUA_ID = hu.SISU_ID AND us.SIST_ID = :sistema AND us.USSI_ESTADO = 1) AND hu.SISU_SUPERADMIN = 1", habilitados);
+        Assert.Equal(77, Assert.Single(habilitadosBinds, b => b.Key == "sistema").Value);
+        Assert.Single(habilitadosBinds);
     }
 
     // Without a previous period (before retention) the previous range is empty; no optional filter appears.
@@ -80,14 +88,14 @@ public sealed class SuperAdminPanelRepositoryTests
     public async Task Resumen_WithoutPreviousPeriodOrFilters_BindsAnEmptyPreviousRange_AndSumsOfNothingAreZero()
     {
         var db = new PanelRecConnection();
-        db.Results.Enqueue(Tabla(["INGRESOS", "INGRESOS_ANTERIOR", "FALLIDOS", "FALLIDOS_ANTERIOR", "USUARIOS", "USUARIOS_ANTERIOR", "INGRESOS_HOY", "INGRESOS_SIETE_DIAS", "HABILITADOS", "MOTIVO_PRINCIPAL", "MOTIVO_PRINCIPAL_N"],
-            [null, null, null, null, 0m, 0m, null, null, 64m, null, 0m]));
+        db.Results.Enqueue(LogResumen([null, null, null, null, 0m, 0m, null, null, null, 0m]));
         db.Results.Enqueue(Tabla(["CAMBIOS", "CAMBIOS_ANTERIOR", "TIPO_PRINCIPAL", "TIPO_PRINCIPAL_N"], [null, null, null, 0m]));
+        db.Results.Enqueue(Habilitados(64m));
 
         var datos = await Repository(db).ResumenAsync(SinFiltros, Rangos with { Anterior = null }, default);
 
         Assert.Equal(PanelResumenDatos.Vacio with { Habilitados = 64 }, datos);
-        foreach (var (sql, binds) in db.Commands)
+        foreach (var (sql, binds) in db.Commands.Take(2))
         {
             Assert.Equal(D20, binds["anteriorDesde"]);
             Assert.Equal(D20, binds["anteriorHasta"]);
@@ -96,7 +104,8 @@ public sealed class SuperAdminPanelRepositoryTests
             Assert.False(binds.ContainsKey("horaDesde"));
         }
 
-        Assert.Contains("(SELECT COUNT(*) FROM AUGE_SISUSUARIO hu WHERE hu.SISU_ESTADO = 1) AS HABILITADOS", db.Commands[0].Sql);
+        Assert.Equal("SELECT COUNT(*) AS HABILITADOS FROM AUGE_SISUSUARIO hu WHERE hu.SISU_ESTADO = 1", db.Commands[2].Sql);
+        Assert.Empty(db.Commands[2].Binds);
         Assert.DoesNotContain("LOAC_SUPERADMIN", db.Commands[0].Sql);
     }
 
@@ -108,32 +117,77 @@ public sealed class SuperAdminPanelRepositoryTests
         await Repository(db).ResumenAsync(SinFiltros with { TipoUsuario = TiposUsuario.Normal }, Rangos, default);
 
         Assert.Contains("AND NOT " + SuperAdminCond, db.Commands[0].Sql);
-        Assert.Contains("AND NVL(hu.SISU_SUPERADMIN, 0) = 0) AS HABILITADOS", db.Commands[0].Sql);
+        Assert.EndsWith("WHERE hu.SISU_ESTADO = 1 AND NVL(hu.SISU_SUPERADMIN, 0) = 0", db.Commands[2].Sql);
     }
 
-    // The audit script missing (ORA-00942) leaves the access figures; the log missing leaves the audit ones.
+    // The audit script missing (ORA-00942) leaves the access figures; the log missing leaves the audit ones and
+    // the active users (T2b: HABILITADOS no longer drops to 0 with the log). Both answers are flagged degraded.
     [Fact]
-    public async Task Resumen_EachSourceFailsToZeroIndependently_WithOneWarning()
+    public async Task Resumen_EachSourceFailsToZeroIndependently_Degraded_WithOneWarning()
     {
         var logger = new F4ListLogger<PanelRepository>();
         var latch = new OnceWarningLatch();
         var db = new PanelRecConnection();
         db.Results.Enqueue(SuperAdminRepositoryFailClosedTests.MakeOra(942));
         db.Results.Enqueue(Tabla(["CAMBIOS", "CAMBIOS_ANTERIOR", "TIPO_PRINCIPAL", "TIPO_PRINCIPAL_N"], [3m, 1m, "USUARIO_CREADO", 2m]));
-        db.Results.Enqueue(Tabla(["INGRESOS", "INGRESOS_ANTERIOR", "FALLIDOS", "FALLIDOS_ANTERIOR", "USUARIOS", "USUARIOS_ANTERIOR", "INGRESOS_HOY", "INGRESOS_SIETE_DIAS", "HABILITADOS", "MOTIVO_PRINCIPAL", "MOTIVO_PRINCIPAL_N"],
-            [5m, 0m, 0m, 0m, 1m, 0m, 5m, 5m, 3m, null, 0m]));
+        db.Results.Enqueue(Habilitados(64m));
+        db.Results.Enqueue(LogResumen([5m, 0m, 0m, 0m, 1m, 0m, 5m, 5m, null, 0m]));
         db.Results.Enqueue(SuperAdminRepositoryFailClosedTests.MakeOra(942));
+        db.Results.Enqueue(Habilitados(3m));
         var repository = new PanelRepository(new PanelRecFactory(db), logger, latch);
 
         var sinLog = await repository.ResumenAsync(SinFiltros, Rangos, default);
         var sinAuditoria = await repository.ResumenAsync(SinFiltros, Rangos, default);
 
-        Assert.Equal(PanelResumenDatos.Vacio with { Cambios = 3, CambiosAnterior = 1, TipoPrincipal = "USUARIO_CREADO", TipoPrincipalCantidad = 2 }, sinLog);
-        Assert.Equal(PanelResumenDatos.Vacio with { Ingresos = 5, Usuarios = 1, IngresosHoy = 5, IngresosSieteDias = 5, Habilitados = 3 }, sinAuditoria);
+        Assert.Equal(PanelResumenDatos.Vacio with { Habilitados = 64, Cambios = 3, CambiosAnterior = 1, TipoPrincipal = "USUARIO_CREADO", TipoPrincipalCantidad = 2, Degradado = true }, sinLog);
+        Assert.Equal(PanelResumenDatos.Vacio with { Ingresos = 5, Usuarios = 1, IngresosHoy = 5, IngresosSieteDias = 5, Habilitados = 3, Degradado = true }, sinAuditoria);
+        Assert.Equal(6, db.Commands.Count);
         var warning = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Warning, warning.Level);
         Assert.Contains("F4-T3-LOGACCESO.sql", warning.Message);
         Assert.Contains("F5-T4-AUDITORIA.sql", warning.Message);
+    }
+
+    // F6 not applied (SISU_SUPERADMIN missing, ORA-00904): only the active users fall back.
+    [Fact]
+    public async Task Resumen_ActiveUsersMissingColumn_KeepsLogAndAudit_Degraded()
+    {
+        var db = new PanelRecConnection();
+        db.Results.Enqueue(LogResumen([5m, 2m, 1m, 0m, 1m, 1m, 5m, 5m, "CLAVE_INCORRECTA", 1m]));
+        db.Results.Enqueue(Tabla(["CAMBIOS", "CAMBIOS_ANTERIOR", "TIPO_PRINCIPAL", "TIPO_PRINCIPAL_N"], [3m, 1m, "USUARIO_CREADO", 2m]));
+        db.Results.Enqueue(SuperAdminRepositoryFailClosedTests.MakeOra(904));
+
+        var datos = await Repository(db).ResumenAsync(SinFiltros with { TipoUsuario = TiposUsuario.SuperAdmin }, Rangos, default);
+
+        Assert.Equal(new PanelResumenDatos(5, 2, 1, 0, 1, 1, 5, 5, 0, "CLAVE_INCORRECTA", 1, 3, 1, "USUARIO_CREADO", 2, Degradado: true), datos);
+    }
+
+    // Only ORA-00942 / ORA-00904 fall back; any other error of any statement propagates.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Resumen_OtherOracleErrorInAnyStatement_Propagates(int sentencia)
+    {
+        var logger = new F4ListLogger<PanelRepository>();
+        var db = new PanelRecConnection();
+        object[] resultados =
+        [
+            LogResumen([5m, 2m, 1m, 0m, 1m, 1m, 5m, 5m, null, 0m]),
+            Tabla(["CAMBIOS", "CAMBIOS_ANTERIOR", "TIPO_PRINCIPAL", "TIPO_PRINCIPAL_N"], [3m, 1m, "USUARIO_CREADO", 2m]),
+            Habilitados(3m)
+        ];
+        resultados[sentencia] = SuperAdminRepositoryFailClosedTests.MakeOra(1031);
+        foreach (var resultado in resultados)
+        {
+            db.Results.Enqueue(resultado);
+        }
+
+        var ex = await Assert.ThrowsAsync<OracleException>(() => new PanelRepository(new PanelRecFactory(db), logger, new OnceWarningLatch()).ResumenAsync(SinFiltros, Rangos, default));
+
+        Assert.Equal(1031, ex.Number);
+        Assert.Equal(sentencia + 1, db.Commands.Count);
+        Assert.Empty(logger.Entries);
     }
 
     // ---------- Calendar and day (S3) ----------
@@ -146,7 +200,8 @@ public sealed class SuperAdminPanelRepositoryTests
 
         var dias = await Repository(db).CalendarioAsync(new PanelRango(new DateTime(2025, 11, 26), D27), 5, TiposUsuario.Normal, default);
 
-        Assert.Equal([new PanelConteoDia(new DateTime(2025, 11, 26), 4), new PanelConteoDia(new DateTime(2026, 11, 16), 12)], dias);
+        Assert.Equal([new PanelConteoDia(new DateTime(2025, 11, 26), 4), new PanelConteoDia(new DateTime(2026, 11, 16), 12)], dias.Filas);
+        Assert.False(dias.Degradado);
         var (sql, binds) = Assert.Single(db.Commands);
         Assert.Equal("SELECT TRUNC(LOAC_FECHA) AS DIA, COUNT(*) AS INGRESOS FROM AUGE_LOGACCESO WHERE LOAC_FECHA >= :desde AND LOAC_FECHA < :hasta AND "
             + Ingreso + " AND LOAC_SIST_ID = :sistema AND NOT " + SuperAdminCond + " GROUP BY TRUNC(LOAC_FECHA) ORDER BY DIA", sql);
@@ -162,7 +217,8 @@ public sealed class SuperAdminPanelRepositoryTests
 
         var horas = await Repository(db).DiaAsync(new PanelRango(new DateTime(2026, 11, 16), new DateTime(2026, 11, 17)), null, null, default);
 
-        Assert.Equal([new PanelConteoHora(9, 5, 1, 2, 8), new PanelConteoHora(14, 3, 0, 0, 3)], horas);
+        Assert.Equal([new PanelConteoHora(9, 5, 1, 2, 8), new PanelConteoHora(14, 3, 0, 0, 3)], horas.Filas);
+        Assert.False(horas.Degradado);
         var (sql, binds) = Assert.Single(db.Commands);
         Assert.Equal("SELECT EXTRACT(HOUR FROM LOAC_FECHA) AS HORA, SUM(CASE WHEN " + Ingreso + " THEN 1 ELSE 0 END) AS INGRESOS, "
             + "SUM(CASE WHEN LOAC_EVENTO = 'LOGIN' AND LOAC_RESULTADO = 'FALLIDO' THEN 1 ELSE 0 END) AS FALLIDOS, "
@@ -185,8 +241,10 @@ public sealed class SuperAdminPanelRepositoryTests
             ["N", 1m, -1m, 0m, 0m, 0m, 0m, "VEO-Regulator"],
             ["N", 2m, -1m, 0m, 0m, 0m, 0m, "SUI853"]));
 
-        var filas = await Repository(db).SistemasAsync(Filtrada with { Sistema = null }, new PanelRango(new DateTime(2026, 11, 13), D20), default);
+        var resultado = await Repository(db).SistemasAsync(Filtrada with { Sistema = null }, new PanelRango(new DateTime(2026, 11, 13), D20), default);
+        var filas = resultado.Filas;
 
+        Assert.False(resultado.Degradado);
         Assert.Equal(3, filas.Count);
         var sui = Assert.Single(filas, f => f.IdSistema == 2);
         Assert.Equal(("SUI853", 50L, 40L, 10L, 3L), (sui.Nombre, sui.Ingresos, sui.IngresosAnterior, sui.Usuarios, sui.Fallidos));
@@ -264,32 +322,61 @@ public sealed class SuperAdminPanelRepositoryTests
         Assert.Equal(3, binds["minimoCuenta"]);
     }
 
+    // T2b: the newest rows are a plain top-N (no COUNT(*) OVER () before FETCH FIRST, so Oracle can stop early);
+    // the period total is a separate COUNT run only when the top-N is full (otherwise it is the rows read).
     [Fact]
     public async Task Actividad_NewestAccessEventsWithFilters_AndNewestAuditRowsWithHoursOnly()
     {
         var db = new PanelRecConnection();
-        db.Results.Enqueue(Tabla(["LOAC_ID", "LOAC_FECHA", "LOAC_EVENTO", "LOAC_RESULTADO", "LOAC_MOTIVO", "LOAC_SISU_ID", "LOAC_CORREO", "SUPERADMIN", "LOAC_SIST_ID", "SIST_NOMBRE", "LOAC_IP", "TOTAL"],
-            [9m, new DateTime(2026, 11, 26, 10, 31, 40), "LOGIN", "FALLIDO", "CLAVE_INCORRECTA", 202m, "ana@veolia.com", 0m, 1m, "VEO-Regulator", "10.0.0.7", 40m],
-            [8m, new DateTime(2026, 11, 26, 10, 0, 0), "LOGOUT", "EXITOSO", null, null, null, 1m, null, null, null, 40m]));
-        db.Results.Enqueue(Tabla(["AUDI_ID", "AUDI_FECHA", "AUDI_TIPO", "AUDI_SISU_ACTOR", "AUDI_ACTOR_CORREO", "AUDI_SISU_OBJETIVO", "AUDI_OBJETIVO_CORREO", "AUDI_CAMPO", "AUDI_VALOR_ANTERIOR", "AUDI_VALOR_NUEVO", "TOTAL"],
-            [5m, new DateTime(2026, 11, 26, 10, 15, 0), "POLITICA_CLAVE", 303m, "superadmin@veolia.com", null, null, "Vigencia (días)", "90", "60", 9m]));
+        db.Results.Enqueue(Tabla(["LOAC_ID", "LOAC_FECHA", "LOAC_EVENTO", "LOAC_RESULTADO", "LOAC_MOTIVO", "LOAC_SISU_ID", "LOAC_CORREO", "SUPERADMIN", "LOAC_SIST_ID", "SIST_NOMBRE", "LOAC_IP"],
+            [9m, new DateTime(2026, 11, 26, 10, 31, 40), "LOGIN", "FALLIDO", "CLAVE_INCORRECTA", 202m, "ana@veolia.com", 0m, 1m, "VEO-Regulator", "10.0.0.7"],
+            [8m, new DateTime(2026, 11, 26, 10, 0, 0), "LOGOUT", "EXITOSO", null, null, null, 1m, null, null, null]));
+        db.Results.Enqueue(Tabla(["TOTAL"], [40m]));
+        db.Results.Enqueue(Tabla(["AUDI_ID", "AUDI_FECHA", "AUDI_TIPO", "AUDI_SISU_ACTOR", "AUDI_ACTOR_CORREO", "AUDI_SISU_OBJETIVO", "AUDI_OBJETIVO_CORREO", "AUDI_CAMPO", "AUDI_VALOR_ANTERIOR", "AUDI_VALOR_NUEVO"],
+            [5m, new DateTime(2026, 11, 26, 10, 15, 0), "POLITICA_CLAVE", 303m, "superadmin@veolia.com", null, null, "Vigencia (días)", "90", "60"]));
 
-        var datos = await Repository(db).ActividadAsync(Filtrada, 8, default);
+        var datos = await Repository(db).ActividadAsync(Filtrada, 2, default);
 
         Assert.Equal([new PanelEventoAcceso(9, new DateTime(2026, 11, 26, 10, 31, 40), "LOGIN", "FALLIDO", "CLAVE_INCORRECTA", 202, "ana@veolia.com", false, 1, "VEO-Regulator", "10.0.0.7"),
                       new PanelEventoAcceso(8, new DateTime(2026, 11, 26, 10, 0, 0), "LOGOUT", "EXITOSO", null, null, null, true, null, null, null)], datos.Accesos);
         Assert.Equal(40, datos.TotalAccesos);
         Assert.Equal([new AuditoriaFila(5, new DateTime(2026, 11, 26, 10, 15, 0), "POLITICA_CLAVE", 303, "superadmin@veolia.com", null, null, "Vigencia (días)", "90", "60")], datos.Cambios);
-        Assert.Equal(9, datos.TotalCambios);
+        Assert.Equal(1, datos.TotalCambios);
+        Assert.False(datos.Degradado);
 
-        Assert.Equal(2, db.Commands.Count);
+        Assert.Equal(3, db.Commands.Count);
+        Assert.All(db.Commands, c => Assert.DoesNotContain("OVER", c.Sql));
+        const string FiltrosAcceso = "WHERE LOAC_FECHA >= :desde AND LOAC_FECHA < :hasta AND EXTRACT(HOUR FROM LOAC_FECHA) BETWEEN :horaDesde AND :horaHasta AND LOAC_SIST_ID = :sistema AND " + SuperAdminCond;
         var (acceso, accesoBinds) = db.Commands[0];
-        Assert.Contains("COUNT(*) OVER () AS TOTAL FROM AUGE_LOGACCESO WHERE LOAC_FECHA >= :desde AND LOAC_FECHA < :hasta AND EXTRACT(HOUR FROM LOAC_FECHA) BETWEEN :horaDesde AND :horaHasta AND LOAC_SIST_ID = :sistema AND " + SuperAdminCond, acceso);
-        Assert.EndsWith("ORDER BY LOAC_FECHA DESC, LOAC_ID DESC FETCH FIRST :limite ROWS ONLY", acceso);
-        Assert.Equal((8, 77), (accesoBinds["limite"], accesoBinds["sistema"]));
-        var (auditoria, auditoriaBinds) = db.Commands[1];
-        Assert.Contains("COUNT(*) OVER () AS TOTAL FROM AUGE_AUDITORIA WHERE AUDI_FECHA >= :desde AND AUDI_FECHA < :hasta AND EXTRACT(HOUR FROM AUDI_FECHA) BETWEEN :horaDesde AND :horaHasta ORDER BY AUDI_FECHA DESC, AUDI_ID DESC FETCH FIRST :limite ROWS ONLY", auditoria);
+        Assert.Contains("LOAC_IP FROM AUGE_LOGACCESO " + FiltrosAcceso + " ORDER BY LOAC_FECHA DESC, LOAC_ID DESC FETCH FIRST :limite ROWS ONLY", acceso);
+        Assert.EndsWith("FETCH FIRST :limite ROWS ONLY", acceso);
+        Assert.Equal((2, 77), (accesoBinds["limite"], accesoBinds["sistema"]));
+        var (conteo, conteoBinds) = db.Commands[1];
+        Assert.Equal("SELECT COUNT(*) AS TOTAL FROM AUGE_LOGACCESO " + FiltrosAcceso, conteo);
+        Assert.Equal(["desde", "hasta", "horaDesde", "horaHasta", "sistema"], conteoBinds.Keys.Order().ToArray());
+        var (auditoria, auditoriaBinds) = db.Commands[2];
+        Assert.EndsWith("FROM AUGE_AUDITORIA WHERE AUDI_FECHA >= :desde AND AUDI_FECHA < :hasta AND EXTRACT(HOUR FROM AUDI_FECHA) BETWEEN :horaDesde AND :horaHasta ORDER BY AUDI_FECHA DESC, AUDI_ID DESC FETCH FIRST :limite ROWS ONLY", auditoria);
         Assert.False(auditoriaBinds.ContainsKey("sistema"));
+    }
+
+    // A full audit top-N counts the period's audit rows (period and hours only); the access log missing is degraded.
+    [Fact]
+    public async Task Actividad_FullAuditPage_CountsSeparately_AndMissingLogIsDegraded()
+    {
+        var logger = new F4ListLogger<PanelRepository>();
+        var db = new PanelRecConnection();
+        db.Results.Enqueue(SuperAdminRepositoryFailClosedTests.MakeOra(942));
+        db.Results.Enqueue(Tabla(["AUDI_ID", "AUDI_FECHA", "AUDI_TIPO", "AUDI_SISU_ACTOR", "AUDI_ACTOR_CORREO", "AUDI_SISU_OBJETIVO", "AUDI_OBJETIVO_CORREO", "AUDI_CAMPO", "AUDI_VALOR_ANTERIOR", "AUDI_VALOR_NUEVO"],
+            [5m, new DateTime(2026, 11, 26, 10, 15, 0), "POLITICA_CLAVE", 303m, "superadmin@veolia.com", null, null, "Vigencia (días)", "90", "60"]));
+        db.Results.Enqueue(Tabla(["TOTAL"], [9m]));
+
+        var datos = await new PanelRepository(new PanelRecFactory(db), logger, new OnceWarningLatch()).ActividadAsync(SinFiltros, 1, default);
+
+        Assert.Equal((0, 0L, 1, 9L, true), (datos.Accesos.Count, datos.TotalAccesos, datos.Cambios.Count, datos.TotalCambios, datos.Degradado));
+        Assert.Equal(3, db.Commands.Count);
+        Assert.Equal("SELECT COUNT(*) AS TOTAL FROM AUGE_AUDITORIA WHERE AUDI_FECHA >= :desde AND AUDI_FECHA < :hasta", db.Commands[2].Sql);
+        Assert.Equal(["desde", "hasta"], db.Commands[2].Binds.Keys.Order().ToArray());
+        Assert.Single(logger.Entries);
     }
 
     // ---------- Scripts not applied / other errors ----------
@@ -303,17 +390,22 @@ public sealed class SuperAdminPanelRepositoryTests
         var repository = new PanelRepository(new PanelRecFactory(new PanelRecConnection { OpenError = SuperAdminRepositoryFailClosedTests.MakeOra(number) }), logger, new OnceWarningLatch());
         var rango = new PanelRango(D20, D27);
 
-        Assert.Equal(PanelResumenDatos.Vacio, await repository.ResumenAsync(SinFiltros, Rangos, default));
-        Assert.Empty(await repository.CalendarioAsync(rango, null, null, default));
-        Assert.Empty(await repository.DiaAsync(rango, null, null, default));
-        Assert.Empty(await repository.SistemasAsync(SinFiltros, null, default));
+        Assert.Equal(PanelResumenDatos.Vacio with { Degradado = true }, await repository.ResumenAsync(SinFiltros, Rangos, default));
+        var calendario = await repository.CalendarioAsync(rango, null, null, default);
+        Assert.Empty(calendario.Filas);
+        var dia = await repository.DiaAsync(rango, null, null, default);
+        Assert.Empty(dia.Filas);
+        var sistemas = await repository.SistemasAsync(SinFiltros, null, default);
+        Assert.Empty(sistemas.Filas);
+        Assert.True(calendario.Degradado && dia.Degradado && sistemas.Degradado);
         var usuarios = await repository.UsuariosAsync(SinFiltros, PanelOrdenUsuarios.Ingresos, 10, default);
         Assert.Empty(usuarios.Ranking);
         Assert.Empty(usuarios.Cuentas);
+        Assert.True(usuarios.Degradado);
         var motivos = await repository.MotivosAsync(SinFiltros, 3, default);
-        Assert.Equal((0, 24, 0L, 0L), (motivos.Motivos.Count, motivos.PorHora.Count, motivos.PorHora.Sum(), motivos.CuentasConMinimo));
+        Assert.Equal((0, 24, 0L, 0L, true), (motivos.Motivos.Count, motivos.PorHora.Count, motivos.PorHora.Sum(), motivos.CuentasConMinimo, motivos.Degradado));
         var actividad = await repository.ActividadAsync(SinFiltros, 8, default);
-        Assert.Equal((0, 0L, 0, 0L), (actividad.Accesos.Count, actividad.TotalAccesos, actividad.Cambios.Count, actividad.TotalCambios));
+        Assert.Equal((0, 0L, 0, 0L, true), (actividad.Accesos.Count, actividad.TotalAccesos, actividad.Cambios.Count, actividad.TotalCambios, actividad.Degradado));
         Assert.Single(logger.Entries);
     }
 
@@ -330,6 +422,11 @@ public sealed class SuperAdminPanelRepositoryTests
 
     private static PanelRepository Repository(PanelRecConnection db)
         => new(new PanelRecFactory(db), new F4ListLogger<PanelRepository>(), new OnceWarningLatch());
+
+    private static DataTable LogResumen(object?[] fila)
+        => Tabla(["INGRESOS", "INGRESOS_ANTERIOR", "FALLIDOS", "FALLIDOS_ANTERIOR", "USUARIOS", "USUARIOS_ANTERIOR", "INGRESOS_HOY", "INGRESOS_SIETE_DIAS", "MOTIVO_PRINCIPAL", "MOTIVO_PRINCIPAL_N"], fila);
+
+    private static DataTable Habilitados(decimal cantidad) => Tabla(["HABILITADOS"], [cantidad]);
 
     internal static DataTable Tabla(string[] columnas, params object?[][] filas)
     {

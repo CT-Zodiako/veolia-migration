@@ -16,7 +16,8 @@ namespace Veolia.Api.Modules.Auth.Panel;
 /// every filter value is a bind variable (the SQL text only holds constants). Aggregation is done by
 /// Oracle (TRUNC / EXTRACT(HOUR ...) / GROUP BY) and every list is bounded.
 /// While a security script is not applied (ORA-00942 table, ORA-00904 column) the affected figures are
-/// empty, with one warning per process; the access figures and the audit figures fail independently.
+/// empty and the result is flagged <c>Degradado</c>, with one warning per process; the access figures, the
+/// audit figures and the active users (summary) fail independently. Any other error propagates.
 /// </summary>
 public class PanelRepository(IOracleConnectionFactory connectionFactory, ILogger<PanelRepository> logger, OnceWarningLatch missingObjectsWarning) : IPanelRepository
 {
@@ -66,7 +67,6 @@ WITH base AS (
 )
 SELECT t.INGRESOS, t.INGRESOS_ANTERIOR, t.FALLIDOS, t.FALLIDOS_ANTERIOR, t.USUARIOS, t.USUARIOS_ANTERIOR,
     t.INGRESOS_HOY, t.INGRESOS_SIETE_DIAS,
-    {HabilitadosSql(consulta.Sistema, consulta.TipoUsuario)} AS HABILITADOS,
     m.LOAC_MOTIVO AS MOTIVO_PRINCIPAL, NVL(m.N, 0) AS MOTIVO_PRINCIPAL_N
 FROM (
     SELECT {Suma(Actual + " AND " + Ingreso)} AS INGRESOS,
@@ -86,7 +86,7 @@ LEFT JOIN (
     ORDER BY N DESC, LOAC_MOTIVO NULLS LAST
     FETCH FIRST 1 ROW ONLY) m ON 1 = 1";
 
-            var log = await LeerAsync(async () =>
+            var (log, sinLog) = await LeerAsync(async () =>
             {
                 var fila = await PrimeraFilaAsync(connection, logSql, parametros, cancellationToken);
                 return fila is null ? PanelResumenDatos.Vacio : PanelResumenDatos.Vacio with
@@ -99,7 +99,6 @@ LEFT JOIN (
                     UsuariosAnterior = Entero(fila, "USUARIOS_ANTERIOR"),
                     IngresosHoy = Entero(fila, "INGRESOS_HOY"),
                     IngresosSieteDias = Entero(fila, "INGRESOS_SIETE_DIAS"),
-                    Habilitados = Entero(fila, "HABILITADOS"),
                     MotivoPrincipal = Texto(fila, "MOTIVO_PRINCIPAL"),
                     MotivoPrincipalCantidad = Entero(fila, "MOTIVO_PRINCIPAL_N")
                 };
@@ -129,7 +128,7 @@ LEFT JOIN (
     ORDER BY N DESC, AUDI_TIPO
     FETCH FIRST 1 ROW ONLY) m ON 1 = 1";
 
-            return await LeerAsync(async () =>
+            var (datos, sinAuditoria) = await LeerAsync(async () =>
             {
                 var fila = await PrimeraFilaAsync(connection, auditoriaSql, parametrosAuditoria, cancellationToken);
                 return fila is null ? log : log with
@@ -140,10 +139,21 @@ LEFT JOIN (
                     TipoPrincipalCantidad = Entero(fila, "TIPO_PRINCIPAL_N")
                 };
             }, log);
-        }, PanelResumenDatos.Vacio, cancellationToken);
 
-    public Task<IReadOnlyList<PanelConteoDia>> CalendarioAsync(PanelRango rango, int? sistema, string? tipoUsuario, CancellationToken cancellationToken)
-        => ConConexionAsync<IReadOnlyList<PanelConteoDia>>(async connection =>
+            // Active users are their own statement (T2b): the access-log script missing does not zero them.
+            var parametrosHabilitados = new DynamicParameters();
+            var habilitadosSql = HabilitadosSql(parametrosHabilitados, consulta.Sistema, consulta.TipoUsuario);
+            var (habilitados, sinHabilitados) = await LeerAsync(async () =>
+            {
+                var fila = await PrimeraFilaAsync(connection, habilitadosSql, parametrosHabilitados, cancellationToken);
+                return fila is null ? 0 : Entero(fila, "HABILITADOS");
+            }, 0L);
+
+            return datos with { Habilitados = habilitados, Degradado = sinLog || sinAuditoria || sinHabilitados };
+        }, PanelResumenDatos.Vacio with { Degradado = true }, cancellationToken);
+
+    public Task<PanelFilas<PanelConteoDia>> CalendarioAsync(PanelRango rango, int? sistema, string? tipoUsuario, CancellationToken cancellationToken)
+        => ConConexionAsync(async connection =>
         {
             var parametros = Rango(rango);
             var filtros = Filtros(parametros, null, null, sistema, tipoUsuario);
@@ -155,11 +165,11 @@ GROUP BY TRUNC(LOAC_FECHA)
 ORDER BY DIA";
 
             var filas = await FilasAsync(connection, sql, parametros, cancellationToken);
-            return filas.Select(f => new PanelConteoDia(Convert.ToDateTime(f["DIA"]).Date, Entero(f, "INGRESOS"))).ToList();
-        }, [], cancellationToken);
+            return new PanelFilas<PanelConteoDia>(filas.Select(f => new PanelConteoDia(Convert.ToDateTime(f["DIA"]).Date, Entero(f, "INGRESOS"))).ToList());
+        }, new PanelFilas<PanelConteoDia>([], Degradado: true), cancellationToken);
 
-    public Task<IReadOnlyList<PanelConteoHora>> DiaAsync(PanelRango rango, int? sistema, string? tipoUsuario, CancellationToken cancellationToken)
-        => ConConexionAsync<IReadOnlyList<PanelConteoHora>>(async connection =>
+    public Task<PanelFilas<PanelConteoHora>> DiaAsync(PanelRango rango, int? sistema, string? tipoUsuario, CancellationToken cancellationToken)
+        => ConConexionAsync(async connection =>
         {
             var parametros = Rango(rango);
             var filtros = Filtros(parametros, null, null, sistema, tipoUsuario);
@@ -175,12 +185,12 @@ GROUP BY EXTRACT(HOUR FROM LOAC_FECHA)
 ORDER BY HORA";
 
             var filas = await FilasAsync(connection, sql, parametros, cancellationToken);
-            return filas.Select(f => new PanelConteoHora(Convert.ToInt32(f["HORA"]), Entero(f, "INGRESOS"), Entero(f, "FALLIDOS"),
-                Entero(f, "SALIDAS"), Entero(f, "EVENTOS"))).ToList();
-        }, [], cancellationToken);
+            return new PanelFilas<PanelConteoHora>(filas.Select(f => new PanelConteoHora(Convert.ToInt32(f["HORA"]), Entero(f, "INGRESOS"), Entero(f, "FALLIDOS"),
+                Entero(f, "SALIDAS"), Entero(f, "EVENTOS"))).ToList());
+        }, new PanelFilas<PanelConteoHora>([], Degradado: true), cancellationToken);
 
-    public Task<IReadOnlyList<PanelSistemaFila>> SistemasAsync(PanelConsulta consulta, PanelRango? anterior, CancellationToken cancellationToken)
-        => ConConexionAsync<IReadOnlyList<PanelSistemaFila>>(async connection =>
+    public Task<PanelFilas<PanelSistemaFila>> SistemasAsync(PanelConsulta consulta, PanelRango? anterior, CancellationToken cancellationToken)
+        => ConConexionAsync(async connection =>
         {
             var rangoAnterior = anterior ?? new PanelRango(consulta.Desde, consulta.Desde);
             var parametros = Rango(consulta.Rango);
@@ -246,8 +256,8 @@ FROM AUGE_SISTEMA WHERE SIST_ESTADO = 1";
                 }
             }
 
-            return sistemas.Select(s => new PanelSistemaFila(s.Id, s.Nombre, s.Ingresos, s.IngresosAnterior, s.Usuarios, s.Fallidos, s.PorHora)).ToList();
-        }, [], cancellationToken);
+            return new PanelFilas<PanelSistemaFila>(sistemas.Select(s => new PanelSistemaFila(s.Id, s.Nombre, s.Ingresos, s.IngresosAnterior, s.Usuarios, s.Fallidos, s.PorHora)).ToList());
+        }, new PanelFilas<PanelSistemaFila>([], Degradado: true), cancellationToken);
 
     public Task<PanelUsuariosDatos> UsuariosAsync(PanelConsulta consulta, string orden, int limite, CancellationToken cancellationToken)
     {
@@ -317,7 +327,7 @@ SELECT * FROM (
             }
 
             return new PanelUsuariosDatos(ranking, cuentas);
-        }, new PanelUsuariosDatos([], []), cancellationToken);
+        }, new PanelUsuariosDatos([], [], Degradado: true), cancellationToken);
     }
 
     public Task<PanelMotivosDatos> MotivosAsync(PanelConsulta consulta, int minimoCuenta, CancellationToken cancellationToken)
@@ -364,29 +374,36 @@ SELECT 'C', NULL, COUNT(*) FROM (
             }
 
             return new PanelMotivosDatos(motivos, porHora, cuentas);
-        }, new PanelMotivosDatos([], new long[24], 0), cancellationToken);
+        }, new PanelMotivosDatos([], new long[24], 0, Degradado: true), cancellationToken);
 
     public Task<PanelActividadDatos> ActividadAsync(PanelConsulta consulta, int limite, CancellationToken cancellationToken)
         => ConConexionAsync(async connection =>
         {
             var parametros = Rango(consulta.Rango);
             var filtros = Filtros(parametros, consulta.HoraDesde, consulta.HoraHasta, consulta.Sistema, consulta.TipoUsuario);
+            var parametrosConteo = Rango(consulta.Rango);
+            Filtros(parametrosConteo, consulta.HoraDesde, consulta.HoraHasta, consulta.Sistema, consulta.TipoUsuario);
             parametros.Add("limite", limite);
-            // COUNT(*) OVER () is computed before the row limit: the total of the period, for "Ver los N accesos".
+
+            // A plain top-N (no analytic count before FETCH FIRST) so Oracle can stop at :limite rows; the total of
+            // the period ("Ver los N accesos") is a separate COUNT, only needed when the top-N is full.
             var accesosSql = $@"
 SELECT LOAC_ID, LOAC_FECHA, LOAC_EVENTO, LOAC_RESULTADO, LOAC_MOTIVO, LOAC_SISU_ID, LOAC_CORREO,
     CASE WHEN {LogAccesoFiltros.EsSuperAdminSql} THEN 1 ELSE 0 END AS SUPERADMIN,
-    LOAC_SIST_ID, (SELECT s.SIST_NOMBRE FROM AUGE_SISTEMA s WHERE s.SIST_ID = LOAC_SIST_ID) AS SIST_NOMBRE, LOAC_IP,
-    COUNT(*) OVER () AS TOTAL
+    LOAC_SIST_ID, (SELECT s.SIST_NOMBRE FROM AUGE_SISTEMA s WHERE s.SIST_ID = LOAC_SIST_ID) AS SIST_NOMBRE, LOAC_IP
 FROM AUGE_LOGACCESO
 WHERE {Actual}{filtros}
 ORDER BY LOAC_FECHA DESC, LOAC_ID DESC
 FETCH FIRST :limite ROWS ONLY";
+            var accesosConteoSql = $@"
+SELECT COUNT(*) AS TOTAL
+FROM AUGE_LOGACCESO
+WHERE {Actual}{filtros}";
 
-            var (accesos, totalAccesos) = await LeerAsync(async () =>
+            var ((accesos, totalAccesos), sinLog) = await LeerAsync(async () =>
             {
                 var filas = await FilasAsync(connection, accesosSql, parametros, cancellationToken);
-                return (filas.Select(f => new PanelEventoAcceso(
+                var lista = filas.Select(f => new PanelEventoAcceso(
                     Entero(f, "LOAC_ID"),
                     Convert.ToDateTime(f["LOAC_FECHA"]),
                     Texto(f, "LOAC_EVENTO") ?? string.Empty,
@@ -397,28 +414,48 @@ FETCH FIRST :limite ROWS ONLY";
                     Entero(f, "SUPERADMIN") == 1,
                     EnteroOpcional(f, "LOAC_SIST_ID") is { } sistema ? (int)sistema : null,
                     Texto(f, "SIST_NOMBRE"),
-                    Texto(f, "LOAC_IP"))).ToList(), filas.Count == 0 ? 0 : Entero(filas[0], "TOTAL"));
+                    Texto(f, "LOAC_IP"))).ToList();
+                return (lista, await TotalAsync(connection, lista.Count, limite, accesosConteoSql, parametrosConteo, cancellationToken));
             }, (new List<PanelEventoAcceso>(), 0L));
 
             // Audit rows follow the period and hours only (S5).
             var parametrosAuditoria = Rango(consulta.Rango);
             var horas = HorasAuditoria(parametrosAuditoria, consulta);
+            var parametrosAuditoriaConteo = Rango(consulta.Rango);
+            HorasAuditoria(parametrosAuditoriaConteo, consulta);
             parametrosAuditoria.Add("limite", limite);
             var cambiosSql = $@"
-SELECT {AuditoriaColumnas}, COUNT(*) OVER () AS TOTAL
+SELECT {AuditoriaColumnas}
 FROM AUGE_AUDITORIA
 WHERE {AuditoriaActual}{horas}
 ORDER BY AUDI_FECHA DESC, AUDI_ID DESC
 FETCH FIRST :limite ROWS ONLY";
+            var cambiosConteoSql = $@"
+SELECT COUNT(*) AS TOTAL
+FROM AUGE_AUDITORIA
+WHERE {AuditoriaActual}{horas}";
 
-            var (cambios, totalCambios) = await LeerAsync(async () =>
+            var ((cambios, totalCambios), sinAuditoria) = await LeerAsync(async () =>
             {
                 var filas = await FilasAsync(connection, cambiosSql, parametrosAuditoria, cancellationToken);
-                return (filas.Select(f => AuditoriaRepository.ToFila(f)).ToList(), filas.Count == 0 ? 0 : Entero(filas[0], "TOTAL"));
+                var lista = filas.Select(f => AuditoriaRepository.ToFila(f)).ToList();
+                return (lista, await TotalAsync(connection, lista.Count, limite, cambiosConteoSql, parametrosAuditoriaConteo, cancellationToken));
             }, (new List<AuditoriaFila>(), 0L));
 
-            return new PanelActividadDatos(accesos, totalAccesos, cambios, totalCambios);
-        }, new PanelActividadDatos([], 0, [], 0), cancellationToken);
+            return new PanelActividadDatos(accesos, totalAccesos, cambios, totalCambios, sinLog || sinAuditoria);
+        }, new PanelActividadDatos([], 0, [], 0, Degradado: true), cancellationToken);
+
+    /// <summary>The period total behind a top-N: the rows read when fewer than the limit, otherwise a COUNT.</summary>
+    private static async Task<long> TotalAsync(IDbConnection connection, int leidas, int limite, string conteoSql, DynamicParameters parametros, CancellationToken cancellationToken)
+    {
+        if (leidas < limite)
+        {
+            return leidas;
+        }
+
+        var fila = await PrimeraFilaAsync(connection, conteoSql, parametros, cancellationToken);
+        return fila is null ? leidas : Entero(fila, "TOTAL");
+    }
 
     // ---------- SQL pieces ----------
 
@@ -447,11 +484,12 @@ FETCH FIRST :limite ROWS ONLY";
     }
 
     /// <summary>Active users (SISU_ESTADO = 1), with the system assigned (AUGE_USUASISTEMA) and of the user type when filtered.</summary>
-    private static string HabilitadosSql(int? sistema, string? tipoUsuario)
+    private static string HabilitadosSql(DynamicParameters parametros, int? sistema, string? tipoUsuario)
     {
-        var sql = "(SELECT COUNT(*) FROM AUGE_SISUSUARIO hu WHERE hu.SISU_ESTADO = 1";
+        var sql = "SELECT COUNT(*) AS HABILITADOS FROM AUGE_SISUSUARIO hu WHERE hu.SISU_ESTADO = 1";
         if (sistema is not null)
         {
+            parametros.Add("sistema", sistema);
             sql += " AND EXISTS (SELECT 1 FROM AUGE_USUASISTEMA us WHERE us.USUA_ID = hu.SISU_ID AND us.SIST_ID = :sistema AND us.USSI_ESTADO = 1)";
         }
 
@@ -464,7 +502,7 @@ FETCH FIRST :limite ROWS ONLY";
             sql += " AND NVL(hu.SISU_SUPERADMIN, 0) = 0";
         }
 
-        return sql + ")";
+        return sql;
     }
 
     // ---------- Reading ----------
@@ -488,17 +526,20 @@ FETCH FIRST :limite ROWS ONLY";
     private static DateTime? Fecha(IDictionary<string, object?> fila, string columna)
         => fila.TryGetValue(columna, out var value) && value is not null and not DBNull ? Convert.ToDateTime(value) : null;
 
-    /// <summary>One statement: a missing script gives <paramref name="vacio"/> (warned once), other errors propagate.</summary>
-    private async Task<T> LeerAsync<T>(Func<Task<T>> leer, T vacio)
+    /// <summary>
+    /// One statement: a missing script gives <paramref name="vacio"/> with <c>Faltante</c> = true (warned once),
+    /// other errors propagate.
+    /// </summary>
+    private async Task<(T Valor, bool Faltante)> LeerAsync<T>(Func<Task<T>> leer, T vacio)
     {
         try
         {
-            return await leer();
+            return (await leer(), false);
         }
         catch (OracleException ex) when (EsScriptFaltante(ex))
         {
             WarnMissingObjects();
-            return vacio;
+            return (vacio, true);
         }
     }
 
