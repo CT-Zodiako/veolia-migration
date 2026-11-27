@@ -25,6 +25,9 @@ internal sealed class AudRecConnection : DbConnection
     /// <summary>Exception to throw (after recording) for any command whose collapsed SQL matches.</summary>
     internal Func<string, Exception?>? FailWith { get; set; }
 
+    /// <summary>F1 roles T3: rows a non-query reports for its (collapsed) SQL and binds; 1 when unset.</summary>
+    internal Func<string, Dictionary<string, object?>, int>? FilasAfectadas { get; set; }
+
     internal AudRecConnection Responder(string fragmento, params DataTable[] tablas)
     {
         respuestas.Add((fragmento, new Queue<DataTable>(tablas)));
@@ -155,7 +158,8 @@ internal sealed class AudRecConnection : DbConnection
         {
             owner.Record(this);
             Fallar();
-            return 1;
+            var (sql, binds) = owner.Commands[^1];
+            return owner.FilasAfectadas?.Invoke(sql, binds) ?? 1;
         }
 
         private void Fallar()

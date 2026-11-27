@@ -19,9 +19,16 @@ public static class AuditoriaTipos
     public const string SuperAdminOtorgado = "SUPERADMIN_OTORGADO";
     public const string SuperAdminRetirado = "SUPERADMIN_RETIRADO";
 
-    // Extension point for F1 Roles (RF-F5-7, waits for D1/D2): role creation/edition/activation/
-    // deactivation and role assignment/removal are added here (e.g. ROL_CREADO, ROL_ASIGNADO) and
-    // written through AuditoriaEscritura in the transaction of the role change; the table needs no change.
+    // F1 Roles (RF-F5-7, odd/tasks/roles.md T3 S4): written by RolesRepository through AuditoriaEscritura in the
+    // transaction of the role change. Role rows have no target user (AUDI_SISU_OBJETIVO NULL) and name the role in
+    // AUDI_CAMPO ("Rol 7 (Analistas): Nombre"); assignment rows target the user.
+    public const string RolCreado = "ROL_CREADO";
+    public const string RolEditado = "ROL_EDITADO";
+    public const string RolDesactivado = "ROL_DESACTIVADO";
+    public const string RolReactivado = "ROL_REACTIVADO";
+    public const string RolEliminado = "ROL_ELIMINADO";
+    public const string RolAsignado = "ROL_ASIGNADO";
+    public const string RolRetirado = "ROL_RETIRADO";
 
     private static readonly IReadOnlyDictionary<string, string> Etiquetas = new Dictionary<string, string>
     {
@@ -36,7 +43,14 @@ public static class AuditoriaTipos
         [AsignacionAps] = "Asignación de APS",
         [PoliticaClave] = "Política de contraseñas",
         [SuperAdminOtorgado] = "Perfil superadministrador otorgado",
-        [SuperAdminRetirado] = "Perfil superadministrador retirado"
+        [SuperAdminRetirado] = "Perfil superadministrador retirado",
+        [RolCreado] = "Rol creado",
+        [RolEditado] = "Rol editado",
+        [RolDesactivado] = "Rol desactivado",
+        [RolReactivado] = "Rol reactivado",
+        [RolEliminado] = "Rol eliminado",
+        [RolAsignado] = "Rol asignado al usuario",
+        [RolRetirado] = "Rol retirado del usuario"
     };
 
     public static IReadOnlyList<string> Todos { get; } = Etiquetas.Keys.ToList();
