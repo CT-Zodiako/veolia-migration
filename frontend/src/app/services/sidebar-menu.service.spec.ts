@@ -63,6 +63,22 @@ describe('SidebarMenuService', () => {
     expect(service.buildMenuGroups(tree, new Set([200, 204]))[0].children.map((c) => c.path)).toEqual(['/usuarios']);
   });
 
+  // F1 (odd/tasks/roles.md T2b/T4, S5): AUGE_MENU 206 "Roles" under 200 "Configuración", next to 204 "Usuarios"
+  // (Database/SeguridadAccesos T2b script), opens the /roles screen; only holders of 206 see it.
+  it('maps menu 206 to the Roles route under Configuración', () => {
+    const tree = [{ id: 200, label: 'Configuración', children: [{ id: 204, label: 'Usuarios' }, { id: 206, label: 'Roles' }] }];
+
+    const groups = service.buildMenuGroups(tree, new Set([200, 204, 206]));
+
+    expect(groups.map((g) => g.label)).toEqual(['Configuración']);
+    expect(groups[0].children).toEqual([
+      { label: 'Usuarios', path: '/usuarios', icon: 'users' },
+      { label: 'Roles', path: '/roles', icon: 'users' }
+    ]);
+    expect(collectRoutePaths(routes).has('/roles')).toBe(true);
+    expect(service.buildMenuGroups(tree, new Set([200, 204]))[0].children.map((c) => c.path)).toEqual(['/usuarios']);
+  });
+
   it('only shows options the user is permitted to see', () => {
     const tree = [
       {

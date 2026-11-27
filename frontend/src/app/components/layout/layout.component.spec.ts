@@ -5,6 +5,9 @@ import { Subject, of, throwError } from 'rxjs';
 import { MessageService } from 'primeng/api';
 import { LayoutComponent } from './layout.component';
 import { AuthService } from '../../services/auth.service';
+import { routes } from '../../app.routes';
+import { AuthGuard } from '../../guards/auth.guard';
+import { RolesComponent } from '../roles/roles.component';
 
 // Legacy: front-tarificador/src/App.vue (menu built on mount, App.vue:79-82),
 // service/MenuService.js (getMenu filters the static tree by getUserMenu MENU_IDs, MenuService.js:652-696),
@@ -101,6 +104,8 @@ describe('LayoutComponent (legacy App.vue + MenuService.js)', () => {
     ['/logs-acceso', 'Logs de Acceso'],
     // superadmin-panel S1: Panel, superadmin landing page.
     ['/panel', 'Panel'],
+    // F1 (odd/tasks/roles.md T4, S5): Configuración › Roles, admin screen.
+    ['/roles', 'Roles'],
     ['/cssaprovechamiento', 'SUI 853 - Estimación CSS'],
     ['/cargueResiduos', 'SUI 853 - Cargue Residuos'],
     ['/informesGenerados', 'SUI 853 - Cargue Facturación'],
@@ -109,6 +114,19 @@ describe('LayoutComponent (legacy App.vue + MenuService.js)', () => {
   ])('top-bar title for %s is "%s"', (url, title) => {
     const { component } = setup({ url });
     expect(component.getPageTitle()).toBe(title);
+  });
+
+  // F1 (odd/tasks/roles.md T4, S1 RF-F1-10): /roles lives in the authenticated shell and is protected like
+  // /usuarios (the API answers 403 to non-admins); the sidebar entry comes from AUGE_MENU, not from the routes.
+  it('serves /roles in the authenticated shell with the same guards as /usuarios', async () => {
+    const shell = routes.find((r) => r.path === '' && r.children)!;
+    const roles = shell.children!.find((r) => r.path === 'roles')!;
+    const usuarios = shell.children!.find((r) => r.path === 'usuarios')!;
+
+    expect(shell.canActivate).toContain(AuthGuard);
+    expect(roles).toBeDefined();
+    expect(roles.canActivate).toEqual(usuarios.canActivate);
+    expect(await roles.loadComponent!()).toBe(RolesComponent);
   });
 
   // No legacy equivalent (pinned): sidebar header shows the session system name.

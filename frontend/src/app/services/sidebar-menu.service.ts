@@ -55,6 +55,8 @@ export class SidebarMenuService {
     { label: 'APS', path: '/aps', icon: 'settings', keywords: ['aps'], menuId: 201 },
     { label: 'Empresas', path: '/empresas', icon: 'building-2', keywords: ['empresa', 'empresas'], menuId: 202 },
     { label: 'Usuarios', path: '/usuarios', icon: 'users', keywords: ['usuario', 'usuarios'], menuId: 204 },
+    // F1 (odd/tasks/roles.md T2b/T4): AUGE_MENU 206 "Roles" under Configuración, created by the T2b script (b4c6a3b).
+    { label: 'Roles', path: '/roles', icon: 'users', keywords: ['roles'], menuId: 206 },
     // F2 (odd/tasks/seguridad.md S2): AUGE_MENU 205 creado por Database/SeguridadAccesos/F2-T2-MENU_MODULO_SEGURIDAD.sql.
     { label: 'Módulo de Seguridad', path: '/seguridad', icon: 'sliders-horizontal', keywords: ['modulo de seguridad'], menuId: 205 },
     { label: 'Cálculo Tarifas', path: '/calculo', icon: 'calculator', keywords: ['calculo', 'tarifa', 'costos'], menuId: 401 },

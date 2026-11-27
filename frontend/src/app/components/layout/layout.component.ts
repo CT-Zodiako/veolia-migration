@@ -209,6 +209,7 @@ export class LayoutComponent implements OnInit {
       case '/asignacion-sistema': return 'Asignación de Sistemas';
       case '/menu-usuario': return 'Asignación de Menú';
       case '/seguridad': return 'Módulo de Seguridad';
+      case '/roles': return 'Roles';
       case '/panel': return 'Panel';
       case '/logs-acceso': return 'Logs de Acceso';
       case '/auditoria': return 'Auditoría';

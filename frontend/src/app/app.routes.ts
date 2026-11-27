@@ -78,6 +78,8 @@ export const routes: Routes = [
       { path: 'menu-usuario', component: MenuxUsuarioComponent },
       // F2 Módulo de Seguridad (AUGE_MENU 205); the API only answers admins (menu 204).
       { path: 'seguridad', loadComponent: () => import('./components/seguridad/modulo-seguridad.component').then(m => m.ModuloSeguridadComponent) },
+      // F1 Roles (odd/tasks/roles.md T4): protected like /usuarios; the API only answers admins (menu 204, 403 otherwise).
+      { path: 'roles', loadComponent: () => import('./components/roles/roles.component').then(m => m.RolesComponent) },
       // superadmin-panel (S1, S5): usage dashboard, landing page of Superadministrador; superadmin only, also checked by the API (403).
       { path: 'panel', canActivate: [SuperAdminGuard], loadComponent: () => import('./components/superadmin-panel/superadmin-panel.component').then(m => m.SuperadminPanelComponent) },
       // F4 Logs de acceso: superadmin only (session flag, not AUGE_MENU); the API also answers 403 to anyone else.
