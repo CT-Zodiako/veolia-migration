@@ -116,7 +116,9 @@ WHERE us.USUA_ID = :sisuId
 ORDER BY s.SIST_NOMBRE";
         var rows = await connection.QueryAsync(new CommandDefinition(sql,
             new { sisuId = validation.SisuIdIntento!.Value }, cancellationToken: cancellationToken));
-        return new(rows.Select(ToDictionaryObject).ToList());
+        // T4 (doble-factor): who passed, so the controller binds the second-factor step to that user.
+        return new(rows.Select(ToDictionaryObject).ToList(), null, validation.SisuIdIntento,
+            validation.User.TryGetValue("SISU_CORREO", out var correoGuardado) ? correoGuardado as string : null);
     }
 
     public async Task<IReadOnlyList<object>?> ValidateCredentialsAsync(string correo, string pass, CancellationToken cancellationToken)
