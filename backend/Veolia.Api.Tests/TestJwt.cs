@@ -51,6 +51,9 @@ internal static class TestJwt
         return $"{header}.{payload}.signature";
     }
 
+    /// <summary>Any payload signed with the session key (T4: forged pending / proof tokens).</summary>
+    internal static string SignPayload(string payloadJson) => Sign(payloadJson);
+
     private static string BuildPayload(long sisuId, int idSistema, long? exp)
         => exp is null
             ? $"{{\"SISU_ID\":{sisuId},\"idSistema\":{idSistema},\"jti\":\"{Guid.NewGuid():N}\"}}"

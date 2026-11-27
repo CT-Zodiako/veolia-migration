@@ -19,7 +19,7 @@ namespace Veolia.Api.Modules.Auth;
 /// clave, menú por permisos, asignaciones de APS/sistemas por usuario, perfil
 /// superadministrador (F6), política de contraseñas del Módulo de Seguridad (F2), logs de acceso (F4),
 /// auditoría de cambios (F5), panel de superadministración (superadmin-panel T2), roles (F1, odd/tasks/roles.md T3)
-/// y el núcleo del doble factor (F3, odd/tasks/doble-factor.md T3) backed by the Oracle store. The module owns its controllers, repositories, contracts,
+/// y el doble factor (F3, odd/tasks/doble-factor.md T3 núcleo, T4 pasos del login) backed by the Oracle store. The module owns its controllers, repositories, contracts,
 /// contract mapper and DI registration.
 /// </summary>
 public static class AuthModule
@@ -47,6 +47,8 @@ public static class AuthModule
             .Validate(o => o.EsValida(), "SegundoFactor:IntentosMaximos, VentanaIntentosMinutos and BloqueoMinutos must be at least 1.");
         services.AddScoped<ISegundoFactorRepository, SegundoFactorRepository>();
         services.AddScoped<ISegundoFactorService, SegundoFactorService>();
+        // T4: login attempts between the password and the session (pending token → proof), one per process.
+        services.AddSingleton<SegundoFactorSesiones>();
         // The panel's "today" (local wall clock, same time zone as the database timestamps).
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<AuthContractMapper>();
