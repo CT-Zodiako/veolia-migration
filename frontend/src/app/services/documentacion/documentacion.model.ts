@@ -36,6 +36,7 @@ export const CATEGORIA_FAQ = 'Preguntas frecuentes';
 /** Orden en que la página muestra los módulos. */
 export const CATEGORIAS_DOCUMENTACION = [
   'Primeros pasos',
+  'Seguridad',
   'Configuración',
   'Cálculo de Tarifas',
   'Suministros',
@@ -45,6 +46,7 @@ export const CATEGORIAS_DOCUMENTACION = [
   'Reliquidaciones',
   'SUI 853',
   'PGIRS',
+  'Superadministrador',
   CATEGORIA_FAQ
 ] as const;
 

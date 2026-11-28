@@ -7,6 +7,7 @@ import { ArticuloDocumentacion, AyudaService, CATEGORIA_FAQ } from '../../servic
 /** Ícono PrimeIcons por módulo; las categorías nuevas caen en `pi-book`. */
 const ICONOS_CATEGORIA: Record<string, string> = {
   'Primeros pasos': 'pi-play',
+  'Seguridad': 'pi-shield',
   'Configuración': 'pi-cog',
   'Cálculo de Tarifas': 'pi-calculator',
   'Suministros': 'pi-box',
@@ -15,7 +16,8 @@ const ICONOS_CATEGORIA: Record<string, string> = {
   'Proyecciones': 'pi-chart-line',
   'Reliquidaciones': 'pi-sync',
   'SUI 853': 'pi-upload',
-  'PGIRS': 'pi-sitemap'
+  'PGIRS': 'pi-sitemap',
+  'Superadministrador': 'pi-lock'
 };
 
 const BUSQUEDAS_POPULARES = ['Cargue', 'Comparar costo', 'Modo oscuro', 'Formatos SUI'];

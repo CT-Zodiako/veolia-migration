@@ -73,3 +73,79 @@ describe('Contenido del Centro de documentación', () => {
     expect(DOCUMENTACION.filter(a => /simulad/i.test(textoDe(a))).map(a => a.titulo)).toEqual([]);
   });
 });
+
+// Ayuda de las funciones de seguridad (odd/tasks/seguridad.md RT-5; roles.md, doble-factor.md, superadmin-panel.md).
+describe('Contenido del Centro de documentación: seguridad', () => {
+  const PARA_TODOS = [
+    'Activar la verificación en dos pasos',
+    'Ingresar con el código de tu app autenticadora',
+    'Guardar y usar los códigos de recuperación',
+    'Si perdiste o cambiaste el celular',
+    'Crear una contraseña segura'
+  ];
+  const PARA_ADMINISTRADORES = [
+    'Crear y administrar roles',
+    'Editar roles con la matriz de menús',
+    'Asignar roles a un usuario',
+    'Restablecer el doble factor de un usuario'
+  ];
+  const PARA_SUPERADMINISTRADORES = [
+    'Qué ve y qué hace un superadministrador',
+    'Consultar el Panel de uso',
+    'Consultar los logs de acceso',
+    'Consultar la auditoría de cambios',
+    'Gestionar los superadministradores',
+    'Configurar la política de contraseñas'
+  ];
+  const TODOS = [...PARA_TODOS, ...PARA_ADMINISTRADORES, ...PARA_SUPERADMINISTRADORES];
+
+  const articulo = (titulo: string) => DOCUMENTACION.find(a => a.titulo === titulo);
+  const articulos = () => TODOS.map(articulo).filter((a): a is ArticuloDocumentacion => !!a);
+
+  it('publishes the Seguridad and Superadministrador sections with their articles', () => {
+    expect(CATEGORIAS_DOCUMENTACION).toContain('Seguridad');
+    expect(CATEGORIAS_DOCUMENTACION).toContain('Superadministrador');
+    expect(PARA_TODOS.filter(t => articulo(t)?.categoria !== 'Seguridad')).toEqual([]);
+    expect(PARA_SUPERADMINISTRADORES.filter(t => articulo(t)?.categoria !== 'Superadministrador')).toEqual([]);
+  });
+
+  it('puts the administrator articles in Configuración, next to Usuarios', () => {
+    expect(PARA_ADMINISTRADORES.filter(t => articulo(t)?.categoria !== 'Configuración')).toEqual([]);
+  });
+
+  it('gives every security article a summary and a step-by-step guide', () => {
+    expect(TODOS.filter(t => !articulo(t))).toEqual([]);
+    const incompletos = articulos().filter(a => !a.contenido.trim() || !a.pasos?.length || a.pasos.some(p => !p.trim()));
+    expect(incompletos.map(a => a.titulo)).toEqual([]);
+  });
+
+  it('links the administrator and password articles to their real screens', () => {
+    expect(articulo('Crear y administrar roles')?.ruta).toBe('/roles');
+    expect(articulo('Editar roles con la matriz de menús')?.ruta).toBe('/roles');
+    expect(articulo('Asignar roles a un usuario')?.ruta).toBe('/usuarios');
+    expect(articulo('Restablecer el doble factor de un usuario')?.ruta).toBe('/usuarios');
+    expect(articulo('Crear una contraseña segura')?.ruta).toBe('/cambiar-clave');
+  });
+
+  // Un superadministrador no puede abrir /documentacion (perfil exclusivo, seguridad.md S6) y cualquier otro
+  // usuario que toque "Ir a la pantalla" en esas pantallas vuelve a Inicio: los artículos no llevan enlace.
+  it('gives the superadmin articles no "Ir a la pantalla" link', () => {
+    expect(PARA_SUPERADMINISTRADORES.filter(t => articulo(t)?.ruta !== undefined)).toEqual([]);
+  });
+
+  it('states the rules users and administrators rely on', () => {
+    const texto = (titulo: string) => (articulo(titulo) ? textoDe(articulo(titulo)!) : '');
+    expect(texto('Activar la verificación en dos pasos')).toMatch(/Google Authenticator/);
+    expect(texto('Activar la verificación en dos pasos')).toMatch(/Microsoft Authenticator/);
+    expect(texto('Ingresar con el código de tu app autenticadora')).toMatch(/5 códigos incorrectos.*5 minutos/);
+    expect(texto('Si perdiste o cambiaste el celular')).toMatch(/administrador.*restablezca/);
+    expect(texto('Asignar roles a un usuario')).toMatch(/Retirar un rol nunca quita los permisos directos/);
+    expect(texto('Restablecer el doble factor de un usuario')).toMatch(/tu propia cuenta/);
+    expect(texto('Gestionar los superadministradores')).toMatch(/al menos dos superadministradores/);
+  });
+
+  it('contains no e-mail addresses', () => {
+    const conCorreo = articulos().filter(a => /[\w.+-]+@[\w-]+\.[\w.]+/.test(textoDe(a)));
+    expect(conCorreo.map(a => a.titulo)).toEqual([]);
+  });
+});
