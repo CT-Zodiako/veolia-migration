@@ -35,6 +35,20 @@ public sealed class SegundoFactorCifradoTests
         Assert.Equal(Secreto, cifrado.Descifrar(almacenado, sisuId: 42));
     }
 
+    // T3b (L11): an empty secret would encrypt to a value Descifrar refuses as too short; it is rejected up front.
+    [Fact]
+    public void Cifrar_EmptySecret_IsRejected()
+    {
+        var cifrado = new SegundoFactorCifrado(SegundoFactorTestHost.Clave);
+
+        var error = Assert.Throws<ArgumentException>(() => cifrado.Cifrar([], 42));
+
+        Assert.Equal("secreto", error.ParamName);
+        Assert.StartsWith("The second-factor secret cannot be empty.", error.Message, StringComparison.Ordinal);
+        // PRESERVE: a one-byte secret still round-trips.
+        Assert.Equal([7], cifrado.Descifrar(cifrado.Cifrar([7], 42), 42));
+    }
+
     [Fact]
     public void Cifrar_UsesARandomNonceEveryTime()
     {

@@ -67,8 +67,14 @@ public sealed class SegundoFactorCifrado
         this.clave = clave.ToArray();
     }
 
+    /// <summary>Encrypts a TOTP secret; an empty one is refused (it would store a value <see cref="Descifrar"/> rejects).</summary>
     public string Cifrar(ReadOnlySpan<byte> secreto, long sisuId)
     {
+        if (secreto.IsEmpty)
+        {
+            throw new ArgumentException("The second-factor secret cannot be empty.", nameof(secreto));
+        }
+
         var datos = new byte[NonceBytes + secreto.Length + TagBytes];
         var nonce = datos.AsSpan(0, NonceBytes);
         RandomNumberGenerator.Fill(nonce);

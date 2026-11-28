@@ -136,7 +136,7 @@ public sealed record CodigoRecuperacionFila(long Id, string Hash, bool Usado);
 /// <summary>
 /// Store of AUGE_SEGUNDOFACTOR and AUGE_CODIGORECUPERACION (TARIFICADOR synonyms). Every change runs in
 /// <see cref="EnTransaccionAsync{T}"/>: one transaction that first locks the user's row
-/// (<c>SELECT … FOR UPDATE</c>), so attempts, last step and recovery codes of one user are serialized.
+/// (<c>SELECT … FOR UPDATE WAIT 5</c>), so attempts, last step and recovery codes of one user are serialized.
 /// </summary>
 public interface ISegundoFactorRepository
 {
@@ -148,7 +148,9 @@ public interface ISegundoFactorRepository
 
     /// <summary>
     /// Locks and reads the user's row (null if none), runs <paramref name="operacion"/> and commits when it
-    /// returns; an exception rolls everything back.
+    /// returns; an exception rolls everything back. A row held by another request for more than the bounded wait
+    /// throws <see cref="Veolia.Api.Exceptions.ConflictException"/> (retryable, HTTP 409) before the operation runs.
+    /// Only the first-enrolment race (ORA-00001 on PK_AUGE_SEGUNDOFACTOR after reading no row) is retried, once.
     /// </summary>
     Task<T> EnTransaccionAsync<T>(long sisuId, Func<ISegundoFactorTransaccion, SegundoFactorFila?, Task<T>> operacion, CancellationToken cancellationToken);
 }
@@ -173,7 +175,7 @@ public interface ISegundoFactorTransaccion
 
     Task<IReadOnlyList<CodigoRecuperacionFila>> LeerCodigosAsync();
 
-    /// <summary>Marks one unused code as used (RF-F3-6).</summary>
+    /// <summary>Marks one unused code as used (RF-F3-6); throws (rolling back) unless exactly that row changed.</summary>
     Task MarcarCodigoUsadoAsync(long codigoId);
 
     /// <summary>Deletes the user's codes and inserts the new hashes (RF-F3-3, RF-F3-7).</summary>

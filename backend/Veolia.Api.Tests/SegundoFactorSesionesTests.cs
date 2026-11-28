@@ -127,6 +127,37 @@ public sealed class SegundoFactorSesionesTests(AuthApiSmokeFactory factory) : IC
         Assert.Equal(300, SegundoFactorSesiones.VigenciaSegundos);
     }
 
+    // T3b: a step read while still pending cannot be completed once the pending window is over (a slow code check
+    // must not turn an expired attempt into a proof); the expired attempt stays unusable afterwards.
+    [Fact]
+    public void Completar_AfterThePendingWindow_GivesNoProof()
+    {
+        var (sesiones, reloj) = Nuevas();
+        var token = sesiones.IniciarPaso(101, "ana@veolia.com", false);
+        var paso = sesiones.LeerPaso(token)!;
+
+        reloj.Avanzar(SegundoFactorSesiones.Vigencia);
+
+        Assert.Null(sesiones.Completar(paso));
+        Assert.Null(sesiones.LeerPaso(token));
+        reloj.Avanzar(TimeSpan.FromSeconds(-1));
+        Assert.Null(sesiones.Completar(paso));
+    }
+
+    // PRESERVE: one tick before the end of the pending window the step still completes into a live proof.
+    [Fact]
+    public void Completar_JustBeforeThePendingWindowEnds_GivesAProof()
+    {
+        var (sesiones, reloj) = Nuevas();
+        var paso = sesiones.LeerPaso(sesiones.IniciarPaso(101, "ana@veolia.com", false))!;
+
+        reloj.Avanzar(SegundoFactorSesiones.Vigencia - TimeSpan.FromTicks(1));
+        var comprobante = sesiones.Completar(paso);
+
+        Assert.NotNull(comprobante);
+        Assert.True(sesiones.ConsumirComprobante(comprobante, 101));
+    }
+
     // Defence in depth: even a token carrying the purpose claim AND a valid session signature with session claims
     // is refused by the session middleware.
     [Fact]

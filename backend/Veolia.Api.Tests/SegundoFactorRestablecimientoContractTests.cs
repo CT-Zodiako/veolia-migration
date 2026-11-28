@@ -332,7 +332,7 @@ public sealed class SegundoFactorRestablecimientoContractTests(AuthApiSmokeFacto
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(
             [
-                "SELECT SISU_ID, SEFA_SECRETO, SEFA_ESTADO, SEFA_ULTIMO_PASO, SEFA_INTENTOS_FALLIDOS, SEFA_FECHA_ULTIMO_FALLO, SEFA_BLOQUEADO_HASTA FROM AUGE_SEGUNDOFACTOR WHERE SISU_ID = :sisuId FOR UPDATE",
+                "SELECT SISU_ID, SEFA_SECRETO, SEFA_ESTADO, SEFA_ULTIMO_PASO, SEFA_INTENTOS_FALLIDOS, SEFA_FECHA_ULTIMO_FALLO, SEFA_BLOQUEADO_HASTA FROM AUGE_SEGUNDOFACTOR WHERE SISU_ID = :sisuId FOR UPDATE WAIT 5",
                 SuperAdminProteccion.ObjetivoSql,
                 "DELETE FROM AUGE_CODIGORECUPERACION WHERE SISU_ID = :sisuId",
                 "DELETE FROM AUGE_SEGUNDOFACTOR WHERE SISU_ID = :sisuId"

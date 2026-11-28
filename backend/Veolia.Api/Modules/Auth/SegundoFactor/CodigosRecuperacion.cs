@@ -41,14 +41,24 @@ public static class CodigosRecuperacion
     public static string Hash(string codigo)
         => BCrypt.Net.BCrypt.HashPassword(Normalizar(codigo) ?? throw new ArgumentException("Invalid recovery code format.", nameof(codigo)), workFactor: FactorTrabajoBcrypt);
 
-    /// <summary>bcrypt check of a normalized code; a malformed stored hash is a mismatch, never an exception.</summary>
+    /// <summary>
+    /// bcrypt check of a normalized code. A null, empty or otherwise malformed stored hash (bad version, rounds, salt
+    /// length or characters) is a mismatch, never an exception: BCrypt.Net reports those as SaltParseException,
+    /// ArgumentException (null, empty, out of range), FormatException or IndexOutOfRangeException.
+    /// </summary>
     public static bool Verificar(string normalizado, string hash)
     {
+        if (string.IsNullOrEmpty(normalizado) || string.IsNullOrWhiteSpace(hash))
+        {
+            return false;
+        }
+
         try
         {
             return BCrypt.Net.BCrypt.Verify(normalizado, hash);
         }
-        catch (BCrypt.Net.SaltParseException)
+        catch (Exception ex) when (ex is BCrypt.Net.SaltParseException or BCrypt.Net.HashInformationException or ArgumentException
+            or FormatException or IndexOutOfRangeException or OverflowException)
         {
             return false;
         }

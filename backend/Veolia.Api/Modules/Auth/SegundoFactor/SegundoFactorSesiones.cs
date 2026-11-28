@@ -94,7 +94,8 @@ public sealed class SegundoFactorSesiones(IConfiguration configuration, TimeProv
 
     /// <summary>
     /// Marks the attempt completed once and returns the proof token; null when the attempt is no longer pending
-    /// (another request completed it first).
+    /// (another request completed it first) or its pending window is over (T3b: a step read in time but checked after
+    /// <see cref="Vigencia"/> gives no proof; the expired attempt is dropped).
     /// </summary>
     public string? Completar(PasoSegundoFactor paso)
     {
@@ -104,6 +105,12 @@ public sealed class SegundoFactorSesiones(IConfiguration configuration, TimeProv
         }
 
         var ahora = reloj.GetUtcNow();
+        if (ahora >= actual.Expira)
+        {
+            intentos.TryRemove(new KeyValuePair<string, Intento>(paso.Intento, actual));
+            return null;
+        }
+
         if (!intentos.TryUpdate(paso.Intento, new Intento(paso.SisuId, Fase.Completado, ahora.Add(Vigencia)), actual))
         {
             return null;

@@ -1,8 +1,13 @@
 using System.Collections.Concurrent;
 using System.Data;
+using System.Reflection;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Oracle.ManagedDataAccess.Client;
+using Veolia.Api.Exceptions;
 using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Infrastructure.Data;
 using Veolia.Api.Modules.Auth;
@@ -57,7 +62,8 @@ public sealed class SegundoFactorRepositoryTests
 
         Assert.Equal("ok", resultado);
         Assert.Equal(new SegundoFactorFila(42, Secreto, 1, 5, 0, null, null), leida);
-        Assert.Equal(SelectSql + " FOR UPDATE", Assert.Single(db.Commands).Sql);
+        // T3b: the row lock waits at most 5 s (bcrypt may run under a concurrent holder's lock).
+        Assert.Equal(SelectSql + " FOR UPDATE WAIT 5", Assert.Single(db.Commands).Sql);
         Assert.Equal(["begin", "commit"], db.TransactionEvents);
         Assert.All(db.CommandTransactions, t => Assert.NotNull(t));
     }
@@ -184,15 +190,15 @@ public sealed class SegundoFactorRepositoryTests
         Assert.All(db.CommandTransactions, t => Assert.NotNull(t));
     }
 
-    // Two first enrolments race on the missing row: the loser's INSERT hits ORA-00001; the whole operation is
-    // rolled back and run once more in a new transaction, where the row is found and locked.
+    // Two first enrolments race on the missing row: the loser's INSERT hits ORA-00001 on PK_AUGE_SEGUNDOFACTOR; the whole
+    // operation is rolled back and run once more in a new transaction, where the row is found and locked.
     [Fact]
     public async Task EnTransaccion_ConcurrentFirstInsert_Ora00001_RetriesOnceInANewTransaction()
     {
         var inserts = 0;
         var db = new AudRecConnection
         {
-            FailWith = sql => sql.StartsWith("INSERT INTO AUGE_SEGUNDOFACTOR", StringComparison.Ordinal) && inserts++ == 0 ? SuperAdminRepositoryFailClosedTests.MakeOra(1) : null
+            FailWith = sql => sql.StartsWith("INSERT INTO AUGE_SEGUNDOFACTOR", StringComparison.Ordinal) && inserts++ == 0 ? OraClaveUnica("VEOLIA_SEG.PK_AUGE_SEGUNDOFACTOR") : null
         }.Responder("FROM AUGE_SEGUNDOFACTOR", new DataTable(), Fila(0m, null, 0m, null, null));
         var filas = new List<SegundoFactorFila?>();
 
@@ -218,12 +224,112 @@ public sealed class SegundoFactorRepositoryTests
     [Fact]
     public async Task EnTransaccion_Ora00001Twice_Propagates()
     {
-        var db = new AudRecConnection { FailWith = sql => sql.StartsWith("INSERT", StringComparison.Ordinal) ? SuperAdminRepositoryFailClosedTests.MakeOra(1) : null };
+        var db = new AudRecConnection { FailWith = sql => sql.StartsWith("INSERT", StringComparison.Ordinal) ? OraClaveUnica("VEOLIA_SEG.PK_AUGE_SEGUNDOFACTOR") : null };
 
-        await Assert.ThrowsAsync<Oracle.ManagedDataAccess.Client.OracleException>(() =>
+        await Assert.ThrowsAsync<OracleException>(() =>
             Repositorio(db).EnTransaccionAsync(42, async (u, _) => { await u.InsertarPendienteAsync(Secreto); return 0; }, default));
 
         Assert.Equal(["begin", "rollback", "begin", "rollback"], db.TransactionEvents);
+    }
+
+    // T3b (L11): only the first-insert race on AUGE_SEGUNDOFACTOR is retried; any other unique violation (another
+    // constraint, no constraint name, or the enrolment PK when the row already existed) propagates after one rollback.
+    [Theory]
+    [InlineData("VEOLIA_SEG.PK_AUGE_CODIGORECUPERACION")]
+    [InlineData("VEOLIA_SEG.UQ_OTRA_RESTRICCION")]
+    [InlineData("VEOLIA_SEG.PK_AUGE_SEGUNDOFACTOR_HIST")]
+    [InlineData(null)]
+    public async Task EnTransaccion_Ora00001_OnAnotherConstraint_PropagatesWithoutRetry(string? restriccion)
+    {
+        var error = restriccion is null ? SuperAdminRepositoryFailClosedTests.MakeOra(1) : OraClaveUnica(restriccion);
+        var db = new AudRecConnection { FailWith = sql => sql.StartsWith("INSERT", StringComparison.Ordinal) ? error : null };
+        var ejecuciones = 0;
+
+        var lanzada = await Assert.ThrowsAsync<OracleException>(() => Repositorio(db).EnTransaccionAsync(42, async (u, fila) =>
+        {
+            ejecuciones++;
+            await u.InsertarPendienteAsync(Secreto);
+            await u.ReemplazarCodigosAsync(["$2a$10$n1"]);
+            return 0;
+        }, default));
+
+        Assert.Same(error, lanzada);
+        Assert.Equal(1, ejecuciones);
+        Assert.Equal(["begin", "rollback"], db.TransactionEvents);
+    }
+
+    [Fact]
+    public async Task EnTransaccion_Ora00001_OnTheEnrolmentPk_WhenTheRowWasLocked_PropagatesWithoutRetry()
+    {
+        var error = OraClaveUnica("VEOLIA_SEG.PK_AUGE_SEGUNDOFACTOR");
+        var db = new AudRecConnection { FailWith = sql => sql.StartsWith("INSERT INTO AUGE_SEGUNDOFACTOR", StringComparison.Ordinal) ? error : null }
+            .Responder("FROM AUGE_SEGUNDOFACTOR", Fila(0m, null, 0m, null, null), Fila(0m, null, 0m, null, null));
+
+        Assert.Same(error, await Assert.ThrowsAsync<OracleException>(() =>
+            Repositorio(db).EnTransaccionAsync(42, async (u, _) => { await u.InsertarPendienteAsync(Secreto); return 0; }, default)));
+
+        Assert.Equal(["begin", "rollback"], db.TransactionEvents);
+    }
+
+    public const string OcupadoMessage = "Otra operación del doble factor de este usuario está en curso. Intente de nuevo en unos segundos.";
+
+    // T3b (L11, L12): another request holds the user's row longer than the bounded wait (ORA-30006, or ORA-00054):
+    // a clear, retryable conflict instead of an unbounded wait or a raw Oracle error; nothing runs, nothing is retried.
+    [Theory]
+    [InlineData(30006)]
+    [InlineData(54)]
+    public async Task EnTransaccion_RowLockWaitExpires_IsAClearRetryableConflict(int numero)
+    {
+        var logger = new ListaLogger();
+        var db = new AudRecConnection { FailWith = sql => sql.EndsWith("FOR UPDATE WAIT 5", StringComparison.Ordinal) ? SuperAdminRepositoryFailClosedTests.MakeOra(numero) : null };
+        var ejecutada = false;
+
+        var error = await Assert.ThrowsAsync<ConflictException>(() => new SegundoFactorRepository(new AudRecFactory(db), logger, new OnceWarningLatch())
+            .EnTransaccionAsync(42, (_, _) => { ejecutada = true; return Task.FromResult(0); }, default));
+
+        Assert.Equal(OcupadoMessage, error.Message);
+        Assert.False(ejecutada);
+        Assert.Equal(SelectSql + " FOR UPDATE WAIT 5", Assert.Single(db.Commands).Sql);
+        Assert.Equal(["begin", "rollback"], db.TransactionEvents);
+        var aviso = Assert.Single(logger.Entradas);
+        Assert.Equal(LogLevel.Warning, aviso.Level);
+        Assert.Contains($"ORA-{numero:00000}", aviso.Message, StringComparison.Ordinal);
+        Assert.Contains("42", aviso.Message, StringComparison.Ordinal);
+    }
+
+    // PRESERVE: an Oracle error other than the lock wait on the lock statement still propagates unchanged.
+    [Fact]
+    public async Task EnTransaccion_OtherOracleErrorOnTheLock_Propagates()
+    {
+        var error = SuperAdminRepositoryFailClosedTests.MakeOra(3113);
+        var db = new AudRecConnection { FailWith = sql => sql.EndsWith("FOR UPDATE WAIT 5", StringComparison.Ordinal) ? error : null };
+
+        Assert.Same(error, await Assert.ThrowsAsync<OracleException>(() => Repositorio(db).EnTransaccionAsync(42, (_, _) => Task.FromResult(0), default)));
+        Assert.Equal(["begin", "rollback"], db.TransactionEvents);
+    }
+
+    // T3b (L12): marking a recovery code used must change exactly that row; otherwise the whole operation is rolled back,
+    // so a code is never accepted without being spent.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task MarcarCodigoUsado_RowNotChanged_FailsAndRollsBack(int filas)
+    {
+        var db = new AudRecConnection
+        {
+            FilasAfectadas = (sql, _) => sql.StartsWith("UPDATE AUGE_CODIGORECUPERACION", StringComparison.Ordinal) ? filas : 1
+        };
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Repositorio(db).EnTransaccionAsync(42, async (u, _) =>
+        {
+            await u.MarcarCodigoUsadoAsync(11);
+            await u.RegistrarAciertoAsync(null);
+            return 0;
+        }, default));
+
+        Assert.Equal($"The recovery code 11 of SISU_ID 42 was not marked as used ({filas} rows changed); the operation is rolled back.", error.Message);
+        Assert.DoesNotContain(db.Sqls, s => s.StartsWith("UPDATE AUGE_SEGUNDOFACTOR", StringComparison.Ordinal));
+        Assert.Equal(["begin", "rollback"], db.TransactionEvents);
     }
 
     [Fact]
@@ -265,6 +371,85 @@ public sealed class SegundoFactorRepositoryTests
         using var scope = provider.CreateScope();
 
         Assert.ThrowsAny<Microsoft.Extensions.Options.OptionsValidationException>(() => scope.ServiceProvider.GetRequiredService<ISegundoFactorService>());
+    }
+
+    // T3b (L11): a bad lockout configuration stops the API at startup, not at the first second-factor request.
+    [Theory]
+    [InlineData("IntentosMaximos", "0")]
+    [InlineData("VentanaIntentosMinutos", "0")]
+    [InlineData("BloqueoMinutos", "-1")]
+    public void Startup_InvalidLockoutOptions_FailsWithTheValidationMessage(string opcion, string valor)
+    {
+        using var factory = new OpcionesFactory(new Dictionary<string, string> { ["SegundoFactor:" + opcion] = valor });
+
+        var exception = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
+
+        var validacion = Buscar<Microsoft.Extensions.Options.OptionsValidationException>(exception);
+        Assert.NotNull(validacion);
+        Assert.Equal(typeof(SegundoFactorOpciones), validacion!.OptionsType);
+        Assert.Contains("SegundoFactor:IntentosMaximos, VentanaIntentosMinutos and BloqueoMinutos must be at least 1.", validacion.Failures);
+    }
+
+    // PRESERVE: explicit valid lockout options still start the API.
+    [Fact]
+    public async Task Startup_ValidLockoutOptions_Starts()
+    {
+        using var factory = new OpcionesFactory(new Dictionary<string, string>
+        {
+            ["SegundoFactor:IntentosMaximos"] = "3",
+            ["SegundoFactor:VentanaIntentosMinutos"] = "1",
+            ["SegundoFactor:BloqueoMinutos"] = "1"
+        });
+        using var client = factory.CreateClient();
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, (await client.GetAsync("/api/health")).StatusCode);
+    }
+
+    private static T? Buscar<T>(Exception? exception) where T : Exception
+    {
+        while (exception is not null)
+        {
+            if (exception is T encontrada)
+            {
+                return encontrada;
+            }
+
+            exception = exception is AggregateException { InnerExceptions.Count: > 0 } aggregate ? aggregate.InnerExceptions[0] : exception.InnerException;
+        }
+
+        return null;
+    }
+
+    private sealed class OpcionesFactory(Dictionary<string, string> valores) : WebApplicationFactory<Program>
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            builder.UseSetting("Auth:JwtSecret", TestJwt.Secret);
+            foreach (var (clave, valor) in valores)
+            {
+                builder.UseSetting(clave, valor);
+            }
+        }
+    }
+
+    // "ORA-00001: unique constraint (OWNER.NAME) violated", as the Oracle client reports it.
+    private static OracleException OraClaveUnica(string restriccion)
+    {
+        var mensaje = $"ORA-00001: unique constraint ({restriccion}) violated";
+        foreach (var constructor in typeof(OracleException).GetConstructors(BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance).OrderBy(c => c.GetParameters().Length))
+        {
+            var parametros = constructor.GetParameters();
+            if (parametros.Length == 5 && parametros[0].ParameterType == typeof(int) && parametros[4].ParameterType == typeof(int))
+            {
+                var ex = (OracleException)constructor.Invoke([1, mensaje, mensaje, mensaje, 0]);
+                if (ex.Number == 1 && ex.Message.Contains(mensaje, StringComparison.Ordinal))
+                {
+                    return ex;
+                }
+            }
+        }
+
+        throw new InvalidOperationException("No OracleException constructor carries the message.");
     }
 
     // F3-T2-SEGUNDO_FACTOR.sql header: LOAC_EVENTO VARCHAR2(30), LOAC_MOTIVO VARCHAR2(40); F5 audit types with labels.

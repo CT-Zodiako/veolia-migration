@@ -44,7 +44,9 @@ public static class AuthModule
         services.AddSingleton(sp => new SegundoFactorCifrado(SegundoFactorClave.Read(sp.GetRequiredService<IConfiguration>())));
         services.AddOptions<SegundoFactorOpciones>()
             .BindConfiguration(SegundoFactorOpciones.Seccion)
-            .Validate(o => o.EsValida(), "SegundoFactor:IntentosMaximos, VentanaIntentosMinutos and BloqueoMinutos must be at least 1.");
+            .Validate(o => o.EsValida(), "SegundoFactor:IntentosMaximos, VentanaIntentosMinutos and BloqueoMinutos must be at least 1.")
+            // T3b: a bad lockout configuration stops the API at startup, not at the first second-factor request.
+            .ValidateOnStart();
         services.AddScoped<ISegundoFactorRepository, SegundoFactorRepository>();
         services.AddScoped<ISegundoFactorService, SegundoFactorService>();
         // T4: login attempts between the password and the session (pending token → proof), one per process.
