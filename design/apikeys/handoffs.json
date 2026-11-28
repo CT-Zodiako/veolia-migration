@@ -3,13 +3,14 @@
   "chosen": "02-tarjetas-por-cliente.html",
   "handoffs": {
     "02-tarjetas-por-cliente.html": {
-      "status": "in_progress",
+      "status": "implemented",
       "queued": true,
       "sentAt": "2026-11-28T03:49:40.260Z",
       "startedAt": "2026-11-28T04:06:11.392Z",
-      "implementedAt": null,
+      "implementedAt": "2026-11-28T13:46:32.924Z",
       "feature": "odd/tasks/apikeys.md",
-      "note": "T4 en curso: pantalla /llaves-api en Angular (writer en background), backend T2+T3 y APItarifasOCI T5 en paralelo"
+      "note": "Llaves de API implementada (f7deb4d, 6b076d0, c5fb73c, 775d428) y probada de punta a punta contra APItarifasOCI: emitir → 200, revocar → 401 en <60 s",
+      "previewUrl": "http://localhost:4200/llaves-api"
     }
   }
 }
