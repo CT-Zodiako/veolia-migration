@@ -207,7 +207,9 @@ describe('SidebarMenuService superadmin group', () => {
           { label: 'Auditoría', path: '/auditoria', icon: 'shield' },
           { label: 'Superadministradores', path: '/superadministradores', icon: 'shield' },
           // T9 (S2, S6): the password policy screen moved here from Configuración.
-          { label: 'Módulo de Seguridad', path: '/seguridad', icon: 'shield' }
+          { label: 'Módulo de Seguridad', path: '/seguridad', icon: 'shield' },
+          // odd/tasks/apikeys.md T4 (S1): API keys of APItarifasOCI.
+          { label: 'Llaves de API', path: '/llaves-api', icon: 'shield' }
         ]
       }
     ]);

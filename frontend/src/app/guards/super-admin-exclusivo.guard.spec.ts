@@ -50,7 +50,8 @@ describe('SuperAdminExclusivoGuard (T8, S6)', () => {
 
   // T9 (S2, S6): /seguridad (Módulo de Seguridad) is part of the superadmin section.
   // RT-5: the Centro de documentación (static content, no API call) shows a superadmin only their own help.
-  it.each(['/panel', '/logs-acceso', '/auditoria', '/superadministradores', '/seguridad', '/cambiar-clave', '/documentacion'])(
+  // odd/tasks/apikeys.md T4 (S1): Llaves de API (/llaves-api) is part of the superadmin section.
+  it.each(['/panel', '/logs-acceso', '/auditoria', '/superadministradores', '/seguridad', '/llaves-api', '/cambiar-clave', '/documentacion'])(
     'lets a superadmin open %s (superadmin section, own password change and their help)',
     async (url) => {
       expect(await navegar(url, true)).toBe(url);
@@ -66,7 +67,7 @@ describe('SuperAdminExclusivoGuard (T8, S6)', () => {
 
   // Pinned (F6, S1): the superadmin section stays closed to everyone else (SuperAdminGuard sends them to Inicio).
   // T9: admins included, the Módulo de Seguridad too.
-  it.each(['/panel', '/logs-acceso', '/auditoria', '/superadministradores', '/seguridad'])(
+  it.each(['/panel', '/logs-acceso', '/auditoria', '/superadministradores', '/seguridad', '/llaves-api'])(
     'keeps %s closed to a non-superadmin',
     async (url) => {
       expect(await navegar(url, false)).toBe('/');

@@ -104,7 +104,8 @@ describe('Contenido del Centro de documentación: seguridad', () => {
     'Consultar los logs de acceso',
     'Consultar la auditoría de cambios',
     'Gestionar los superadministradores',
-    'Configurar la política de contraseñas'
+    'Configurar la política de contraseñas',
+    'Emitir y administrar las llaves de API'
   ];
   const TODOS = [...PARA_TODOS, ...PARA_ADMINISTRADORES, ...PARA_SUPERADMINISTRADORES];
 
@@ -144,7 +145,8 @@ describe('Contenido del Centro de documentación: seguridad', () => {
       'Consultar los logs de acceso': '/logs-acceso',
       'Consultar la auditoría de cambios': '/auditoria',
       'Gestionar los superadministradores': '/superadministradores',
-      'Configurar la política de contraseñas': '/seguridad'
+      'Configurar la política de contraseñas': '/seguridad',
+      'Emitir y administrar las llaves de API': '/llaves-api'
     });
   });
 
@@ -157,6 +159,12 @@ describe('Contenido del Centro de documentación: seguridad', () => {
     expect(texto('Asignar roles a un usuario')).toMatch(/Retirar un rol nunca quita los permisos directos/);
     expect(texto('Restablecer el doble factor de un usuario')).toMatch(/tu propia cuenta/);
     expect(texto('Gestionar los superadministradores')).toMatch(/al menos dos superadministradores/);
+    // odd/tasks/apikeys.md T4 (S3, S5, S8): shown once, expiry options, revocation delay, last use.
+    expect(texto('Emitir y administrar las llaves de API')).toMatch(/una sola vez/);
+    expect(texto('Emitir y administrar las llaves de API')).toMatch(/Sin vencimiento.*90 días.*1 año/);
+    expect(texto('Emitir y administrar las llaves de API')).toMatch(/hasta 1 minuto/);
+    expect(texto('Emitir y administrar las llaves de API')).toMatch(/Sin uso todavía/);
+    expect(texto('Qué ve y qué hace un superadministrador')).toMatch(/Llaves de API/);
   });
 
   it('contains no e-mail addresses', () => {
@@ -179,7 +187,7 @@ describe('Contenido del Centro de documentación: audiencia', () => {
       '¿Qué hago si perdí el celular con la app autenticadora?'
     ]);
     expect(lista.filter(a => a.categoria === 'Seguridad').length).toBe(DOCUMENTACION.filter(a => a.categoria === 'Seguridad').length);
-    expect(lista.filter(a => a.categoria === 'Superadministrador').length).toBe(6);
+    expect(lista.filter(a => a.categoria === 'Superadministrador').length).toBe(7);
   });
 
   it('hides the Superadministrador section from everyone else and keeps the rest', () => {

@@ -166,6 +166,7 @@ export class SidebarMenuService {
    * negative so it never collides with an AUGE_MENU id. T4 (S4): Auditoría (F5) and the grant screen (RF-F6-3).
    * superadmin-panel S1: "Panel" (usage dashboard) is the first entry, the landing page of the section.
    * T9 (S2, S6): "Módulo de Seguridad" (password policy, /seguridad) moved here from Configuración (AUGE_MENU 205).
+   * odd/tasks/apikeys.md T4 (S1): "Llaves de API" (/llaves-api), the API keys of APItarifasOCI.
    */
   gruposSuperAdmin(esSuperAdmin: boolean): MenuGroup[] {
     if (!esSuperAdmin) {
@@ -182,7 +183,8 @@ export class SidebarMenuService {
         { label: 'Logs de Acceso', path: '/logs-acceso', icon: 'shield' },
         { label: 'Auditoría', path: '/auditoria', icon: 'shield' },
         { label: 'Superadministradores', path: '/superadministradores', icon: 'shield' },
-        { label: 'Módulo de Seguridad', path: '/seguridad', icon: 'shield' }
+        { label: 'Módulo de Seguridad', path: '/seguridad', icon: 'shield' },
+        { label: 'Llaves de API', path: '/llaves-api', icon: 'shield' }
       ]
     }];
   }

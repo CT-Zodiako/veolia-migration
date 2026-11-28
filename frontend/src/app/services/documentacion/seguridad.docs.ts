@@ -250,7 +250,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       {
         titulo: 'Qué incluye la sección',
         parrafos: [
-          'Panel, Logs de Acceso, Auditoría, Superadministradores y Módulo de Seguridad. Además, puede cambiar su propia contraseña desde "Cambiar Clave".'
+          'Panel, Logs de Acceso, Auditoría, Superadministradores, Módulo de Seguridad y Llaves de API. Además, puede cambiar su propia contraseña desde "Cambiar Clave".'
         ]
       },
       {
@@ -389,6 +389,45 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       'Carácter especial es cualquier carácter que no sea letra ni número.',
       'Si la política no se pudo cargar, "Guardar" queda deshabilitado: tocá "Reintentar".',
       'Cada cambio de la política queda registrado en la auditoría.'
+    ]
+  },
+  // odd/tasks/apikeys.md T4 (S1, S3, S5, S8): llaves de API de APItarifasOCI.
+  {
+    categoria: 'Superadministrador',
+    audiencia: 'superadmin',
+    titulo: 'Emitir y administrar las llaves de API',
+    contenido: 'En Llaves de API emitís, reemplazás y revocás las llaves con las que los clientes externos (portal web, app móvil, consultoras) consultan APItarifasOCI. La llave completa se muestra una sola vez, al emitirla.',
+    ruta: '/llaves-api',
+    secciones: [
+      {
+        titulo: 'Qué muestra',
+        parrafos: [
+          'Una tarjeta por cliente con su llave vigente: el identificador (los primeros caracteres de la llave, por ejemplo ato_AbC1d2E3…), el estado (Activa, Vencida o Revocada), el vencimiento con una barra de vida, el último uso y quién la emitió. Debajo, el historial plegable con las llaves anteriores y el motivo de cada revocación.',
+          'Arriba aparecen los clientes que piden atención: un cambio de llave sin terminar, una llave que vence en 30 días o menos, o una llave vencida sin reemplazo.',
+          'Último uso es la última consulta que registró APItarifasOCI con esa llave; se actualiza cada pocos minutos. "Sin uso todavía" indica que el cliente aún no la usó.'
+        ]
+      },
+      {
+        titulo: 'Vencimiento',
+        parrafos: [
+          'Al emitir elegís Sin vencimiento, 90 días, 1 año (recomendado) o una fecha posterior a hoy. Al llegar esa fecha la llave deja de funcionar sola. Siempre la podés revocar antes, tenga o no vencimiento.'
+        ]
+      }
+    ],
+    pasos: [
+      'Tocá "Emitir llave", escribí el cliente o sistema que la va a usar y, si querés, una descripción con el contacto.',
+      'Elegí el vencimiento y tocá "Emitir llave".',
+      'En "Entregá la llave", tocá "Copiar" y enviala por un canal seguro (gestor de contraseñas compartido o mensaje cifrado al responsable técnico del cliente). Después tocá "Ya la copié".',
+      'Para cambiar la llave de un cliente, tocá "Reemplazar" en su tarjeta y emití la nueva: la anterior sigue funcionando y la tarjeta muestra "Cambio de llave en curso".',
+      'Cuando el cliente ya use la nueva, tocá "Revocar la anterior".',
+      'Para cortar el acceso de una llave, tocá "Revocar", escribí el motivo si querés y confirmá con "Revocar llave".'
+    ],
+    notas: [
+      'La llave completa se muestra una sola vez: Veolia guarda solo una huella (SHA-256). Si se pierde, revocala y emití otra.',
+      'No la envíes por correo, tickets, actas ni chats grupales. El cliente la guarda como variable de entorno o en su bóveda de secretos y la manda en el encabezado X-Api-Key de cada consulta.',
+      'Una llave nueva empieza a funcionar, y una revocada deja de funcionar, en hasta 1 minuto. La revocación no se puede deshacer.',
+      'Las llaves configuradas directamente en el servidor de APItarifasOCI siguen funcionando y no se administran desde esta pantalla.',
+      'Cada emisión y revocación queda registrada en la auditoría, sin la llave.'
     ]
   },
 

@@ -1,0 +1,616 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Llaves de API · 03 Asistente por pasos y tabla compacta</title>
+<style>
+
+/* Tokens: design/system.md (frontend/src/styles.css :root y .app-dark) */
+:root{
+  --color-bg-page:#f1f5f9;--color-bg-card:#ffffff;--color-bg-soft:#f8fafc;--color-border:#e2e8f0;--color-border-soft:#f1f5f9;
+  --color-bg-danger-soft:#fff2f2;--color-border-danger-soft:#ffcdcc;--color-bg-success-soft:#f0fdf4;--color-border-success-soft:#bbf7d0;
+  --color-text-primary:#0f172a;--color-text-body:#334155;--color-text-secondary:#64748b;--color-text-muted:#94a3b8;
+  --color-brand-strong:#780200;--color-brand-medium:#c40300;--color-brand-accent:#f10400;--color-text-success:#16a34a;
+  --shell-sidebar-bg:#0b1f3a;--shell-sidebar-bg-hover:#13294a;--shell-sidebar-bg-active:#1b3459;--shell-sidebar-border:rgba(255,255,255,0.08);
+  --shell-sidebar-text:#dbe4f0;--shell-sidebar-text-strong:#ffffff;--shell-sidebar-text-muted:#8a9bb5;--shell-sidebar-dot:#5f7392;
+  --shell-accent:#f10400;--shell-avatar-bg:#0b1f3a;--shell-avatar-text:#ffffff;
+  /* Borde de campos: el de verificacion-aps (--p-select-border-color, #cbd5e1) */
+  --campo-borde:#cbd5e1;
+}
+html.app-dark{
+  --color-bg-page:#0f172a;--color-bg-card:#1e293b;--color-bg-soft:#172033;--color-border:#334155;--color-border-soft:#1e293b;
+  --color-bg-danger-soft:#3f1212;--color-border-danger-soft:#5c2323;--color-bg-success-soft:#14291d;--color-border-success-soft:#1e4a2f;
+  --color-text-primary:#f1f5f9;--color-text-body:#cbd5e1;--color-text-secondary:#94a3b8;--color-text-muted:#64748b;
+  --color-brand-strong:#ffa5a3;--color-brand-medium:#ff6966;--color-brand-accent:#ff2a26;--color-text-success:#4ade80;
+  --shell-sidebar-border:rgba(255,255,255,0.1);--shell-avatar-bg:#1b3459;
+  --campo-borde:#64748b;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:var(--color-bg-page);color:var(--color-text-body);line-height:1.5;-webkit-font-smoothing:antialiased}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--color-brand-accent);outline-offset:2px}
+.ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+[hidden]{display:none!important}
+/* Shell (layout.component.css) */
+.sidebar{width:260px;background:var(--shell-sidebar-bg);border-right:1px solid var(--shell-sidebar-border);color:var(--shell-sidebar-text);display:flex;flex-direction:column;position:fixed;top:0;bottom:0;overflow-y:auto;z-index:20}
+.sidebar-header{padding:20px 16px 16px 20px;display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.wordmark{font-size:20px;font-weight:700;letter-spacing:.6px;color:var(--shell-sidebar-text-strong)}
+.sidebar-header p{font-size:13px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--shell-sidebar-text-strong);margin-top:8px}
+.sidebar-toggle{width:30px;height:30px;border-radius:8px;border:0;background:transparent;color:var(--shell-sidebar-text-muted);display:grid;place-items:center}
+.sidebar-toggle:hover{background:var(--shell-sidebar-bg-hover);color:var(--shell-sidebar-text-strong)}
+.sidebar-nav{flex:1;padding:4px 12px 12px}
+.menu-section{margin-bottom:8px}
+.menu-section-title{padding:14px 12px 6px;font-size:11px;font-weight:700;letter-spacing:1.2px;color:var(--shell-sidebar-text-muted)}
+.nav-item{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border:0;border-radius:8px;background:none;color:var(--shell-sidebar-text);text-decoration:none;font-size:14px;font-weight:500;text-align:left;margin-bottom:2px}
+.nav-item:hover{background:var(--shell-sidebar-bg-hover);color:var(--shell-sidebar-text-strong)}
+.nav-label{flex:1}
+.nav-arrow{width:12px;height:12px;color:var(--shell-sidebar-text-muted)}
+.nav-item.parent-active{background:var(--shell-sidebar-bg-active);color:var(--shell-sidebar-text-strong);font-weight:700;box-shadow:inset 3px 0 0 var(--shell-accent)}
+.parent-active .nav-arrow{color:var(--shell-sidebar-text-strong)}
+.submenu{padding:4px 0 6px}
+.submenu-item{display:flex;align-items:center;gap:12px;padding:8px 12px 8px 40px;border-radius:8px;color:var(--shell-sidebar-text);text-decoration:none;font-size:13px;margin-bottom:2px}
+.submenu-item:hover{background:var(--shell-sidebar-bg-hover);color:var(--shell-sidebar-text-strong)}
+.submenu-item.active{background:var(--shell-sidebar-bg-active);color:var(--shell-sidebar-text-strong);font-weight:700}
+.submenu-dot{width:5px;height:5px;border-radius:50%;background:var(--shell-sidebar-dot);flex-shrink:0}
+.submenu-item.active .submenu-dot{background:var(--shell-accent)}
+.sidebar-user{display:flex;align-items:center;gap:10px;margin:8px 12px 16px;padding:10px 12px;border-radius:10px;background:var(--shell-sidebar-bg-hover)}
+.sidebar-user-avatar{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--shell-sidebar-bg-active);color:var(--shell-sidebar-text-strong);font-size:13px;font-weight:700}
+.sidebar-user-name{display:block;font-size:13px;font-weight:700;color:var(--shell-sidebar-text-strong);line-height:1.25}
+.sidebar-user-status{font-size:11px;color:var(--shell-sidebar-text-muted)}
+.main{min-width:0;margin-left:260px;display:flex;flex-direction:column;min-height:100vh}
+.top-bar{height:64px;background:var(--color-bg-card);border-bottom:1px solid var(--color-border);display:flex;align-items:center;justify-content:space-between;padding:0 24px;position:sticky;top:0;z-index:10}
+.top-bar-breadcrumb{font-size:12px;line-height:1.3;color:var(--color-text-secondary)}
+.top-bar-title{font-size:18px;font-weight:700;line-height:1.3;color:var(--color-text-primary)}
+.top-bar-actions{display:flex;align-items:center;gap:10px}
+.theme-toggle-button{width:40px;height:40px;border-radius:10px;border:1px solid var(--color-border);background:var(--color-bg-card);color:var(--color-text-body);display:grid;place-items:center}
+.sistema-switch-button{display:flex;align-items:center;gap:10px;height:40px;padding:0 14px;border:1px solid var(--color-border);border-radius:10px;background:var(--color-bg-card);color:var(--color-text-primary);font-size:14px;font-weight:600}
+.profile-button{display:flex;align-items:center;gap:8px;height:40px;padding:0 12px 0 4px;border:1px solid var(--color-border);border-radius:999px;background:var(--color-bg-card);color:var(--color-text-primary);font-size:14px}
+.theme-toggle-button:hover,.sistema-switch-button:hover,.profile-button:hover{background:var(--color-bg-soft)}
+.profile-avatar{width:30px;height:30px;border-radius:50%;background:var(--shell-avatar-bg);color:var(--shell-avatar-text);display:grid;place-items:center;font-size:13px;font-weight:700}
+.profile-name{font-weight:600}
+.chev{width:12px;height:12px;color:var(--color-text-secondary)}
+.content-area{flex:1;padding:24px}
+.card-section{background:var(--color-bg-card);border-radius:12px;padding:20px;box-shadow:0 1px 3px rgba(0,0,0,0.1);margin-bottom:20px}
+.card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:16px;flex-wrap:wrap}
+.card-title{font-size:16px;font-weight:700;color:var(--color-brand-strong);line-height:1.3}
+.meta,.hint{font-size:12px;font-weight:400;color:var(--color-text-secondary)}
+.sec{color:var(--color-text-secondary)}
+/* Botones: primario con marca fija #c40300 / hover #9c0300 (texto blanco 5.6:1) */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 14px;border-radius:8px;border:1px solid transparent;font-size:14px;font-weight:600;white-space:nowrap;text-decoration:none}
+.btn-primary,.btn-danger{background:#c40300;color:#ffffff}
+.btn-primary:hover,.btn-danger:hover{background:#9c0300}
+.btn-ghost{background:var(--color-bg-card);border-color:var(--color-border);color:var(--color-text-primary)}
+.btn-ghost:hover{background:var(--color-bg-soft)}
+.btn-ghost.peligro{color:var(--color-brand-medium);border-color:var(--color-border-danger-soft)}
+.btn-ghost.peligro:hover{background:var(--color-bg-danger-soft)}
+.btn.ok{background:var(--color-bg-success-soft);border-color:var(--color-border-success-soft);color:var(--color-text-primary)}
+.btn.ok .ic{color:var(--color-text-success)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn-sec{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--color-border);border-radius:8px;background:var(--color-bg-card);font-size:13px;font-weight:600;color:var(--color-text-primary);white-space:nowrap}
+.btn-sec:hover{background:var(--color-bg-soft)}
+.btn-sec.peligro{color:var(--color-brand-medium)}
+.btn-sec.peligro:hover{background:var(--color-bg-danger-soft);border-color:var(--color-border-danger-soft)}
+.btn-link{display:inline-flex;align-items:center;gap:4px;border:0;background:none;padding:2px 0;font-size:13px;font-weight:600;color:var(--color-brand-medium);text-decoration:none}
+.btn-link:hover{color:var(--color-brand-strong);text-decoration:underline}
+.ibtn{width:32px;height:32px;border-radius:8px;border:1px solid var(--color-border);background:var(--color-bg-card);display:inline-grid;place-items:center;color:var(--color-text-primary)}
+.ibtn:hover{background:var(--color-bg-soft)}
+.ibtn.danger{color:var(--color-brand-medium)}
+.ibtn.danger:hover{background:var(--color-bg-danger-soft);border-color:var(--color-border-danger-soft)}
+.actions-cell{display:flex;gap:4px;flex-wrap:nowrap}
+/* Segmentado (igual que el panel de superadmin) */
+.seg{display:inline-flex;padding:3px;border:1px solid var(--color-border);border-radius:10px;background:var(--color-bg-soft);gap:2px;flex-wrap:wrap}
+.seg button{border:0;background:transparent;border-radius:8px;padding:5px 12px;min-height:32px;font-size:13px;font-weight:600;color:var(--color-text-secondary)}
+.seg button:hover{color:var(--color-text-primary)}
+.seg button[aria-pressed="true"]{background:var(--color-bg-card);color:var(--color-text-primary);box-shadow:0 1px 3px rgba(0,0,0,0.1),inset 0 -2px 0 #f10400}
+.seg .n{font-size:11px;font-weight:700;margin-left:4px;color:var(--color-text-secondary)}
+.seg.sm button{padding:3px 10px;min-height:28px;font-size:12px}
+/* Campos */
+.field{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--color-text-body)}
+.field input,.field select,.field textarea,.buscar input{height:36px;padding:0 10px;border:1px solid var(--campo-borde);border-radius:8px;background:var(--color-bg-card);font-size:14px;font-weight:400;color:var(--color-text-primary)}
+.field textarea{height:auto;min-height:64px;padding:8px 10px;resize:vertical;line-height:1.4}
+.field input:focus,.field textarea:focus,.field select:focus,.buscar input:focus{outline:2px solid var(--color-brand-accent);outline-offset:0;border-color:transparent}
+.field [aria-invalid="true"]{border-color:var(--color-brand-accent);box-shadow:inset 0 0 0 1px var(--color-brand-accent)}
+.field-err{display:flex;align-items:center;gap:4px;font-size:12px;font-weight:600;color:var(--color-brand-strong)}
+.field-err:empty{display:none}
+.req{color:var(--color-brand-strong)}
+.opc{font-weight:400;color:var(--color-text-secondary)}
+.buscar{position:relative;display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600}
+.buscar input{padding-left:32px;width:100%}
+.buscar .ic{position:absolute;left:10px;bottom:10px;color:var(--color-text-secondary)}
+fieldset{border:0;min-width:0}
+legend{font-size:13px;font-weight:600;color:var(--color-text-body);margin-bottom:6px}
+.opciones{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.opt{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--campo-borde);border-radius:10px;cursor:pointer;background:var(--color-bg-card)}
+.opt:hover{background:var(--color-bg-soft)}
+.opt input[type=radio]{margin-top:3px;accent-color:#c40300;width:16px;height:16px;flex:none}
+.opt b{display:block;font-size:14px;color:var(--color-text-primary)}
+.opt span{font-size:12px;color:var(--color-text-secondary)}
+.opt:has(input:checked){border-color:var(--color-text-primary);box-shadow:inset 0 0 0 1px var(--color-text-primary)}
+.opt input[type=date]{margin-top:6px;height:32px;padding:0 8px;border:1px solid var(--campo-borde);border-radius:8px;background:var(--color-bg-card);color:var(--color-text-primary);font-size:13px;width:100%}
+.opt input[type=date]:disabled{opacity:.55}
+/* Etiquetas de estado: texto + ícono, nunca solo color */
+.tag{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;padding:1px 9px;border-radius:999px;white-space:nowrap;border:1px solid var(--color-border);background:var(--color-bg-soft);color:var(--color-text-primary)}
+.tag i{width:7px;height:7px;border-radius:50%;display:block}
+.tag .ic{width:13px;height:13px}
+.st-activa i{background:var(--color-text-success)}
+.st-vencida{background:var(--color-bg-danger-soft);border-color:var(--color-border-danger-soft);color:var(--color-brand-strong)}
+.st-revocada{color:var(--color-text-secondary)}
+.st-pend{background:var(--color-bg-card);border-style:dashed;border-color:var(--color-text-secondary);color:var(--color-text-body)}
+.warn{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:700;color:var(--color-brand-strong);white-space:nowrap}
+.warn .ic{width:13px;height:13px}
+.pref{font-family:monospace;font-size:13px;color:var(--color-text-primary);background:var(--color-bg-soft);border:1px solid var(--color-border);border-radius:6px;padding:1px 6px;white-space:nowrap}
+.mono{font-family:monospace}
+/* Tabla */
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th{font-size:12px;font-weight:600;text-align:left;padding:6px 8px;background:var(--color-bg-soft);border-bottom:1px solid var(--color-border);color:var(--color-text-primary);white-space:nowrap}
+.tbl td{padding:8px;line-height:1.3;border-bottom:1px solid var(--color-border-soft);vertical-align:middle;color:var(--color-text-body)}
+.tbl tbody tr:hover{background:var(--color-bg-soft)}
+.cli{display:block;font-size:13px;font-weight:600;color:var(--color-text-primary)}
+.cli-btn{border:0;background:none;padding:0;text-align:left;font-size:13px;font-weight:600;color:var(--color-text-primary)}
+.cli-btn:hover{color:var(--color-brand-medium);text-decoration:underline}
+.desc{display:block;font-size:12px;color:var(--color-text-secondary);max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nota{display:flex;align-items:flex-start;gap:8px;font-size:12px;color:var(--color-text-secondary);margin-top:12px}
+.nota .ic{margin-top:1px}
+/* Estados vacío / sin resultados / error */
+.vacio{text-align:center;padding:40px 20px}
+.vacio .big-ic{width:52px;height:52px;border-radius:12px;display:grid;place-items:center;margin:0 auto 12px;background:var(--color-bg-soft);border:1px solid var(--color-border);color:var(--color-text-primary)}
+.vacio .big-ic .ic{width:24px;height:24px}
+.vacio h3{font-size:16px;color:var(--color-text-primary);margin-bottom:4px}
+.vacio p{font-size:14px;color:var(--color-text-secondary);max-width:520px;margin:0 auto 14px}
+.error-banner{display:flex;align-items:center;gap:12px;background:var(--color-bg-danger-soft);border:1px solid var(--color-border-danger-soft);color:var(--color-text-primary);padding:12px 14px;border-radius:8px;font-size:14px;margin-bottom:20px}
+.error-banner>.ic{width:20px;height:20px;color:var(--color-brand-strong)}
+.error-banner b{color:var(--color-brand-strong)}
+.error-banner div{flex:1}
+/* Overlays: confirmación (ConfirmDialog), modal, panel lateral */
+.overlay{position:fixed;inset:0;background:rgba(15,23,42,0.5);display:grid;place-items:center;z-index:60;padding:24px}
+.dialog{background:var(--color-bg-card);border-radius:12px;box-shadow:0 25px 50px -12px rgba(0,0,0,0.25);width:min(520px,100%);max-height:calc(100vh - 48px);overflow:auto;color:var(--color-text-body)}
+.dlg-h{display:flex;align-items:center;gap:12px;padding:18px 20px 8px}
+.dlg-h h3{font-size:16px;line-height:1.3;color:var(--color-text-primary)}
+.dlg-ic{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;flex:none;background:var(--color-bg-soft);border:1px solid var(--color-border);color:var(--color-text-primary)}
+.dlg-ic.peligro{background:var(--color-bg-danger-soft);border-color:var(--color-border-danger-soft);color:var(--color-brand-strong)}
+.dlg-ic .ic{width:20px;height:20px}
+.dlg-b{padding:4px 20px 16px 68px;font-size:14px;display:flex;flex-direction:column;gap:10px}
+.dlg-f{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--color-border);flex-wrap:wrap}
+.consecuencia{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border-radius:8px;background:var(--color-bg-danger-soft);border:1px solid var(--color-border-danger-soft);color:var(--color-text-primary)}
+.consecuencia .ic{margin-top:2px;color:var(--color-brand-strong)}
+/* Entrega única de la llave */
+.entrega{display:flex;flex-direction:column;gap:14px}
+.once-ok{display:flex;gap:10px;align-items:flex-start;background:var(--color-bg-success-soft);border:1px solid var(--color-border-success-soft);border-radius:8px;padding:10px 12px;font-size:14px;color:var(--color-text-primary)}
+.once-ok>.ic{width:18px;height:18px;margin-top:2px;color:var(--color-text-success)}
+.once-ok .meta{display:block;font-size:13px;color:var(--color-text-body)}
+.once-warn{display:flex;gap:10px;align-items:flex-start;background:var(--color-bg-danger-soft);border:1px solid var(--color-border-danger-soft);color:var(--color-text-primary);border-radius:8px;padding:10px 12px;font-size:14px}
+.once-warn>.ic{width:18px;height:18px;margin-top:2px;color:var(--color-brand-strong)}
+.once-warn b{color:var(--color-brand-strong)}
+.secret{display:flex;gap:8px;align-items:stretch}
+.secret output{flex:1;min-width:0;font-family:monospace;font-size:15px;line-height:1.45;padding:10px 12px;border:1px dashed var(--color-text-secondary);border-radius:8px;background:var(--color-bg-soft);color:var(--color-text-primary);word-break:break-all;user-select:all;font-weight:400}
+.secret .btn{min-height:auto;min-width:110px}
+.entrega h4{font-size:13px;font-weight:700;color:var(--color-text-primary);margin-bottom:6px}
+.pasos{padding-left:18px;font-size:13px;display:flex;flex-direction:column;gap:4px}
+.snippet{font-family:monospace;font-size:12px;line-height:1.6;background:var(--shell-sidebar-bg);color:var(--shell-sidebar-text);border-radius:8px;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.snip-pie{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px;flex-wrap:wrap}
+.aviso-cierre{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--color-border-danger-soft);background:var(--color-bg-danger-soft);border-radius:8px;padding:10px 12px;font-size:14px;color:var(--color-text-primary)}
+.aviso-cierre>.ic{color:var(--color-brand-strong);margin-top:2px}
+.aviso-cierre .fila{display:flex;gap:12px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.dup{display:flex;gap:8px;align-items:flex-start;font-size:13px;color:var(--color-text-body);background:var(--color-bg-soft);border:1px solid var(--color-border);border-radius:8px;padding:8px 10px}
+.dup .ic{margin-top:2px}
+/* Aviso flotante y conmutador de la maqueta */
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--shell-sidebar-bg);color:var(--shell-sidebar-text-strong);padding:10px 16px;border-radius:10px;font-size:14px;font-weight:600;box-shadow:0 25px 50px -12px rgba(0,0,0,0.25);z-index:90;max-width:calc(100vw - 32px)}
+.toast:empty{display:none}
+.demo{position:fixed;right:16px;bottom:16px;z-index:50;display:flex;align-items:center;gap:8px;background:var(--color-bg-card);border:1px dashed var(--color-text-secondary);border-radius:12px;box-shadow:0 25px 50px -12px rgba(0,0,0,0.25);padding:8px 10px;font-size:12px;color:var(--color-text-secondary)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media (max-width:760px){.sidebar{display:none}.main{margin-left:0}.sistema-switch-button span,.profile-name{display:none}.content-area{padding:16px}.opciones{grid-template-columns:1fr}.dlg-b{padding-left:20px}.secret{flex-direction:column}.demo{left:16px;flex-wrap:wrap}
+  .tbl.resp thead{display:none}.tbl.resp,.tbl.resp tbody{display:block}.tbl.resp tr{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:10px 4px;border-bottom:1px solid var(--color-border)}
+  .tbl.resp td{display:block;border:0;padding:0}.tbl.resp td[data-l]::before{content:attr(data-l) ": ";font-size:12px;color:var(--color-text-secondary)}.tbl.resp td.c-cli{grid-column:1 / -1}.desc{max-width:none;white-space:normal}}
+
+
+/* Dirección 03: tabla compacta (patrón "tabla simple": filtro por columna + paginador) y un asistente por pasos para emitir y reemplazar. */
+.atencion{padding:14px 20px}
+.atencion h2{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--color-text-primary);margin-bottom:6px}
+.atencion h2 .ic{color:var(--color-brand-strong)}
+.at-list{list-style:none}
+.at-list li{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--color-border-soft);font-size:13px;flex-wrap:wrap}
+.at-list li:first-child{border-top:0}
+.at-list .grow{flex:1;min-width:220px}
+.at-list .ic{color:var(--color-text-secondary)}
+.tbl.compacta{font-size:12px}
+.tbl.compacta td{padding:5px 8px}
+.tbl.compacta .pref{font-size:12px;padding:0 5px}
+.tbl.compacta .cli{font-size:12px}
+.tbl.compacta .ibtn{width:28px;height:28px}
+.tbl.compacta .ibtn .ic{width:14px;height:14px}
+.c-desc{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--color-text-secondary)}
+.tbl.compacta td.c-cli{min-width:210px}
+.nw{white-space:nowrap}
+.filter-row th{background:var(--color-bg-card);padding:4px 6px}
+.filter-row input,.filter-row select{width:100%;height:30px;border:1px solid var(--campo-borde);border-radius:6px;padding:0 8px;font-size:12px;font-weight:400;background:var(--color-bg-card);color:var(--color-text-primary)}
+.tbl tr.nueva td{background:var(--color-bg-success-soft)}
+.tbl tr.nueva td:first-child{box-shadow:inset 3px 0 0 var(--color-text-success)}
+.tbl tr.off td{color:var(--color-text-secondary)}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;flex-wrap:wrap;font-size:13px;color:var(--color-text-secondary)}
+.pager .pags{display:flex;gap:6px;align-items:center}
+.pager .pg{min-width:32px;height:32px;border-radius:8px;border:1px solid var(--color-border);background:var(--color-bg-card);font-size:13px;font-weight:600;color:var(--color-text-primary)}
+.pager .pg[aria-current]{box-shadow:inset 0 -2px 0 #f10400}
+.tw{overflow-x:auto}
+/* Asistente */
+.volver{margin-bottom:12px}
+.stepper{list-style:none;display:flex;gap:0;margin:4px 0 0;counter-reset:p;flex-wrap:wrap}
+.stepper li{flex:1;min-width:120px;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--color-text-secondary);position:relative;padding-right:12px}
+.stepper li:not(:last-child)::after{content:"";flex:1;height:2px;background:var(--color-border);margin-left:4px;min-width:16px}
+.stepper .n{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;flex:none;border:2px solid var(--color-border);background:var(--color-bg-card);font-size:12px}
+.stepper .n .ic{width:13px;height:13px;stroke-width:3}
+.stepper li.hecho .n{border-color:var(--color-text-success);color:var(--color-text-success)}
+.stepper li.hecho{color:var(--color-text-body)}
+.stepper li.hecho::after{background:var(--color-text-success)}
+.stepper li[aria-current="step"]{color:var(--color-text-primary)}
+.stepper li[aria-current="step"] .n{border-color:#c40300;background:#c40300;color:#ffffff}
+.asist{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}
+.asist>.card-section{margin-bottom:0}
+.paso h3{font-size:16px;color:var(--color-brand-strong);margin-bottom:4px}
+.paso h3[tabindex="-1"]:focus{outline:none}
+.paso>.meta{display:block;margin-bottom:16px;font-size:13px}
+.paso-c{display:flex;flex-direction:column;gap:14px}
+.paso-f{display:flex;gap:8px;align-items:center;margin-top:20px;padding-top:14px;border-top:1px solid var(--color-border);flex-wrap:wrap}
+.paso-f .sp{flex:1}
+.guia{font-size:13px;background:var(--color-bg-soft);border:1px solid var(--color-border);border-radius:8px;padding:10px 12px}
+.guia b{color:var(--color-text-primary)}
+.guia ul{padding-left:18px;margin-top:4px}
+.res h3{font-size:14px;color:var(--color-text-primary);margin-bottom:10px}
+.res dl{display:grid;grid-template-columns:100px minmax(0,1fr);gap:8px 10px;font-size:13px}
+.res dt{color:var(--color-text-secondary)}
+.res dd{color:var(--color-text-primary);overflow-wrap:anywhere}
+.res .vacia{color:var(--color-text-secondary)}
+.res ul{list-style:none;margin-top:14px;padding-top:12px;border-top:1px solid var(--color-border);display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--color-text-body)}
+.res li{display:flex;gap:8px;align-items:flex-start}
+.res li .ic{width:14px;height:14px;margin-top:2px;color:var(--color-text-secondary)}
+.revisar{display:grid;grid-template-columns:170px minmax(0,1fr);gap:10px 14px;font-size:14px;border:1px solid var(--color-border);border-radius:10px;padding:14px 16px}
+.revisar dt{color:var(--color-text-secondary)}
+.revisar dd{color:var(--color-text-primary);font-weight:600}
+.cmp{width:100%;border-collapse:collapse;font-size:13px}
+.cmp th,.cmp td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--color-border)}
+.cmp thead th{font-size:12px;color:var(--color-text-secondary);font-weight:600}
+.cmp tbody th{font-weight:600;color:var(--color-text-secondary);width:140px}
+.cmp td{color:var(--color-text-primary)}
+.entrega-cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:1100px){.asist{grid-template-columns:1fr}}
+@media (max-width:760px){.tbl.compacta td.c-cli{min-width:0}.tbl.resp tr{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.tbl.resp td{min-width:0;overflow-wrap:break-word}.nw{white-space:normal}.c-desc{max-width:none;white-space:normal;grid-column:1 / -1}.tbl.resp thead{display:block}.tbl.resp thead tr:first-child{display:none}.tbl.resp tr.filter-row{gap:6px;padding:0 0 10px}.filter-row th{display:block;padding:0}.filter-row th:empty{display:none}.filter-row th:first-child{grid-column:1 / -1}.entrega-cols{grid-template-columns:1fr}.revisar{grid-template-columns:1fr}.stepper li{min-width:0;flex:0 0 auto}.stepper li .t{display:none}.stepper li[aria-current="step"] .t{display:inline}}
+
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></symbol>
+  <symbol id="i-replay" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4"/></symbol>
+  <symbol id="i-line" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4M4 13a8 8 0 0 0 14.3 4M5 3v4h4M19 21v-4h-4"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-building" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1"/><path d="M9 7h2M13 7h2M9 11h2M13 11h2M9 15h2M13 15h2"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+  <symbol id="i-collapse" viewBox="0 0 24 24"><path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2zM12 10v5M12 18v.01"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3L20 3M16 7l3 3M14 9l2 2"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v4h4M12 8v4l3 2"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></symbol>
+</svg>
+<aside class="sidebar" aria-label="Menú principal">
+  <div class="sidebar-header">
+    <div><div class="wordmark">VEOLIA</div><p>VEO-Regulator</p></div>
+    <button type="button" class="sidebar-toggle" aria-label="Contraer menú"><svg class="ic" aria-hidden="true"><use href="#i-collapse"/></svg></button>
+  </div>
+  <nav class="sidebar-nav">
+    <div class="menu-section">
+      <div class="menu-section-title">SISTEMA</div>
+      <button type="button" class="nav-item parent-active" aria-expanded="true"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg><span class="nav-label">Superadministrador</span><svg class="nav-arrow ic" aria-hidden="true"><use href="#i-down"/></svg></button>
+      <div class="submenu">
+        <a class="submenu-item" href="#"><span class="submenu-dot"></span>Panel</a>
+        <a class="submenu-item" href="#"><span class="submenu-dot"></span>Logs de Acceso</a>
+        <a class="submenu-item" href="#"><span class="submenu-dot"></span>Auditoría</a>
+        <a class="submenu-item" href="#"><span class="submenu-dot"></span>Superadministradores</a>
+        <a class="submenu-item" href="#"><span class="submenu-dot"></span>Módulo de Seguridad</a>
+        <a class="submenu-item active" href="#" aria-current="page"><span class="submenu-dot"></span>Llaves de API</a>
+      </div>
+    </div>
+  </nav>
+  <div class="sidebar-user"><span class="sidebar-user-avatar">A</span><div><span class="sidebar-user-name">admin.plataforma</span><span class="sidebar-user-status">Sesión activa</span></div></div>
+</aside>
+<div class="main">
+  <header class="top-bar">
+    <div><div class="top-bar-breadcrumb">Superadministrador</div><h1 class="top-bar-title">Llaves de API</h1></div>
+    <div class="top-bar-actions">
+      <button type="button" class="theme-toggle-button" aria-label="Cambiar a modo oscuro"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg></button>
+      <button type="button" class="sistema-switch-button"><svg class="ic" aria-hidden="true"><use href="#i-building"/></svg><span>VEO-Regulator</span><svg class="chev ic" aria-hidden="true"><use href="#i-down"/></svg></button>
+      <button type="button" class="profile-button"><span class="profile-avatar">A</span><span class="profile-name">Admin</span><svg class="chev ic" aria-hidden="true"><use href="#i-down"/></svg></button>
+    </div>
+  </header>
+
+  <main class="content-area" id="contenido">
+    <div id="zona-error"></div>
+    <div id="vista-lista">
+      <section class="card-section atencion" id="atencion" aria-labelledby="t-at" hidden></section>
+      <section class="card-section" aria-labelledby="t-lista">
+        <div class="card-head">
+          <div><h2 class="card-title" id="t-lista">Llaves emitidas</h2><p class="meta" id="resumen" aria-live="polite"></p></div>
+          <button type="button" class="btn btn-primary" data-emitir><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>Emitir llave</button>
+        </div>
+        <div id="lista"></div>
+      </section>
+    </div>
+    <div id="vista-asist" hidden></div>
+  </main>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+/* Núcleo compartido por las tres direcciones: datos de ejemplo, estados, entrega única, revocación, tema */
+const K=(function CORE(){
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ICO=n=>'<svg class="ic" aria-hidden="true"><use href="#i-'+n+'"/></svg>';
+/* "Hoy" fijo de la maqueta: 27/11/2026 10:30 */
+const HOY=new Date(2026,10,27,10,30);
+const DIA=864e5, AVISO=30;
+const dos=n=>String(n).padStart(2,'0');
+const aFecha=s=>{if(!s)return null;const p=s.split(/[- :]/).map(Number);return new Date(p[0],p[1]-1,p[2],p[3]||0,p[4]||0);};
+const sinHora=d=>new Date(d.getFullYear(),d.getMonth(),d.getDate());
+const isoDe=d=>d.getFullYear()+'-'+dos(d.getMonth()+1)+'-'+dos(d.getDate());
+const fecha=s=>{const d=typeof s==='string'?aFecha(s):s;return d?dos(d.getDate())+'/'+dos(d.getMonth()+1)+'/'+d.getFullYear():'';};
+const hora=s=>{const d=aFecha(s);return dos(d.getHours())+':'+dos(d.getMinutes());};
+const diasHasta=s=>Math.round((sinHora(typeof s==='string'?aFecha(s):s)-sinHora(HOY))/DIA);
+/* Datos de ejemplo. Identificadores y llaves son inventados: ninguna llave real. */
+const SEMILLA=[
+ {id:1,cliente:'Portal web Veolia — Tarifas públicas',desc:'Consulta de tarifas vigentes para el sitio público. Contacto: Laura Gómez, equipo web.',pref:'Qm7v',por:'admin.plataforma',creada:'2026-03-12 10:18',vence:null,uso:'2026-11-27 09:41',reemplazaA:8},
+ {id:2,cliente:'App móvil Veolia Hogar',desc:'Tarifa estimada dentro de la app de clientes. Contacto: Andrés Pardo, proveedor móvil.',pref:'Lx2T',por:'dmartinez.sa',creada:'2025-12-09 17:35',vence:'2026-12-09',uso:'2026-11-26 22:10',reemplazaA:7},
+ {id:3,cliente:'ERP comercial (SAP) — Facturación',desc:'Proceso nocturno que trae las tarifas del mes para facturar.',pref:'r9Kd',por:'admin.plataforma',creada:'2026-11-24 15:02',vence:'2027-11-24',uso:'2026-11-27 06:00',reemplazaA:9},
+ {id:4,cliente:'Consultora Tarifaria Andina S.A.S.',desc:'Estudio de costos 2026, contrato CT-118. Contacto: Paula Ríos.',pref:'Hw3p',por:'dmartinez.sa',creada:'2026-08-02 09:12',vence:'2026-10-31',uso:'2026-10-30 16:22'},
+ {id:5,cliente:'Alcaldía de Tunja — Servicios Públicos',desc:'Consulta de publicaciones de tarifas por localidad.',pref:'Zt8e',por:'admin.plataforma',creada:'2026-11-20 11:47',vence:'2027-11-20',uso:null},
+ {id:6,cliente:'Interventoría Aseo Tunja',desc:'Interventoría del contrato de aseo 2025.',pref:'b4Nf',por:'admin.plataforma',creada:'2025-07-01 08:30',vence:'2026-07-01',uso:'2026-06-29 11:05',revocada:{fecha:'2026-06-30 08:15',por:'admin.plataforma',motivo:'Terminó el contrato de interventoría.'}},
+ {id:7,cliente:'App móvil Veolia Hogar',desc:'Tarifa estimada dentro de la app de clientes.',pref:'Jc5s',por:'admin.plataforma',creada:'2024-12-10 10:00',vence:'2025-12-10',uso:'2025-12-09 17:20',revocada:{fecha:'2025-12-09 17:40',por:'dmartinez.sa',motivo:'Reemplazada por ato_Lx2T… (renovación anual).'}},
+ {id:8,cliente:'Portal web Veolia — Tarifas públicas',desc:'Consulta de tarifas vigentes para el sitio público.',pref:'Pa0w',por:'admin.plataforma',creada:'2025-03-03 14:25',vence:null,uso:'2026-03-12 10:02',revocada:{fecha:'2026-03-12 10:20',por:'admin.plataforma',motivo:'Reemplazada por ato_Qm7v…: la anterior quedó en un repositorio de código.'}},
+ {id:9,cliente:'ERP comercial (SAP) — Facturación',desc:'Proceso nocturno que trae las tarifas del mes para facturar.',pref:'Ve1n',por:'dmartinez.sa',creada:'2025-12-20 09:00',vence:'2026-12-20',uso:'2026-11-26 06:00'}
+];
+let KEYS=[];let sig=100;
+function reiniciar(){KEYS=SEMILLA.map(k=>Object.assign({},k,{revocada:k.revocada?Object.assign({},k.revocada):null}));}
+reiniciar();
+function estado(k){if(k.revocada)return 'revocada';if(k.vence&&diasHasta(k.vence)<0)return 'vencida';return 'activa';}
+function porVencer(k){return estado(k)==='activa'&&!!k.vence&&diasHasta(k.vence)<=AVISO;}
+const reemplazo=k=>KEYS.find(x=>x.reemplazaA===k.id&&!x.revocada)||null;
+const anterior=k=>k.reemplazaA?KEYS.find(x=>x.id===k.reemplazaA)||null:null;
+const pendiente=k=>estado(k)==='activa'&&!!reemplazo(k);
+function cumple(k,f){if(!f||f==='todas')return true;if(f==='pronto')return porVencer(k);if(f==='activa')return estado(k)==='activa';return estado(k)===f;}
+const FILTROS=[['todas','Todas'],['activa','Activas'],['pronto','Por vencer'],['vencida','Vencidas'],['revocada','Revocadas']];
+function tag(k){const e=estado(k);
+ if(e==='revocada')return '<span class="tag st-revocada">'+ICO('ban')+'Revocada</span>';
+ if(e==='vencida')return '<span class="tag st-vencida">'+ICO('alert')+'Vencida</span>';
+ return '<span class="tag st-activa"><i></i>Activa</span>';}
+function aviso(k){if(estado(k)!=='activa'||!k.vence)return '';const n=diasHasta(k.vence);if(n>AVISO)return '';
+ return '<span class="warn">'+ICO('clock')+(n===0?'Vence hoy':n===1?'Vence mañana':'Vence en '+n+' días')+'</span>';}
+function vence(k){if(!k.vence)return 'Sin vencimiento';const f=fecha(k.vence);
+ if(!k.revocada&&diasHasta(k.vence)<0)return 'Venció el '+f;return f;}
+function uso(k){if(!k.uso)return '<span class="sec">Sin uso todavía</span>';const n=-diasHasta(k.uso);
+ if(n===0)return 'Hoy, '+hora(k.uso);if(n===1)return 'Ayer, '+hora(k.uso);return fecha(k.uso);}
+const usoTxt=k=>!k.uso?'todavía no registra consultas':(-diasHasta(k.uso)===0?'hoy a las '+hora(k.uso):-diasHasta(k.uso)===1?'ayer a las '+hora(k.uso):'el '+fecha(k.uso));
+const pref=k=>'ato_'+k.pref+'…';
+const prefHTML=k=>'<code class="pref">'+pref(k)+'</code>';
+const B64='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const azar=n=>{let s='';for(let i=0;i<n;i++)s+=B64[Math.floor(Math.random()*64)];return s;};
+/* Formato real: ato_ + 43 caracteres base64url. La maqueta marca la llave como falsa. */
+function nuevaLlave(){const p=azar(4).replace(/[-_]/g,'x');return {pref:p,llave:'ato_'+p+'_MAQUETA_noEsUnaLlaveReal_'+azar(13)};}
+function venceDe(op,f){if(op==='nunca')return null;const d=sinHora(HOY);
+ if(op==='90'){d.setDate(d.getDate()+90);return isoDe(d);}if(op==='365'){d.setFullYear(d.getFullYear()+1);return isoDe(d);}return f||null;}
+function textoVence(op,f){const v=venceDe(op,f);if(op==='nunca')return 'Sin vencimiento';if(!v)return 'Fecha sin elegir';return 'Vence el '+fecha(v)+' (en '+diasHasta(v)+' días)';}
+function validar(d){const e={};const c=(d.cliente||'').trim();
+ if(!c)e.cliente='Escribí el nombre del cliente.';else if(c.length>100)e.cliente='Máximo 100 caracteres.';
+ if(d.op==='fecha'){if(!d.fecha)e.fecha='Elegí la fecha de vencimiento.';else if(diasHasta(d.fecha)<1)e.fecha='La fecha tiene que ser posterior a hoy.';}
+ return e;}
+function emitir(d){const n=nuevaLlave();
+ const k={id:++sig,cliente:d.cliente.trim(),desc:(d.desc||'').trim(),pref:n.pref,por:'admin.plataforma',creada:isoDe(HOY)+' '+dos(HOY.getHours())+':'+dos(HOY.getMinutes()),vence:venceDe(d.op,d.fecha),uso:null,revocada:null,reemplazaA:d.reemplazaA||null};
+ KEYS.unshift(k);return {k:k,llave:n.llave};}
+function revocar(k,motivo){k.revocada={fecha:isoDe(HOY)+' '+dos(HOY.getHours())+':'+dos(HOY.getMinutes()),por:'admin.plataforma',motivo:(motivo||'').trim()};}
+const activasDe=(cliente,salvo)=>KEYS.filter(x=>x!==salvo&&x.cliente.toLowerCase()===String(cliente).trim().toLowerCase()&&estado(x)==='activa');
+/* Overlays: foco al abrir, foco de vuelta al cerrar, Escape y ciclo de Tab */
+const pila=[];
+function abrir(el,foco){el.hidden=false;pila.push({el:el,prev:document.activeElement});
+ setTimeout(()=>{const f=foco||el.querySelector('[data-foco]')||el.querySelector('input:not([disabled]),textarea,select,button');f&&f.focus();},0);}
+function cerrar(el){const i=pila.findIndex(p=>p.el===el);const p=i>=0?pila.splice(i,1)[0]:null;
+ if(el.dataset.temp)el.remove();else el.hidden=true;
+ if(p&&p.prev&&p.prev.focus&&document.contains(p.prev))p.prev.focus();}
+document.addEventListener('keydown',e=>{const top=pila[pila.length-1];if(!top)return;
+ if(e.key==='Escape'){e.preventDefault();(top.el._onEsc||(()=>cerrar(top.el)))();}
+ if(e.key==='Tab'){const fs=[...top.el.querySelectorAll('button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),a[href],summary')].filter(x=>x.offsetParent!==null);if(!fs.length)return;
+  const a=fs[0],b=fs[fs.length-1];if(e.shiftKey&&document.activeElement===a){e.preventDefault();b.focus();}else if(!e.shiftKey&&document.activeElement===b){e.preventDefault();a.focus();}}});
+function dialogo(o){const ov=document.createElement('div');ov.className='overlay';ov.dataset.temp='1';
+ ov.innerHTML='<div class="dialog" role="'+(o.alerta?'alertdialog':'dialog')+'" aria-modal="true" aria-labelledby="dlg-t" aria-describedby="dlg-b"><div class="dlg-h">'+(o.icono?'<span class="dlg-ic'+(o.peligro?' peligro':'')+'">'+ICO(o.icono)+'</span>':'')+'<h3 id="dlg-t">'+o.titulo+'</h3></div><div class="dlg-b" id="dlg-b">'+o.cuerpo+'</div><div class="dlg-f"><button type="button" class="btn btn-ghost" data-r="no">'+(o.cancelar||'Cancelar')+'</button><button type="button" class="btn '+(o.peligro?'btn-danger':'btn-primary')+'" data-r="si">'+(o.peligro?ICO('ban'):'')+o.aceptar+'</button></div></div>';
+ document.body.appendChild(ov);
+ ov.addEventListener('click',e=>{if(e.target===ov){cerrar(ov);return;}const r=e.target.closest('[data-r]');if(!r)return;
+  if(r.dataset.r==='si'){const v=o.leer?o.leer(ov):null;cerrar(ov);o.alAceptar&&o.alAceptar(v);}else{cerrar(ov);o.alCancelar&&o.alCancelar();}});
+ abrir(ov,ov.querySelector('[data-r="no"]'));return ov;}
+function confirmarRevocar(k,alOk,o){o=o||{};
+ dialogo({alerta:true,peligro:true,icono:'alert',titulo:'Revocar la llave '+pref(k),
+  cuerpo:'<p><b>'+esc(k.cliente)+'</b> deja de poder consultar APItarifasOCI con esta llave. Su último uso: '+usoTxt(k)+'.</p>'+
+   '<p class="consecuencia">'+ICO('clock')+'<span><b>Deja de funcionar en hasta 1 minuto</b> y no se puede deshacer. Para devolverle acceso hay que emitir una llave nueva.</span></p>'+(o.extra||'')+
+   '<label class="field"><span>Motivo <span class="opc">(opcional)</span></span><textarea id="dlg-motivo" rows="2" maxlength="200" placeholder="Ej.: terminó el contrato, la llave se expuso, reemplazo">'+esc(o.motivo||'')+'</textarea><span class="hint">Queda en el historial de la llave y en Auditoría.</span></label>',
+  aceptar:'Revocar llave',leer:ov=>ov.querySelector('#dlg-motivo').value,
+  alAceptar:m=>{revocar(k,m);toast('Llave '+pref(k)+' revocada. Deja de funcionar en hasta 1 minuto.');alOk&&alOk(m);},alCancelar:o.alCancelar});}
+/* Copiar con respaldo para contextos sin Clipboard API */
+function copiar(t,ok){const fb=()=>{const ta=document.createElement('textarea');ta.value=t;ta.setAttribute('readonly','');ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();try{document.execCommand('copy');}catch(e){}ta.remove();ok&&ok();};
+ if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(t).then(()=>ok&&ok(),fb);}else fb();}
+let tt;function toast(m){const t=$('toast');t.textContent=m;clearTimeout(tt);tt=setTimeout(()=>{t.textContent='';},4200);}
+const EJEMPLO='curl -H "X-Api-Key: $APITARIFAS_API_KEY" \\\n  "https://<servidor>/v1/publicaciones-tarifas?localidad=15001&anno=2026&mes=11"';
+/* Bloque de entrega única: se usa dentro del panel, el modal o el paso 4 del asistente */
+function entregaHTML(r,o){o=o||{};const k=r.k;
+ return '<div class="entrega">'+
+ (o.sinOk?'':'<div class="once-ok" role="status">'+ICO('check')+'<div><b>Llave emitida para '+esc(k.cliente)+'.</b><span class="meta">'+(k.vence?'Vence el '+fecha(k.vence):'Sin vencimiento')+' · Empieza a funcionar en APItarifasOCI en hasta 1 minuto.</span></div></div>')+
+ '<div class="once-warn">'+ICO('lock')+'<div><b>Copiala ahora: es la única vez que se muestra completa.</b> Veolia guarda solo una huella (SHA-256), no la llave. Si se pierde no se puede recuperar: hay que revocarla y emitir otra.</div></div>'+
+ '<div class="field"><span id="lbl-llave">Llave de API · '+esc(k.cliente)+'</span><div class="secret"><output class="mono" id="llave-txt" aria-labelledby="lbl-llave">'+r.llave+'</output><button type="button" class="btn btn-primary" data-copiar="llave">'+ICO('copy')+'<span>Copiar</span></button></div></div>'+
+ '<div class="entrega-cols"><section><h4>Cómo entregarla</h4><ol class="pasos"><li>Enviala por un <b>canal seguro</b>: el gestor de contraseñas compartido o un mensaje cifrado al responsable técnico del cliente.</li><li>No la pegues en correos, tickets, actas ni chats grupales.</li><li>El cliente la guarda como variable de entorno o en su bóveda de secretos, nunca dentro del código.</li></ol></section>'+
+ '<section><h4>Ejemplo de uso</h4><pre class="snippet"><code>'+esc(EJEMPLO)+'</code></pre><div class="snip-pie"><span class="hint">Cada consulta lleva la llave en el encabezado <span class="mono">X-Api-Key</span>. Un 401 indica llave incorrecta, vencida o revocada.</span><button type="button" class="btn-link" data-copiar="ejemplo">'+ICO('copy')+'Copiar ejemplo</button></div></section></div>'+
+ '<div class="aviso-cierre" hidden role="alert">'+ICO('alert')+'<div><b>Todavía no copiaste la llave.</b> Si cerrás ahora no la vas a poder ver de nuevo; solo queda revocarla y emitir otra.<div class="fila"><button type="button" class="btn btn-ghost" data-volver>Volver a la llave</button><button type="button" class="btn-link" data-forzar>Cerrar sin copiar</button></div></div></div>'+
+ '</div>';}
+function conectarEntrega(root,r,alCerrar){let copiada=false;
+ root.querySelectorAll('[data-copiar]').forEach(b=>b.addEventListener('click',()=>{const esLlave=b.dataset.copiar==='llave';
+  copiar(esLlave?r.llave:EJEMPLO,()=>{if(esLlave){copiada=true;b.classList.remove('btn-primary');b.classList.add('ok');b.innerHTML=ICO('check')+'<span>Copiada</span>';root.querySelector('.aviso-cierre').hidden=true;}
+   toast(esLlave?'Llave copiada al portapapeles.':'Ejemplo copiado. La llave va en la variable APITARIFAS_API_KEY.');});}));
+ const av=root.querySelector('.aviso-cierre');
+ const fin=()=>{r.llave=null;const t=root.querySelector('#llave-txt');if(t)t.textContent='';alCerrar&&alCerrar();};
+ av.querySelector('[data-volver]').addEventListener('click',()=>{av.hidden=true;root.querySelector('[data-copiar="llave"]').focus();});
+ av.querySelector('[data-forzar]').addEventListener('click',fin);
+ function listo(){if(!copiada){av.hidden=false;av.querySelector('[data-volver]').focus();return;}fin();}
+ return {listo:listo};}
+/* Formulario de emisión (S3: Sin vencimiento / 90 días / 1 año / Fecha) */
+function formHTML(o){o=o||{};const p=o.pre||{};const op=p.op||'365';const man=isoDe(new Date(HOY.getTime()+DIA));
+ const r=(v,t,s)=>'<label class="opt"><input type="radio" name="vence" value="'+v+'"'+(op===v?' checked':'')+'><span><b>'+t+'</b><span>'+s+'</span></span></label>';
+ return (o.sinCliente?'':'<label class="field"><span>Cliente o sistema que la usa <span class="req" aria-hidden="true">*</span></span><input id="f-cliente" name="cliente" maxlength="100" autocomplete="off" required aria-describedby="f-cliente-h f-cliente-e" value="'+esc(p.cliente||'')+'"'+(o.bloquear?' readonly':'')+'><span class="hint" id="f-cliente-h">Así lo vas a reconocer en la lista y en Auditoría. Ej.: Portal web Veolia — Tarifas públicas.</span><span class="field-err" id="f-cliente-e" aria-live="polite"></span></label><div class="dup" id="f-dup" hidden></div>')+
+ (o.sinDesc?'':'<label class="field"><span>Descripción y contacto <span class="opc">(opcional)</span></span><textarea id="f-desc" name="desc" rows="2" maxlength="300" placeholder="Para qué la usa y a quién avisar. Ej.: tarifas del sitio público; contacto Laura Gómez, equipo web.">'+esc(p.desc||'')+'</textarea></label>')+
+ (o.sinVence?'':'<fieldset><legend>Vencimiento</legend><div class="opciones">'+
+  r('nunca','Sin vencimiento','Funciona hasta que la revoques.')+r('90','90 días','Vence el '+fecha(venceDe('90'))+'.')+r('365','1 año','Vence el '+fecha(venceDe('365'))+'. Recomendado.')+
+  '<label class="opt"><input type="radio" name="vence" value="fecha"'+(op==='fecha'?' checked':'')+'><span style="flex:1"><b>Elegir fecha</b><span>Último día en que funciona.</span><input type="date" id="f-fecha" aria-label="Fecha de vencimiento" min="'+man+'" value="'+esc(p.fecha||'')+'"'+(op==='fecha'?'':' disabled')+' aria-describedby="f-fecha-e"></span></label>'+
+  '</div><span class="field-err" id="f-fecha-e" aria-live="polite"></span><p class="hint" style="margin-top:6px">Siempre la podés revocar antes, tenga o no vencimiento.</p></fieldset>');}
+function conectarForm(root,o){o=o||{};
+ const fe=root.querySelector('#f-fecha');
+ root.querySelectorAll('input[name=vence]').forEach(x=>x.addEventListener('change',()=>{if(fe){fe.disabled=root.querySelector('input[name=vence]:checked').value!=='fecha';if(!fe.disabled)fe.focus();}o.alCambiar&&o.alCambiar();}));
+ fe&&fe.addEventListener('change',()=>o.alCambiar&&o.alCambiar());
+ const ci=root.querySelector('#f-cliente'),dup=root.querySelector('#f-dup');
+ if(ci&&dup&&!ci.readOnly)ci.addEventListener('input',()=>{const a=activasDe(ci.value);dup.hidden=!a.length;
+  if(a.length)dup.innerHTML=ICO('info')+'<span>Este cliente ya tiene '+(a.length===1?'una llave activa ('+pref(a[0])+')':a.length+' llaves activas')+'. Si querés cambiarla, usá <b>Reemplazar</b> en esa llave: emite la nueva y te guía para revocar la anterior.</span>';
+  o.alCambiar&&o.alCambiar();});
+ root.querySelector('#f-desc')&&root.querySelector('#f-desc').addEventListener('input',()=>o.alCambiar&&o.alCambiar());}
+function leerForm(root){const g=s=>root.querySelector(s);const v=g('input[name=vence]:checked');
+ return {cliente:g('#f-cliente')?g('#f-cliente').value:'',desc:g('#f-desc')?g('#f-desc').value:'',op:v?v.value:'365',fecha:g('#f-fecha')?g('#f-fecha').value:''};}
+function errores(root,e){const ci=root.querySelector('#f-cliente'),fe=root.querySelector('#f-fecha');
+ if(ci){ci.setAttribute('aria-invalid',String(!!e.cliente));root.querySelector('#f-cliente-e').innerHTML=e.cliente?ICO('alert')+e.cliente:'';}
+ if(fe){fe.setAttribute('aria-invalid',String(!!e.fecha));root.querySelector('#f-fecha-e').innerHTML=e.fecha?ICO('alert')+e.fecha:'';}
+ const pri=e.cliente?ci:e.fecha?fe:null;pri&&pri.focus();return !pri;}
+/* Estados compartidos */
+const vacioHTML=()=>'<div class="vacio"><div class="big-ic">'+ICO('key')+'</div><h3>Todavía no hay llaves de API</h3><p>Emití la primera para que un cliente externo (por ejemplo el portal web, la app móvil o una consultora) pueda consultar APItarifasOCI. La llave completa se muestra una sola vez, al emitirla.</p><button type="button" class="btn btn-primary" data-emitir>'+ICO('plus')+'Emitir primera llave</button></div>';
+const sinResHTML=(q,f)=>'<div class="vacio"><div class="big-ic">'+ICO('search')+'</div><h3>Ninguna llave coincide</h3><p>No hay llaves'+(f&&f!=='todas'?' en «'+FILTROS.find(x=>x[0]===f)[1]+'»':'')+(q?' para «'+esc(q)+'»':'')+'.</p><button type="button" class="btn btn-ghost" data-limpiar>'+ICO('x')+'Limpiar búsqueda y filtro</button></div>';
+const errorHTML=()=>'<div class="error-banner" role="alert">'+ICO('alert')+'<div><b>No se pudo cargar la lista de llaves.</b> La base de datos no respondió. Las llaves existentes siguen funcionando en APItarifasOCI; no se emitió ni revocó nada.</div><button type="button" class="btn-sec" data-reintentar>Reintentar</button></div>';
+const notaConfig='<p class="nota">'+ICO('info')+'<span>Las llaves configuradas directamente en el servidor de APItarifasOCI (archivo de configuración) siguen funcionando y no se administran desde acá.</span></p>';
+/* Tema claro / oscuro: clase app-dark en <html>, como ThemeService */
+const q=new URLSearchParams(location.search);
+const tb=document.querySelector('.theme-toggle-button');
+function tema(osc){document.documentElement.classList.toggle('app-dark',osc);tb.setAttribute('aria-label',osc?'Cambiar a modo claro':'Cambiar a modo oscuro');tb.querySelector('use').setAttribute('href',osc?'#i-sun':'#i-moon');}
+tb.addEventListener('click',()=>tema(!document.documentElement.classList.contains('app-dark')));
+if(q.get('tema')==='oscuro')tema(true);
+const api={ESTADO:'datos'};
+function demo(render){document.body.insertAdjacentHTML('beforeend','<div class="demo" role="group" aria-label="Estado de ejemplo (solo maqueta)"><span>Maqueta · estado</span><div class="seg sm"><button type="button" data-demo="datos">Con llaves</button><button type="button" data-demo="vacio">Sin llaves</button><button type="button" data-demo="error">Error al cargar</button></div></div>');
+ const poner=v=>{api.ESTADO=v;document.querySelectorAll('[data-demo]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.demo===v)));if(v==='vacio')KEYS=[];else reiniciar();render();};
+ document.querySelectorAll('[data-demo]').forEach(b=>b.addEventListener('click',()=>poner(b.dataset.demo)));
+ document.addEventListener('click',e=>{if(e.target.closest('[data-reintentar]'))poner('datos');});
+ const v=q.get('estado');poner(['datos','vacio','error'].includes(v)?v:'datos');return poner;}
+return Object.assign(api,{$,esc,ICO,HOY,AVISO,fecha,hora,diasHasta,aFecha,isoDe,lista:()=>KEYS,estado,porVencer,reemplazo,anterior,pendiente,cumple,FILTROS,tag,aviso,vence,uso,usoTxt,pref,prefHTML,venceDe,textoVence,validar,emitir,revocar,activasDe,abrir,cerrar,dialogo,confirmarRevocar,copiar,toast,entregaHTML,conectarEntrega,formHTML,conectarForm,leerForm,errores,vacioHTML,sinResHTML,errorHTML,notaConfig,demo,q});
+})();
+/* Dirección 03 */
+(function APP(K){
+const {$,esc,ICO}=K;
+const F={cli:'',llave:'',est:'todas',pag:0,nueva:null};const POR=10;
+const ORD={activa:0,vencida:1,revocada:2};
+function filas(){return K.lista().filter(k=>K.cumple(k,F.est)&&(!F.cli||k.cliente.toLowerCase().includes(F.cli.toLowerCase()))&&(!F.llave||('ato_'+k.pref).toLowerCase().includes(F.llave.toLowerCase())))
+ .sort((a,b)=>ORD[K.estado(a)]-ORD[K.estado(b)]||(b.creada>a.creada?1:-1));}
+function atencion(){const L=K.lista();const it=[];
+ L.filter(K.pendiente).forEach(k=>{const n=K.reemplazo(k);it.push('<li>'+ICO('sync')+'<span class="grow"><b>'+esc(k.cliente)+'</b> · '+K.prefHTML(k)+' ya fue reemplazada por '+K.pref(n)+' y sigue activa.</span><button type="button" class="btn-sec peligro" data-rev="'+k.id+'">'+ICO('ban')+'Revocar la anterior</button></li>');});
+ L.filter(k=>K.porVencer(k)&&!K.pendiente(k)).forEach(k=>it.push('<li>'+ICO('clock')+'<span class="grow"><b>'+esc(k.cliente)+'</b> · '+K.prefHTML(k)+' '+K.aviso(k)+'</span><button type="button" class="btn-sec" data-rot="'+k.id+'">'+ICO('sync')+'Reemplazar</button></li>'));
+ L.filter(k=>K.estado(k)==='vencida'&&K.diasHasta(k.vence)>=-60&&!K.activasDe(k.cliente).length).forEach(k=>it.push('<li>'+ICO('alert')+'<span class="grow"><b>'+esc(k.cliente)+'</b> · '+K.prefHTML(k)+' venció el '+K.fecha(k.vence)+' y el cliente no tiene otra llave activa.</span><button type="button" class="btn-sec" data-rot="'+k.id+'">'+ICO('plus')+'Emitir una nueva</button></li>'));
+ return it;}
+function render(){const L=K.lista(),err=K.ESTADO==='error';
+ $('zona-error').innerHTML=err?K.errorHTML():'';
+ const at=err?[]:atencion();$('atencion').hidden=!at.length;
+ $('atencion').innerHTML='<h2 id="t-at">'+ICO('alert')+'Requieren atención ('+at.length+')</h2><ul class="at-list">'+at.join('')+'</ul>';
+ const n=e=>L.filter(k=>K.cumple(k,e)).length;
+ $('resumen').textContent=err?'Sin datos: la lista no se pudo cargar.':!L.length?'Ninguna llave emitida todavía.':L.length+' llaves · '+n('activa')+' activas · '+n('vencida')+' vencidas · '+n('revocada')+' revocadas';
+ if(err){$('lista').innerHTML='';return;}
+ if(!L.length){$('lista').innerHTML=K.vacioHTML()+K.notaConfig;return;}
+ const R=filas();const pags=Math.max(1,Math.ceil(R.length/POR));F.pag=Math.min(F.pag,pags-1);const P=R.slice(F.pag*POR,F.pag*POR+POR);
+ const cuerpo=R.length?P.map(k=>{const e=K.estado(k),rp=K.reemplazo(k);
+  return '<tr class="'+(k.id===F.nueva?'nueva ':'')+(e==='revocada'?'off':'')+'"><td class="c-cli"><span class="cli">'+esc(k.cliente)+'</span></td><td class="c-desc" title="'+esc(k.desc)+'" data-l="Propósito">'+(k.desc?esc(k.desc):'—')+'</td><td data-l="Llave">'+K.prefHTML(k)+'</td>'+
+  '<td>'+K.tag(k)+(rp&&e==='activa'?' <span class="tag st-pend">'+ICO('sync')+'Reemplazada</span>':'')+'</td><td class="nw" data-l="Vence">'+K.vence(k)+(K.aviso(k)?'<br>'+K.aviso(k):'')+'</td><td class="nw" data-l="Último uso">'+K.uso(k)+'</td><td class="nw" data-l="Emitida">'+K.fecha(k.creada)+' · '+esc(k.por)+'</td>'+
+  '<td><div class="actions-cell">'+(e!=='revocada'?'<button type="button" class="ibtn" data-rot="'+k.id+'" aria-label="Reemplazar '+K.pref(k)+'" title="Reemplazar">'+ICO('sync')+'</button>':'')+(e==='activa'?'<button type="button" class="ibtn danger" data-rev="'+k.id+'" aria-label="Revocar '+K.pref(k)+'" title="Revocar">'+ICO('ban')+'</button>':'')+(e==='revocada'?'<span class="hint" title="Revocada el '+K.fecha(k.revocada.fecha)+' por '+esc(k.revocada.por)+'">'+K.fecha(k.revocada.fecha)+'</span>':'')+'</div></td></tr>';}).join('')
+  :'<tr><td colspan="8">'+K.sinResHTML(F.cli||F.llave,F.est)+'</td></tr>';
+ const foco=document.activeElement&&document.activeElement.closest('.filter-row')?document.activeElement.id:null;
+ $('lista').innerHTML='<div class="tw"><table class="tbl compacta resp"><caption class="sr">Llaves de API emitidas para APItarifasOCI</caption><thead><tr><th scope="col">Cliente</th><th scope="col">Propósito</th><th scope="col">Llave</th><th scope="col">Estado</th><th scope="col">Vence</th><th scope="col">Último uso</th><th scope="col">Emitida</th><th scope="col"><span class="sr">Acciones</span></th></tr>'+
+  '<tr class="filter-row"><th><input id="fl-cli" type="text" placeholder="Buscar" aria-label="Filtrar por cliente" value="'+esc(F.cli)+'"></th><th></th><th><input id="fl-llave" type="text" placeholder="ato_…" aria-label="Filtrar por identificador" value="'+esc(F.llave)+'"></th><th><select id="fl-est" aria-label="Filtrar por estado">'+K.FILTROS.map(([v,t])=>'<option value="'+v+'"'+(F.est===v?' selected':'')+'>'+t+' ('+n(v)+')</option>').join('')+'</select></th><th></th><th></th><th></th><th></th></tr></thead><tbody>'+cuerpo+'</tbody></table></div>'+
+  '<div class="pager"><span>'+(R.length?(F.pag*POR+1)+'–'+(F.pag*POR+P.length)+' de '+R.length:'0 resultados')+'</span><div class="pags"><button type="button" class="ibtn" data-pag="-1" aria-label="Página anterior"'+(F.pag===0?' disabled':'')+'>'+ICO('left')+'</button>'+Array.from({length:pags},(_,i)=>'<button type="button" class="pg" data-ir="'+i+'"'+(i===F.pag?' aria-current="page"':'')+'>'+(i+1)+'</button>').join('')+'<button type="button" class="ibtn" data-pag="1" aria-label="Página siguiente"'+(F.pag>=pags-1?' disabled':'')+'>'+ICO('right')+'</button></div></div>'+K.notaConfig;
+ $('fl-cli').addEventListener('input',e=>{F.cli=e.target.value.trim();F.pag=0;render();});
+ $('fl-llave').addEventListener('input',e=>{F.llave=e.target.value.trim();F.pag=0;render();});
+ $('fl-est').addEventListener('change',e=>{F.est=e.target.value;F.pag=0;render();});
+ if(foco){const f=$(foco);f.focus();if(f.setSelectionRange)f.setSelectionRange(f.value.length,f.value.length);}}
+const porId=id=>K.lista().find(k=>k.id===+id);
+document.addEventListener('click',e=>{const t=e.target.closest('[data-rot],[data-rev],[data-emitir],[data-limpiar],[data-pag],[data-ir]');if(!t||t.closest('.overlay')||t.closest('#vista-asist'))return;
+ if(t.dataset.rot)asistente(porId(t.dataset.rot));
+ else if(t.dataset.rev){const k=porId(t.dataset.rev);const nv=K.reemplazo(k);K.confirmarRevocar(k,()=>render(),{motivo:nv?'Reemplazada por '+K.pref(nv):''});}
+ else if(t.hasAttribute('data-emitir'))asistente(null);
+ else if(t.hasAttribute('data-limpiar')){F.cli='';F.llave='';F.est='todas';render();$('fl-cli').focus();}
+ else if(t.dataset.pag){F.pag+=+t.dataset.pag;render();}
+ else if(t.dataset.ir){F.pag=+t.dataset.ir;render();}});
+/* ---- Asistente ---- */
+const titulo=document.querySelector('.top-bar-title'),miga=document.querySelector('.top-bar-breadcrumb');
+let A=null;
+function vista(asist){$('vista-lista').hidden=asist;$('vista-asist').hidden=!asist;titulo.textContent=asist?(A.rot?'Reemplazar llave':'Emitir llave'):'Llaves de API';miga.textContent=asist?'Superadministrador / Llaves de API':'Superadministrador';window.scrollTo(0,0);}
+function asistente(k){const venc=k&&K.estado(k)==='vencida';
+ A={rot:k&&!venc?k:null,paso:1,emitida:null,d:{cliente:k?k.cliente:'',desc:k?k.desc:'',op:'365',fecha:''}};vista(true);pintar();}
+function pasos(){return A.rot?['Cliente','Vencimiento','Revisar y emitir','Entregar','Retirar la anterior']:['Cliente','Vencimiento','Revisar y emitir','Entregar'];}
+function resumen(){const d=A.d;return '<aside class="card-section res" aria-labelledby="t-res"><h3 id="t-res">Resumen</h3><dl><dt>Cliente</dt><dd>'+(d.cliente.trim()?esc(d.cliente):'<span class="vacia">Sin completar</span>')+'</dd><dt>Descripción</dt><dd>'+(d.desc.trim()?esc(d.desc):'<span class="vacia">Sin descripción</span>')+'</dd><dt>Vencimiento</dt><dd>'+K.textoVence(d.op,d.fecha)+'</dd>'+(A.rot?'<dt>Reemplaza a</dt><dd>'+K.prefHTML(A.rot)+'</dd>':'')+(A.emitida?'<dt>Llave</dt><dd>'+K.prefHTML(A.emitida.k)+'</dd>':'')+'</dl>'+
+ '<ul><li>'+ICO('key')+'<span>Se genera una llave <span class="mono">ato_</span> + 43 caracteres al azar.</span></li><li>'+ICO('lock')+'<span>Veolia guarda solo su huella SHA-256: la llave completa se ve una vez.</span></li><li>'+ICO('clock')+'<span>APItarifasOCI la acepta en hasta 1 minuto; una revocación también tarda hasta 1 minuto.</span></li></ul></aside>';}
+function pintar(){const P=pasos(),p=A.paso,d=A.d;
+ const step='<ol class="stepper" aria-label="Pasos">'+P.map((t,i)=>'<li class="'+(i+1<p?'hecho':'')+'"'+(i+1===p?' aria-current="step"':'')+'><span class="n">'+(i+1<p?ICO('check'):(i+1))+'</span><span class="t">'+t+'</span>'+(i+1<p?'<span class="sr"> (completo)</span>':'')+'</li>').join('')+'</ol>';
+ let c='',f='';
+ if(p===1){c='<h3 id="t-paso">¿Para quién es la llave?</h3><span class="meta">El nombre identifica la llave en la lista, en el historial y en Auditoría.</span><form id="frm" novalidate class="paso-c">'+K.formHTML({pre:d,sinVence:true,bloquear:!!A.rot})+'</form>';
+  f='<button type="button" class="btn btn-ghost" data-salir>Cancelar</button><span class="sp"></span><button type="submit" form="frm" class="btn btn-primary">Siguiente'+ICO('right')+'</button>';}
+ if(p===2){c='<h3 id="t-paso">¿Hasta cuándo funciona?</h3><span class="meta">Siempre la podés revocar antes, elijas lo que elijas.</span><form id="frm" novalidate class="paso-c">'+K.formHTML({pre:d,sinCliente:true,sinDesc:true})+
+  '<div class="guia"><b>¿Cuál elegir?</b><ul><li><b>1 año</b>: clientes externos con contrato o convenio anual.</li><li><b>90 días</b>: pruebas, integraciones nuevas o consultorías cortas.</li><li><b>Fecha</b>: hasta el fin de un contrato puntual.</li><li><b>Sin vencimiento</b>: solo sistemas internos de Veolia cuya llave rotás vos.</li></ul></div></form>';
+  f='<button type="button" class="btn btn-ghost" data-atras>'+ICO('left')+'Anterior</button><span class="sp"></span><button type="submit" form="frm" class="btn btn-primary">Siguiente'+ICO('right')+'</button>';}
+ if(p===3){c='<h3 id="t-paso">Revisá y emití</h3><span class="meta">Después de emitirla vas a ver la llave completa una sola vez. Tené listo el canal seguro para entregarla.</span><dl class="revisar"><dt>Cliente</dt><dd>'+esc(d.cliente)+'</dd><dt>Descripción y contacto</dt><dd>'+(d.desc.trim()?esc(d.desc):'<span class="sec">Sin descripción</span>')+'</dd><dt>Vencimiento</dt><dd>'+K.textoVence(d.op,d.fecha)+'</dd>'+(A.rot?'<dt>Reemplaza a</dt><dd>'+K.prefHTML(A.rot)+' · sigue funcionando hasta que la revoques</dd>':'')+'<dt>Emitida por</dt><dd>admin.plataforma · hoy '+K.fecha(K.HOY)+'</dd></dl>';
+  f='<button type="button" class="btn btn-ghost" data-atras>'+ICO('left')+'Anterior</button><span class="sp"></span><button type="button" class="btn btn-primary" id="emitir">'+ICO('key')+(A.rot?'Emitir llave de reemplazo':'Emitir llave')+'</button>';}
+ if(p===4){c='<h3 id="t-paso">Copiá y entregá la llave</h3><span class="meta">No hay paso atrás: la llave ya existe. Si no la copiás, tenés que revocarla y emitir otra.</span>'+K.entregaHTML(A.emitida);
+  f='<span class="hint">Al continuar, la llave se borra de la pantalla.</span><span class="sp"></span><button type="button" class="btn btn-primary" data-listo>'+ICO('check')+(A.rot?'Ya la copié, seguir':'Ya la copié')+'</button>';}
+ if(p===5){const an=A.rot,nv=A.emitida.k;
+  c='<h3 id="t-paso">Retirá la llave anterior</h3><span class="meta">Las dos funcionan ahora. Revocá la anterior cuando el cliente confirme que ya usa la nueva; si la anterior se expuso, revocala ya.</span>'+
+  '<table class="cmp"><thead><tr><th scope="col"><span class="sr">Dato</span></th><th scope="col">Anterior</th><th scope="col">Nueva</th></tr></thead><tbody><tr><th scope="row">Identificador</th><td>'+K.prefHTML(an)+'</td><td>'+K.prefHTML(nv)+'</td></tr><tr><th scope="row">Estado</th><td>'+K.tag(an)+'</td><td>'+K.tag(nv)+'</td></tr><tr><th scope="row">Último uso</th><td>'+K.uso(an)+'</td><td>'+K.uso(nv)+'</td></tr><tr><th scope="row">Vence</th><td>'+K.vence(an)+'</td><td>'+K.vence(nv)+'</td></tr></tbody></table>'+
+  '<div class="guia" style="margin-top:14px">Si elegís <b>Más tarde</b>, la anterior aparece en «Requieren atención» hasta que la revoques'+(an.vence?' o venza el '+K.fecha(an.vence):'')+'.</div>';
+  f='<button type="button" class="btn btn-ghost" id="luego">Más tarde: volver a la lista</button><span class="sp"></span><button type="button" class="btn btn-danger" id="rev-ya">'+ICO('ban')+'Revocar '+K.pref(an)+' ahora</button>';}
+ $('vista-asist').innerHTML='<button type="button" class="btn-link volver" data-salir>'+ICO('left')+'Volver a Llaves de API</button>'+
+  '<section class="card-section" aria-label="Progreso">'+step+'</section><div class="asist"><section class="card-section paso" aria-labelledby="t-paso">'+c+'<div class="paso-f">'+f+'</div></section>'+resumen()+'</div>';
+ const V=$('vista-asist');
+ const frm=$('frm');
+ if(frm){K.conectarForm(frm,{alCambiar:()=>{const r=K.leerForm(frm);if(p===1){d.cliente=r.cliente;d.desc=r.desc;}else{d.op=r.op;d.fecha=r.fecha;}const res=V.querySelector('.res');res.outerHTML=resumen();}});
+  frm.addEventListener('submit',ev=>{ev.preventDefault();const r=K.leerForm(frm);
+   if(p===1){d.cliente=r.cliente;d.desc=r.desc;if(!K.errores(frm,K.validar({cliente:d.cliente,op:'nunca'})))return;}
+   else{d.op=r.op;d.fecha=r.fecha;if(!K.errores(frm,K.validar({cliente:d.cliente,op:d.op,fecha:d.fecha})))return;}
+   A.paso++;pintar();});}
+ V.querySelectorAll('[data-atras]').forEach(b=>b.addEventListener('click',()=>{A.paso--;pintar();}));
+ $('emitir')&&$('emitir').addEventListener('click',()=>{A.emitida=K.emitir({cliente:d.cliente,desc:d.desc,op:d.op,fecha:d.fecha,reemplazaA:A.rot?A.rot.id:null});F.nueva=A.emitida.k.id;A.paso=4;pintar();});
+ let ent=null;
+ if(p===4){ent=K.conectarEntrega(V,A.emitida,()=>{if(A.rot&&K.estado(A.rot)==='activa'){A.paso=5;pintar();}else{const k=A.emitida.k;salir();K.toast('Llave '+K.pref(k)+' emitida para '+k.cliente+'.');}});
+  V.querySelector('[data-listo]').addEventListener('click',ent.listo);}
+ V.querySelectorAll('[data-salir]').forEach(b=>b.addEventListener('click',()=>{
+  if(p===4)return ent.listo();
+  if(p===5){salir();K.toast(K.pref(A.rot)+' sigue activa: quedó en «Requieren atención».');return;}
+  if(!d.cliente.trim()&&!d.desc.trim()||A.rot)return salir();
+  K.dialogo({titulo:'¿Salir sin emitir la llave?',icono:'info',cuerpo:'<p>Todavía no se emitió ninguna llave. Lo que completaste se descarta.</p>',aceptar:'Salir sin emitir',cancelar:'Seguir completando',alAceptar:salir});}));
+ $('luego')&&$('luego').addEventListener('click',()=>{const an=A.rot;salir();K.toast(K.pref(an)+' sigue activa: quedó en «Requieren atención».');});
+ $('rev-ya')&&$('rev-ya').addEventListener('click',()=>{const an=A.rot;K.confirmarRevocar(an,()=>salir(),{motivo:'Reemplazada por '+K.pref(A.emitida.k)});});
+ const h=$('t-paso');setTimeout(()=>{const fi=p===4?V.querySelector('[data-copiar="llave"]'):p<3&&V.querySelector('#frm input:not([readonly]),#frm textarea');(fi||h).focus&&(fi||(h.setAttribute('tabindex','-1'),h)).focus();},0);}
+function salir(){A=null;vista(false);render();}
+K.demo(()=>{F.nueva=null;if(A){A=null;vista(false);}render();});
+})(K);
+</script>
+</body>
+</html>

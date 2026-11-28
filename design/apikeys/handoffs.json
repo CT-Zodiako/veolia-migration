@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "chosen": "02-tarjetas-por-cliente.html",
+  "handoffs": {
+    "02-tarjetas-por-cliente.html": {
+      "status": "in_progress",
+      "queued": true,
+      "sentAt": "2026-11-28T03:49:40.260Z",
+      "startedAt": "2026-11-28T04:06:11.392Z",
+      "implementedAt": null,
+      "feature": "odd/tasks/apikeys.md",
+      "note": "T4 en curso: pantalla /llaves-api en Angular (writer en background), backend T2+T3 y APItarifasOCI T5 en paralelo"
+    }
+  }
+}

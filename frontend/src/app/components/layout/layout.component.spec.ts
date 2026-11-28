@@ -104,6 +104,8 @@ describe('LayoutComponent (legacy App.vue + MenuService.js)', () => {
     ['/logs-acceso', 'Logs de Acceso'],
     // superadmin-panel S1: Panel, superadmin landing page.
     ['/panel', 'Panel'],
+    // odd/tasks/apikeys.md T4 (S1): Llaves de API, superadmin screen.
+    ['/llaves-api', 'Llaves de API'],
     // F1 (odd/tasks/roles.md T4, S5): Configuración › Roles, admin screen.
     ['/roles', 'Roles'],
     ['/cssaprovechamiento', 'SUI 853 - Estimación CSS'],
@@ -351,7 +353,15 @@ describe('LayoutComponent shell (rendered)', () => {
     const { texts } = await render('/panel', true);
     expect(texts('.menu-section-title')).toEqual(['SISTEMA']);
     expect(texts('.menu-section .nav-label')).toEqual(['Superadministrador']);
-    expect(texts('.submenu-item')).toEqual(['Panel', 'Logs de Acceso', 'Auditoría', 'Superadministradores', 'Módulo de Seguridad']);
+    expect(texts('.submenu-item')).toEqual(['Panel', 'Logs de Acceso', 'Auditoría', 'Superadministradores', 'Módulo de Seguridad', 'Llaves de API']);
+  });
+
+  // odd/tasks/apikeys.md T4 (S1): Llaves de API is a Superadministrador entry with its top-bar title.
+  it('marks Llaves de API active under Superadministrador for a superadmin', async () => {
+    const { texts } = await render('/llaves-api', true);
+    expect(texts('.submenu-item.active')).toEqual(['Llaves de API']);
+    expect(texts('.top-bar-title')).toEqual(['Llaves de API']);
+    expect(texts('.top-bar-breadcrumb')).toEqual(['Superadministrador']);
   });
 
   // T9 (S2, S6): the Módulo de Seguridad is a Superadministrador entry: active there, same top-bar title.

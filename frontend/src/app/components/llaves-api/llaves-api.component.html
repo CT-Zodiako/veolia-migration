@@ -1,0 +1,488 @@
+<div class="superadmin-pantalla llaves-api">
+  @if (accesoDenegado) {
+    <div class="error-message">{{ mensajeAcceso }}</div>
+  } @else {
+    @if (errorCarga) {
+      <div class="error-banner" role="alert">
+        <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+        <div>
+          <b>No se pudo cargar la lista de llaves.</b>
+          Las llaves existentes siguen funcionando en APItarifasOCI; no se emitió ni revocó nada.
+        </div>
+        <button type="button" class="btn-sec accion-reintentar" (click)="cargar()">Reintentar</button>
+      </div>
+    }
+
+    @if (cargada && llaves.length && !errorCarga) {
+      <section class="card-section" aria-label="Buscar y filtrar clientes">
+        <div class="barra">
+          <label class="buscar">
+            Buscar cliente
+            <input id="buscar-cliente" type="search" placeholder="Nombre del cliente o sistema" autocomplete="off"
+              [(ngModel)]="busqueda" />
+            <i class="pi pi-search" aria-hidden="true"></i>
+          </label>
+          <div>
+            <span class="lbl" id="lbl-filtro">Mostrar</span>
+            <div class="seg" role="group" aria-labelledby="lbl-filtro">
+              @for (f of filtros; track f.valor) {
+                <button type="button" [attr.data-f]="f.valor" [attr.aria-pressed]="filtro === f.valor" (click)="elegirFiltro(f.valor)">
+                  {{ f.texto }}<span class="n">{{ cantidadPorFiltro(f.valor) }}</span>
+                </button>
+              }
+            </div>
+          </div>
+          <span class="sp"></span>
+          <p-button class="accion-emitir" label="Emitir llave" icon="pi pi-plus" (onClick)="abrirEmitir()"></p-button>
+        </div>
+        <p class="meta resumen" aria-live="polite">
+          {{ grupos.length }} {{ grupos.length === 1 ? 'cliente' : 'clientes' }} · {{ llavesActivas }}
+          {{ llavesActivas === 1 ? 'llave activa' : 'llaves activas' }}
+          @if (clientesEnCambio || clientesPorVencer) {
+            · <b class="warn"><i class="pi pi-clock" aria-hidden="true"></i>
+              @if (clientesEnCambio) {
+                <span>{{ clientesEnCambio }} con cambio de llave sin terminar</span>
+              }
+              @if (clientesEnCambio && clientesPorVencer) {
+                <span> · </span>
+              }
+              @if (clientesPorVencer) {
+                <span>{{ clientesPorVencer }} por vencer en {{ diasAviso }} días</span>
+              }
+            </b>
+          }
+        </p>
+      </section>
+    }
+
+    @if (cargando && !cargada) {
+      <div class="card-section cargando" aria-live="polite">Cargando llaves de API…</div>
+    }
+
+    @if (cargada && !errorCarga) {
+      <h2 class="sr">Clientes con llaves de API</h2>
+      @if (!llaves.length) {
+        <div class="vacio-c">
+          <div class="vacio">
+            <div class="big-ic"><i class="pi pi-key" aria-hidden="true"></i></div>
+            <h3>Todavía no hay llaves de API</h3>
+            <p>
+              Emití la primera para que un cliente externo (por ejemplo el portal web, la app móvil o una consultora) pueda
+              consultar APItarifasOCI. La llave completa se muestra una sola vez, al emitirla.
+            </p>
+            <p-button class="accion-emitir" label="Emitir primera llave" icon="pi pi-plus" (onClick)="abrirEmitir()"></p-button>
+          </div>
+        </div>
+      } @else if (!gruposVisibles.length) {
+        <div class="vacio-c">
+          <div class="vacio">
+            <div class="big-ic"><i class="pi pi-search" aria-hidden="true"></i></div>
+            <h3>Ninguna llave coincide</h3>
+            <p>No hay clientes que coincidan con la búsqueda y el filtro elegidos.</p>
+            <button type="button" class="btn-sec accion-limpiar" (click)="limpiarFiltros()">
+              <i class="pi pi-times" aria-hidden="true"></i>Limpiar búsqueda y filtro
+            </button>
+          </div>
+        </div>
+      } @else {
+        <div class="clientes">
+          @for (g of gruposVisibles; track g.nombre; let i = $index) {
+            <article class="cc" [class.nueva]="clienteNuevo === g.nombre.toLocaleLowerCase('es')" [attr.aria-labelledby]="'cli-' + i">
+              <div class="cc-h">
+                <span class="av" aria-hidden="true">{{ iniciales(g.nombre) }}</span>
+                <div class="grow">
+                  <h3 [id]="'cli-' + i">{{ g.nombre }}</h3>
+                  @if (g.descripcion) {
+                    <p>{{ g.descripcion }}</p>
+                  }
+                </div>
+                @let cab = cabecera(g);
+                <span class="cabecera-tag" [ngClass]="cab.clase">
+                  @if (cab.icono) {
+                    <i class="pi" [ngClass]="cab.icono" aria-hidden="true"></i>
+                  } @else {
+                    <i class="punto" aria-hidden="true"></i>
+                  }{{ cab.texto }}
+                </span>
+              </div>
+
+              <div class="cc-b">
+                @if (g.cambio; as cambio) {
+                  <div class="cambio">
+                    <h4><i class="pi pi-sync" aria-hidden="true"></i>Cambio de llave en curso</h4>
+                    <ol class="pasos-c">
+                      <li>
+                        <span class="pc ok"><i class="pi pi-check" aria-hidden="true"></i></span>
+                        <div>
+                          <b>Nueva llave entregada: </b><code class="pref">{{ prefijo(cambio.nueva) }}</code>
+                          <div class="t">
+                            Emitida el {{ formatoFecha(cambio.nueva.fechaCreacion) }}
+                            @if (cambio.nueva.creadoPor) { por {{ cambio.nueva.creadoPor }} }
+                            · {{ cambio.nueva.vence ? 'vence el ' + formatoFecha(cambio.nueva.vence) : 'sin vencimiento' }}
+                          </div>
+                        </div>
+                      </li>
+                      <li>
+                        @if (cambio.nueva.ultimoUso) {
+                          <span class="pc ok"><i class="pi pi-check" aria-hidden="true"></i></span>
+                          <div>
+                            <b>El cliente ya usa la nueva</b>
+                            <div class="t">Último uso de la nueva: {{ fraseUso(cambio.nueva) }}.</div>
+                          </div>
+                        } @else {
+                          <span class="pc act">2</span>
+                          <div>
+                            <b>Esperando que el cliente use la nueva</b>
+                            <div class="t">Todavía no registra consultas con la nueva.</div>
+                          </div>
+                        }
+                      </li>
+                      @for (an of cambio.anteriores; track an.id) {
+                        <li>
+                          <span class="pc act">3</span>
+                          <div>
+                            <b>Revocar la anterior: </b><code class="pref">{{ prefijo(an) }}</code>
+                            <div class="t">
+                              Sigue funcionando. Último uso: {{ fraseUso(an) }}.
+                              @if (an.vence) { Vence sola el {{ formatoFecha(an.vence) }}. }
+                            </div>
+                            <p-button class="accion-revocar-anterior" label="Revocar la anterior" icon="pi pi-ban" severity="danger"
+                              [outlined]="true" size="small" (onClick)="revocarAnterior(g, an)"></p-button>
+                          </div>
+                        </li>
+                      }
+                    </ol>
+                  </div>
+                } @else if (g.vigente; as k) {
+                  <div class="vig">
+                    <div class="vig-top">
+                      <code class="pref">{{ prefijo(k) }}</code>
+                      @let est = etiquetaEstado(k.estado);
+                      <span class="tag estado-tag" [ngClass]="est.clase">
+                        @if (est.icono) {
+                          <i class="pi" [ngClass]="est.icono" aria-hidden="true"></i>
+                        } @else {
+                          <i class="punto" aria-hidden="true"></i>
+                        }{{ est.texto }}
+                      </span>
+                      <span class="sp"></span>
+                      <span class="meta">Llave vigente</span>
+                    </div>
+                    <div class="datos">
+                      <div>
+                        <span>Vencimiento</span>
+                        <b>{{ etiquetaVencimiento(k) }}</b>
+                        @if (vida(k) !== null) {
+                          <span class="meter" [class.w]="porVencer(k)" aria-hidden="true"><i [style.width.%]="vida(k)"></i></span>
+                        }
+                      </div>
+                      <div>
+                        <span>Último uso</span>
+                        <b class="ultimo-uso" [class.sec]="!k.ultimoUso">{{ ultimoUso(k) }}</b>
+                      </div>
+                      <div>
+                        <span>Emitida</span>
+                        <b>{{ formatoFecha(k.fechaCreacion) }}</b>
+                        @if (k.creadoPor) {
+                          <span>por {{ k.creadoPor }}</span>
+                        }
+                      </div>
+                    </div>
+                    <div class="acc">
+                      @if (k.estado === 'ACTIVA') {
+                        <p-button class="accion-reemplazar" label="Reemplazar" icon="pi pi-sync" severity="secondary" [outlined]="true"
+                          size="small" (onClick)="abrirReemplazo(k)"></p-button>
+                        <p-button class="accion-revocar" label="Revocar" icon="pi pi-ban" severity="danger" [outlined]="true"
+                          size="small" (onClick)="abrirRevocar(k)"></p-button>
+                      } @else {
+                        <p-button class="accion-emitir-cliente" label="Emitir una nueva" icon="pi pi-plus" severity="secondary"
+                          [outlined]="true" size="small" (onClick)="abrirEmitir(g.nombre)"></p-button>
+                        <span class="hint">Venció: ya no funciona.</span>
+                      }
+                    </div>
+                  </div>
+                } @else {
+                  <div class="sinvig">
+                    <i class="pi pi-ban" aria-hidden="true"></i>
+                    <div>
+                      <b>Sin llave activa.</b>
+                      La última ({{ prefijo(g.llaves[0]) }})
+                      @if (g.llaves[0].fechaRevocacion) { se revocó el {{ formatoFecha(g.llaves[0].fechaRevocacion) }}. } @else { ya no funciona. }
+                      <div class="acc">
+                        <p-button class="accion-emitir-cliente" label="Emitir llave para este cliente" icon="pi pi-plus"
+                          severity="secondary" [outlined]="true" size="small" (onClick)="abrirEmitir(g.nombre)"></p-button>
+                      </div>
+                    </div>
+                  </div>
+                }
+              </div>
+
+              @if (g.historial.length) {
+                <details class="hist">
+                  <summary>
+                    <i class="pi pi-chevron-right chev" aria-hidden="true"></i>
+                    <i class="pi pi-history" aria-hidden="true"></i>
+                    Historial · {{ g.historial.length }} {{ g.historial.length === 1 ? 'llave anterior' : 'llaves anteriores' }}
+                  </summary>
+                  <ol class="hl">
+                    @for (h of g.historial; track h.id) {
+                      @let eh = etiquetaEstado(h.estado);
+                      <li>
+                        <code class="pref">{{ prefijo(h) }}</code>
+                        <span class="tag estado-tag" [ngClass]="eh.clase">
+                          @if (eh.icono) {
+                            <i class="pi" [ngClass]="eh.icono" aria-hidden="true"></i>
+                          } @else {
+                            <i class="punto" aria-hidden="true"></i>
+                          }{{ eh.texto }}
+                        </span>
+                        <span class="t">
+                          {{ periodo(h) }}
+                          @if (h.creadoPor) { · emitida por {{ h.creadoPor }} }
+                          @if (h.revocadaPor) {, revocada por {{ h.revocadaPor }} }
+                        </span>
+                        @if (h.motivoRevocacion) {
+                          <span class="mot">Motivo: {{ h.motivoRevocacion }}</span>
+                        }
+                      </li>
+                    }
+                  </ol>
+                </details>
+              }
+            </article>
+          }
+        </div>
+      }
+      <p class="nota">
+        <i class="pi pi-info-circle" aria-hidden="true"></i>
+        <span>
+          Las llaves configuradas directamente en el servidor de APItarifasOCI (archivo de configuración) siguen funcionando y
+          no se administran desde acá.
+        </span>
+      </p>
+    }
+  }
+</div>
+
+<!-- Issue (new key or rotation): expiry options of S3. -->
+@if (formulario; as f) {
+  <div class="overlay" (click)="cerrarFormulario()">
+    <form class="modal modal-emitir" role="dialog" aria-modal="true" aria-labelledby="md-emitir-t" novalidate
+      (click)="$event.stopPropagation()" (ngSubmit)="emitir()">
+      <div class="modal-header">
+        <div>
+          <h3 id="md-emitir-t">{{ f.reemplaza ? 'Reemplazar llave' : 'Emitir llave de API' }}</h3>
+          <span class="meta">
+            @if (f.reemplaza) {
+              {{ f.reemplaza.cliente }} · {{ prefijo(f.reemplaza) }}
+            } @else if (f.clienteBloqueado) {
+              {{ f.cliente }}
+            } @else {
+              Nueva llave para un cliente de APItarifasOCI
+            }
+          </span>
+        </div>
+        <button type="button" class="ibtn" aria-label="Cerrar" (click)="cerrarFormulario()"><i class="pi pi-times" aria-hidden="true"></i></button>
+      </div>
+      <div class="modal-body">
+        @if (f.reemplaza) {
+          <div class="info">
+            <i class="pi pi-info-circle" aria-hidden="true"></i>
+            <div>
+              Se emite una llave nueva para <b>{{ f.reemplaza.cliente }}</b>. La actual ({{ prefijo(f.reemplaza) }})
+              <b>sigue funcionando</b>: la tarjeta del cliente te va a mostrar el cambio en curso hasta que la revoques.
+            </div>
+          </div>
+        }
+
+        <label class="field">
+          <span>Cliente o sistema que la usa <span class="req" aria-hidden="true">*</span></span>
+          <input pInputText id="f-cliente" name="cliente" autocomplete="off" required [maxlength]="maxCliente"
+            [readOnly]="f.clienteBloqueado" [attr.aria-invalid]="!!f.errorCliente" aria-describedby="f-cliente-h f-cliente-e"
+            [(ngModel)]="f.cliente" />
+          <span class="hint" id="f-cliente-h">
+            Así lo vas a reconocer en la lista y en Auditoría. Ej.: Portal web Veolia — Tarifas públicas.
+          </span>
+          <span class="field-err" id="f-cliente-e" aria-live="polite">
+            @if (f.errorCliente) {<i class="pi pi-exclamation-triangle" aria-hidden="true"></i>{{ f.errorCliente }}}
+          </span>
+        </label>
+        @if (activasDelCliente.length; as n) {
+          <div class="dup">
+            <i class="pi pi-info-circle" aria-hidden="true"></i>
+            <span>
+              Este cliente ya tiene
+              {{ n === 1 ? 'una llave activa (' + prefijo(activasDelCliente[0]) + ')' : n + ' llaves activas' }}.
+              Si querés cambiarla, usá <b>Reemplazar</b> en esa llave: emite la nueva y te guía para revocar la anterior.
+            </span>
+          </div>
+        }
+
+        <label class="field">
+          <span>Descripción y contacto <span class="opc">(opcional)</span></span>
+          <textarea pTextarea id="f-desc" name="descripcion" rows="2" [maxlength]="maxDescripcion"
+            placeholder="Para qué la usa y a quién avisar. Ej.: tarifas del sitio público; contacto del equipo web."
+            [(ngModel)]="f.descripcion"></textarea>
+        </label>
+
+        <fieldset>
+          <legend>Vencimiento</legend>
+          <div class="opciones">
+            @for (op of opcionesVencimiento; track op.valor) {
+              <label class="opt">
+                <input type="radio" name="vence" [attr.value]="op.valor" [checked]="f.opcion === op.valor" (change)="elegirOpcion(op.valor)" />
+                <span><b>{{ op.titulo }}</b><span>{{ op.detalle }}</span></span>
+              </label>
+            }
+            <label class="opt">
+              <input type="radio" name="vence" value="fecha" [checked]="f.opcion === 'fecha'" (change)="elegirOpcion('fecha')" />
+              <span class="opt-fecha">
+                <b>Elegir fecha</b><span>Tiene que ser posterior a hoy.</span>
+                <input type="date" id="f-fecha" name="fecha" aria-label="Fecha de vencimiento" [min]="fechaMinima"
+                  [disabled]="f.opcion !== 'fecha'" [attr.aria-invalid]="!!f.errorFecha" aria-describedby="f-fecha-e"
+                  [(ngModel)]="f.fecha" />
+              </span>
+            </label>
+          </div>
+          <span class="field-err" id="f-fecha-e" aria-live="polite">
+            @if (f.errorFecha) {<i class="pi pi-exclamation-triangle" aria-hidden="true"></i>{{ f.errorFecha }}}
+          </span>
+          <p class="hint">Siempre la podés revocar antes, tenga o no vencimiento.</p>
+        </fieldset>
+
+        <p class="info">
+          <i class="pi pi-lock" aria-hidden="true"></i>
+          <span>La llave completa se muestra una sola vez, en el paso siguiente. Tené listo el canal seguro para entregarla.</span>
+        </p>
+        @if (f.errorServidor) {
+          <div class="error-message form-error" role="alert">{{ f.errorServidor }}</div>
+        }
+      </div>
+      <div class="modal-footer">
+        <span class="sp"></span>
+        <p-button class="accion-cancelar-emitir" label="Cancelar" severity="secondary" [outlined]="true" [disabled]="f.enviando"
+          (onClick)="cerrarFormulario()"></p-button>
+        <p-button class="accion-confirmar-emitir" type="submit" icon="pi pi-key" [loading]="f.enviando"
+          [label]="f.reemplaza ? 'Emitir llave de reemplazo' : 'Emitir llave'"></p-button>
+      </div>
+    </form>
+  </div>
+}
+
+<!-- Show-once delivery (S5): the full key exists only while this modal is open. -->
+@if (entrega; as e) {
+  <div class="overlay" (click)="solicitarCierreEntrega()">
+    <div class="modal modal-entrega" role="dialog" aria-modal="true" aria-labelledby="md-entrega-t" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <div>
+          <h3 id="md-entrega-t">Entregá la llave</h3>
+          <span class="meta">{{ e.cliente }} · {{ prefijo(e) }} · se muestra una sola vez</span>
+        </div>
+        <button type="button" class="ibtn accion-cerrar-entrega" aria-label="Cerrar" (click)="solicitarCierreEntrega()">
+          <i class="pi pi-times" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div class="modal-body entrega">
+        <div class="once-ok" role="status">
+          <i class="pi pi-check-circle" aria-hidden="true"></i>
+          <div>
+            <b>Llave emitida para {{ e.cliente }}.</b>
+            <span class="meta">
+              {{ e.vence ? 'Vence el ' + formatoFecha(e.vence) : 'Sin vencimiento' }} · Empieza a funcionar en APItarifasOCI en hasta 1 minuto.
+            </span>
+          </div>
+        </div>
+        <div class="once-warn">
+          <i class="pi pi-lock" aria-hidden="true"></i>
+          <div>
+            <b>Copiala ahora: es la única vez que se muestra completa.</b> Veolia guarda solo una huella (SHA-256), no la llave.
+            Si se pierde no se puede recuperar: hay que revocarla y emitir otra.
+          </div>
+        </div>
+        <div class="field">
+          <span id="lbl-llave">Llave de API · {{ e.cliente }}</span>
+          <div class="secret">
+            <output class="mono llave-completa" aria-labelledby="lbl-llave">{{ e.llave }}</output>
+            <p-button class="accion-copiar" [label]="llaveCopiada ? 'Copiada' : 'Copiar'" [icon]="llaveCopiada ? 'pi pi-check' : 'pi pi-copy'"
+              [severity]="llaveCopiada ? 'success' : undefined" [outlined]="llaveCopiada" (onClick)="copiarLlave()"></p-button>
+          </div>
+        </div>
+        <div class="entrega-cols">
+          <section>
+            <h4>Cómo entregarla</h4>
+            <ol class="pasos">
+              <li>Enviala por un <b>canal seguro</b>: el gestor de contraseñas compartido o un mensaje cifrado al responsable técnico del cliente.</li>
+              <li>No la pegues en correos, tickets, actas ni chats grupales.</li>
+              <li>El cliente la guarda como variable de entorno o en su bóveda de secretos, nunca dentro del código.</li>
+            </ol>
+          </section>
+          <section>
+            <h4>Ejemplo de uso</h4>
+            <pre class="snippet"><code>{{ ejemplo }}</code></pre>
+            <div class="snip-pie">
+              <span class="hint">
+                Cada consulta lleva la llave en el encabezado <span class="mono">X-Api-Key</span>. Un 401 indica llave incorrecta,
+                vencida o revocada.
+              </span>
+              <button type="button" class="btn-link accion-copiar-ejemplo" (click)="copiarEjemplo()">
+                <i class="pi pi-copy" aria-hidden="true"></i>Copiar ejemplo
+              </button>
+            </div>
+          </section>
+        </div>
+        @if (avisoCierre) {
+          <div class="aviso-cierre" role="alert">
+            <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+            <div>
+              <b>Todavía no copiaste la llave.</b> Si cerrás ahora no la vas a poder ver de nuevo; solo queda revocarla y emitir otra.
+              <div class="fila">
+                <button type="button" class="btn-sec accion-volver" (click)="volverALlave()">Volver a la llave</button>
+                <button type="button" class="btn-link accion-forzar" (click)="cerrarSinCopiar()">Cerrar sin copiar</button>
+              </div>
+            </div>
+          </div>
+        }
+      </div>
+      <div class="modal-footer">
+        <span class="hint">Al cerrar, la llave se borra de la pantalla.</span>
+        <span class="sp"></span>
+        <p-button class="accion-listo" label="Ya la copié" icon="pi pi-check" (onClick)="solicitarCierreEntrega()"></p-button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Revoke: optional reason, takes effect in APItarifasOCI within 1 minute (cache). -->
+@if (revocacion; as r) {
+  <div class="overlay" (click)="cerrarRevocar()">
+    <div class="dialog dialog-revocar" role="alertdialog" aria-modal="true" aria-labelledby="dlg-revocar-t" aria-describedby="dlg-revocar-b"
+      (click)="$event.stopPropagation()">
+      <div class="dlg-h">
+        <span class="dlg-ic peligro"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i></span>
+        <h3 id="dlg-revocar-t">Revocar la llave {{ prefijo(r.llave) }}</h3>
+      </div>
+      <div class="dlg-b" id="dlg-revocar-b">
+        <p><b>{{ r.llave.cliente }}</b> deja de poder consultar APItarifasOCI con esta llave. Su último uso: {{ fraseUso(r.llave) }}.</p>
+        <p class="consecuencia">
+          <i class="pi pi-clock" aria-hidden="true"></i>
+          <span><b>Deja de funcionar en hasta 1 minuto</b> y no se puede deshacer. Para devolverle acceso hay que emitir una llave nueva.</span>
+        </p>
+        <label class="field">
+          <span>Motivo <span class="opc">(opcional)</span></span>
+          <textarea pTextarea id="dlg-motivo" name="motivo" rows="2" [maxlength]="maxMotivo"
+            placeholder="Ej.: terminó el contrato, la llave se expuso, reemplazo" [(ngModel)]="r.motivo"></textarea>
+          <span class="hint">Queda en el historial de la llave y en Auditoría.</span>
+        </label>
+        @if (r.error) {
+          <div class="error-message form-error" role="alert">{{ r.error }}</div>
+        }
+      </div>
+      <div class="dlg-f">
+        <p-button class="accion-cancelar-revocar" label="Cancelar" severity="secondary" [outlined]="true" [disabled]="r.enviando"
+          (onClick)="cerrarRevocar()"></p-button>
+        <p-button class="accion-confirmar-revocar" label="Revocar llave" icon="pi pi-ban" severity="danger" [loading]="r.enviando"
+          (onClick)="confirmarRevocar()"></p-button>
+      </div>
+    </div>
+  </div>
+}

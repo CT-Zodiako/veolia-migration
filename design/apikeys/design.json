@@ -1,0 +1,28 @@
+{
+  "title": "Llaves de API (APItarifasOCI)",
+  "brief": "Pantalla «Llaves de API» en Superadministrador: emitir, listar y revocar las llaves que los clientes externos usan para consultar APItarifasOCI (encabezado X-Api-Key). Lista con cliente, identificador (ato_xxxx…), propósito, quién y cuándo la emitió, vencimiento (Sin vencimiento / fecha / «Vence en N días»), último uso («Sin uso todavía») y estado Activa / Vencida / Revocada, con filtro por estado y búsqueda por cliente; emisión con vencimiento Sin vencimiento / 90 días / 1 año / Fecha (S3); entrega única de la llave con Copiar, aviso de que no se vuelve a ver, canal seguro y ejemplo curl, cerrada con «Ya la copié»; revocación con motivo opcional y «deja de funcionar en hasta 1 minuto»; reemplazo = emitir una nueva para el mismo cliente y después revocar la anterior; estados vacío, sin resultados y error. Cada artboard trae conmutador de maqueta (Con llaves / Sin llaves / Error al cargar), modo oscuro con el botón de tema (o ?tema=oscuro) y llaves falsas marcadas «MAQUETA». «Último uso» supone que APItarifasOCI registra el uso: con solo permiso de lectura (S4) ese dato no existe y la columna se quita o se pide escritura.",
+  "feature": "odd/tasks/apikeys.md",
+  "artboards": [
+    {
+      "file": "01-tabla-panel-lateral.html",
+      "title": "01 · Tabla con panel lateral",
+      "tradeoff": "Lo más cercano a las pantallas CRUD actuales: una tabla con todas las columnas, filtro segmentado por estado y acciones de ícono; detalle, emisión, entrega única y el último paso del reemplazo («¿qué hacemos con la anterior?», mantener o revocar) pasan en un panel lateral sin perder la lista. El historial de un cliente queda dentro del detalle, no a la vista, y la tabla necesita ancho (en móvil se apila por fila)",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-tarjetas-por-cliente.html",
+      "title": "02 · Tarjetas por cliente con historial",
+      "tradeoff": "Ordena por cliente, no por llave: cada tarjeta muestra la llave vigente con barra de vida, el historial plegable con motivos de revocación, y un reemplazo se ve como «Cambio de llave en curso» en 3 pasos hasta revocar la anterior. Lo que pide atención sube primero. Comparar muchas llaves a la vez cuesta más que en una tabla y la página crece con cada cliente; la emisión va en un modal",
+      "width": 1440,
+      "height": 1100
+    },
+    {
+      "file": "03-asistente-tabla-compacta.html",
+      "title": "03 · Asistente por pasos + tabla compacta",
+      "tradeoff": "La emisión es una página guiada (Cliente → Vencimiento con guía de cuál elegir → Revisar y emitir → Entregar → Retirar la anterior en reemplazos) con resumen siempre visible: la más difícil de equivocarse, pero son más clics para un trámite corto. La lista es la «tabla simple» del sistema (filtro por columna, paginador) más una franja «Requieren atención» con llaves por vencer, vencidas y reemplazos sin terminar. Necesita una ruta propia para el asistente",
+      "width": 1440,
+      "height": 900
+    }
+  ]
+}

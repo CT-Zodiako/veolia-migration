@@ -10,6 +10,7 @@ export const RUTA_INICIO_SUPERADMIN = '/panel';
  * Seguridad included), the own password change of the profile menu and the Centro de documentación (RT-5: static
  * content, no API call; AyudaService shows a superadmin only Seguridad and Superadministrador articles). Mirrors the
  * API allowlist ([PermitirSuperAdmin], commit 7769734; T9 seguridad/politicaClave GET/PUT).
+ * odd/tasks/apikeys.md T4 (S1): Llaves de API of APItarifasOCI (api/v1/auth/apikeys).
  */
 export const RUTAS_SUPERADMIN: ReadonlySet<string> = new Set([
   'panel',
@@ -17,6 +18,7 @@ export const RUTAS_SUPERADMIN: ReadonlySet<string> = new Set([
   'auditoria',
   'superadministradores',
   'seguridad',
+  'llaves-api',
   'cambiar-clave',
   'documentacion'
 ]);
