@@ -90,6 +90,51 @@ public sealed class PresenciaContractTests(AuthApiSmokeFactory factory) : IClass
         Assert.Empty(presencia.Listar().Usuarios);
     }
 
+    // A1 (verifier follow-up): the deactivated account's null lookup is remembered for 20 s, so repeated heartbeats
+    // answer 204 without reading the database each time; after 20 s the next heartbeat looks up again.
+    [Fact]
+    public async Task Presencia_DeactivatedUser_RepeatedHeartbeats_LookUpOncePer20s()
+    {
+        var (client, reloj, presencia, repositorio) = Build();
+        var token = TestJwt.Build(TestJwt.InactiveSuperAdminSisuId);
+
+        var respuestas = new List<HttpStatusCode>();
+        for (var i = 0; i < 5; i++)
+        {
+            respuestas.Add((await PostAsync(client, "/api/v1/auth/presencia", "{\"activo\":true}", token)).StatusCode);
+            reloj.Avanzar(TimeSpan.FromSeconds(4)); // the 5th heartbeat is at 16 s
+        }
+
+        Assert.All(respuestas, codigo => Assert.Equal(HttpStatusCode.NoContent, codigo));
+        Assert.Single(repositorio.Llamadas);
+
+        reloj.Avanzar(TimeSpan.FromSeconds(4)); // 24 s
+        await PostAsync(client, "/api/v1/auth/presencia", "{\"activo\":true}", token);
+
+        Assert.Equal(2, repositorio.Llamadas.Count);
+        Assert.Empty(presencia.Listar().Usuarios);
+    }
+
+    // A2 (verifier follow-up): after switchSistema (new token, other system) the Panel shows the new system right
+    // away, even within 20 s of the last processed heartbeat.
+    [Fact]
+    public async Task Presencia_SystemSwitchWithin20s_PanelShowsTheNewSystemAtOnce()
+    {
+        var (client, reloj, _, repositorio) = Build();
+        await PostAsync(client, "/api/v1/auth/presencia", "{\"activo\":true}", TestJwt.Build(TestJwt.AdminSisuId, idSistema: 10));
+        reloj.Avanzar(TimeSpan.FromSeconds(5));
+
+        var cambio = await PostAsync(client, "/api/v1/auth/presencia", "{\"activo\":true}", TestJwt.Build(TestJwt.AdminSisuId, idSistema: 20));
+        var response = await GetAsync(client, "/api/v1/auth/panel/conectados", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var usuario = Assert.Single((await ReadJsonAsync(response)).GetProperty("usuarios").EnumerateArray());
+
+        Assert.Equal(HttpStatusCode.NoContent, cambio.StatusCode);
+        Assert.Equal("Comercial", usuario.GetProperty("sistema").GetString());
+        Assert.Equal("2026-11-28T15:00:00Z", usuario.GetProperty("desde").GetString());
+        Assert.Equal("2026-11-28T15:00:05Z", usuario.GetProperty("ultimaSenal").GetString());
+        Assert.Equal([$"Leer:{TestJwt.AdminSisuId}:10", $"Leer:{TestJwt.AdminSisuId}:20"], repositorio.Llamadas.ToArray());
+    }
+
     public static TheoryData<string?, string> CuerposInvalidos => new()
     {
         { null, "application/json" },

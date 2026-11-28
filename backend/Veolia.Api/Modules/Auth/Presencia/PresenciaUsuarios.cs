@@ -17,7 +17,9 @@ namespace Veolia.Api.Modules.Auth.Presencia;
 /// </para>
 /// <para>
 /// Throttle: a heartbeat less than <see cref="IntervaloMinimo"/> (20 s) after the last processed one of the same user is
-/// accepted but not re-processed, except that activo=true still moves <c>ultimaActividad</c>.
+/// accepted but not re-processed, except that activo=true still moves <c>ultimaActividad</c>. A heartbeat whose system
+/// differs from the stored one (switchSistema) is processed even inside those 20 s, with one lookup, so the Panel shows
+/// the new system right away; later heartbeats of the new system are throttled again.
 /// </para>
 /// <para>
 /// correo, nombre, sistema and the superadmin flag come from one cheap lookup (<see cref="IPresenciaRepository"/>)
@@ -26,13 +28,18 @@ namespace Veolia.Api.Modules.Auth.Presencia;
 /// null) is not shown; the check happens on lookup only.
 /// </para>
 /// <para>
+/// Rejections are remembered: when the lookup returns null or the store is full, that outcome is kept per SISU_ID for
+/// <see cref="IntervaloMinimo"/> (20 s), so repeated heartbeats of that user (any system) do not run the lookup again
+/// until then. Bounded like the closed sessions and pruned with the expired entries.
+/// </para>
+/// <para>
 /// Logout (<see cref="Quitar"/>) removes the user at once and remembers the closed session (SHA-256 of the token, for
 /// one window) so a heartbeat already in flight with that token cannot bring the user back; another session of the
 /// same user still can.
 /// </para>
 /// <para>
 /// Bounded: at most <see cref="MaximoEntradasPorDefecto"/> users (beyond that new users are not added until expired
-/// ones are swept) and the same bound for remembered closed sessions.
+/// ones are swept) and the same bound for remembered closed sessions and remembered rejections.
 /// </para>
 /// <para>
 /// Single API instance required (S5), like the second-factor login attempts (SegundoFactorSesiones): presence lives in
@@ -64,6 +71,7 @@ public sealed class PresenciaUsuarios(TimeProvider reloj, int maximoEntradas = P
     private readonly object candado = new();
     private readonly Dictionary<long, Entrada> entradas = new();
     private readonly Dictionary<string, DateTimeOffset> sesionesCerradas = new(StringComparer.Ordinal);
+    private readonly Dictionary<long, DateTimeOffset> rechazos = new();
     private readonly ConcurrentDictionary<(long SisuId, int IdSistema), Lazy<Task<PresenciaDatosUsuario?>>> lecturas = new();
     private DateTimeOffset ultimaLimpieza = DateTimeOffset.MinValue;
 
@@ -91,7 +99,7 @@ public sealed class PresenciaUsuarios(TimeProvider reloj, int maximoEntradas = P
         {
             var ahora = reloj.GetUtcNow();
             LimpiarSiToca(ahora);
-            if (SesionCerrada(huella, ahora))
+            if (SesionCerrada(huella, ahora) || Rechazado(sisuId, ahora))
             {
                 return;
             }
@@ -102,20 +110,24 @@ public sealed class PresenciaUsuarios(TimeProvider reloj, int maximoEntradas = P
                 {
                     entradas.Remove(sisuId);
                 }
-                else if (ahora - entrada.UltimaSenal < IntervaloMinimo)
+                else if (entrada.IdSistema == idSistema)
                 {
-                    if (activo)
+                    if (ahora - entrada.UltimaSenal < IntervaloMinimo)
                     {
-                        entrada.UltimaActividad = Mayor(entrada.UltimaActividad, ahora);
+                        if (activo)
+                        {
+                            entrada.UltimaActividad = Mayor(entrada.UltimaActividad, ahora);
+                        }
+                    }
+                    else
+                    {
+                        Procesar(entrada, activo, ahora);
                     }
 
                     return;
                 }
-                else if (entrada.IdSistema == idSistema)
-                {
-                    Procesar(entrada, activo, ahora);
-                    return;
-                }
+
+                // Expired (a new presence) or a system switch: looked up now, the switch even inside the throttle.
             }
         }
 
@@ -156,8 +168,11 @@ public sealed class PresenciaUsuarios(TimeProvider reloj, int maximoEntradas = P
             if (datos is null)
             {
                 entradas.Remove(sisuId);
+                Rechazar(sisuId, ahora);
                 return;
             }
+
+            rechazos.Remove(sisuId);
 
             if (entradas.TryGetValue(sisuId, out var entrada) && !Vencida(entrada, ahora))
             {
@@ -173,6 +188,7 @@ public sealed class PresenciaUsuarios(TimeProvider reloj, int maximoEntradas = P
                 Limpiar(ahora);
                 if (entradas.Count >= maximoEntradas)
                 {
+                    Rechazar(sisuId, ahora);
                     return;
                 }
             }
@@ -256,6 +272,35 @@ public sealed class PresenciaUsuarios(TimeProvider reloj, int maximoEntradas = P
         => huella is not null && sesionesCerradas.TryGetValue(huella, out var hasta) && ahora <= hasta;
 
     // Caller holds the lock.
+    private bool Rechazado(long sisuId, DateTimeOffset ahora)
+        => rechazos.TryGetValue(sisuId, out var desde) && ahora >= desde && ahora - desde < IntervaloMinimo;
+
+    // Caller holds the lock. Remembers a null lookup or a full store for IntervaloMinimo; when the memory is full,
+    // forgotten rejections are pruned first, and if it is still full this one is not remembered.
+    private void Rechazar(long sisuId, DateTimeOffset ahora)
+    {
+        if (rechazos.Count >= maximoEntradas && !rechazos.ContainsKey(sisuId))
+        {
+            LimpiarRechazos(ahora);
+            if (rechazos.Count >= maximoEntradas)
+            {
+                return;
+            }
+        }
+
+        rechazos[sisuId] = ahora;
+    }
+
+    // Caller holds the lock.
+    private void LimpiarRechazos(DateTimeOffset ahora)
+    {
+        foreach (var olvidado in rechazos.Where(par => !Rechazado(par.Key, ahora)).Select(par => par.Key).ToList())
+        {
+            rechazos.Remove(olvidado);
+        }
+    }
+
+    // Caller holds the lock.
     private void LimpiarSiToca(DateTimeOffset ahora)
     {
         if (ahora - ultimaLimpieza >= IntervaloLimpieza || ahora < ultimaLimpieza)
@@ -277,6 +322,8 @@ public sealed class PresenciaUsuarios(TimeProvider reloj, int maximoEntradas = P
         {
             sesionesCerradas.Remove(cerrada);
         }
+
+        LimpiarRechazos(ahora);
     }
 
     // The token itself is never kept: only its SHA-256, for one window after logout.

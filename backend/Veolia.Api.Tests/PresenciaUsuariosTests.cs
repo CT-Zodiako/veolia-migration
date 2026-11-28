@@ -67,6 +67,82 @@ public sealed class PresenciaUsuariosTests
         Assert.Equal(0, presencia.CantidadEntradas);
     }
 
+    // A1 (verifier follow-up): a null lookup (deactivated or deleted user with a live token) is remembered for 20 s,
+    // so repeated heartbeats do not read the database every time; 20 s later the next heartbeat looks up again.
+    [Fact]
+    public async Task DeactivatedUser_NullLookupIsRemembered20s_ThenLookedUpAgain()
+    {
+        var activo = false;
+        var llamadas = 0;
+        Task<PresenciaDatosUsuario?> Leer()
+        {
+            llamadas++;
+            return Task.FromResult(activo ? new PresenciaDatosUsuario("u202@veolia.com", "Usuario 202", "Sistema 10", false) : null);
+        }
+
+        await presencia.SenalAsync(202, 10, true, "t202", Leer);
+        reloj.Avanzar(TimeSpan.FromSeconds(5));
+        await presencia.SenalAsync(202, 10, true, "t202", Leer);
+        reloj.Avanzar(TimeSpan.FromSeconds(14)); // 19 s
+        await presencia.SenalAsync(202, 10, false, "t202", Leer);
+        await presencia.SenalAsync(202, 20, false, "t202", Leer); // another system: still the same deactivated user
+
+        Assert.Equal(1, llamadas);
+        Assert.Empty(presencia.Listar().Usuarios);
+
+        activo = true; // reactivated
+        reloj.Avanzar(TimeSpan.FromSeconds(1)); // 20 s after the null lookup
+        await presencia.SenalAsync(202, 10, false, "t202", Leer);
+
+        Assert.Equal(2, llamadas);
+        var usuario = Assert.Single(presencia.Listar().Usuarios);
+        Assert.Equal(T0.AddSeconds(20), usuario.Desde);
+    }
+
+    [Fact]
+    public async Task DeactivatedDuringSystemChange_IsRemembered20s()
+    {
+        await Senal(101, activo: true, idSistema: 10);
+        lecturas.Ausentes.Add(101);
+        reloj.Avanzar(TimeSpan.FromSeconds(30));
+
+        await Senal(101, activo: true, idSistema: 20);
+        reloj.Avanzar(TimeSpan.FromSeconds(10));
+        await Senal(101, activo: true, idSistema: 20);
+        await Senal(101, activo: true, idSistema: 10);
+
+        Assert.Empty(presencia.Listar().Usuarios);
+        Assert.Equal(2, lecturas.Cantidad(101));
+    }
+
+    // A1: the remembered outcomes are bounded (same cap as the entries) and pruned once their 20 s pass.
+    [Fact]
+    public async Task RememberedNullLookups_AreBounded_AndPrunedAfter20s()
+    {
+        var limitada = new PresenciaUsuarios(reloj, maximoEntradas: 2);
+        lecturas.Ausentes.Add(1);
+        lecturas.Ausentes.Add(2);
+        lecturas.Ausentes.Add(3);
+        Task Latido(long sisuId) => limitada.SenalAsync(sisuId, 10, true, $"t{sisuId}", () => lecturas.LeerAsync(sisuId, 10));
+
+        await Latido(1);
+        await Latido(2);
+        await Latido(3); // memory full: user 3 is not remembered
+        await Latido(3);
+        await Latido(1);
+
+        Assert.Equal(1, lecturas.Cantidad(1));
+        Assert.Equal(2, lecturas.Cantidad(3));
+
+        reloj.Avanzar(TimeSpan.FromSeconds(21)); // 1 and 2 forgotten: room for 3
+        await Latido(3);
+        reloj.Avanzar(TimeSpan.FromSeconds(5));
+        await Latido(3);
+
+        Assert.Equal(3, lecturas.Cantidad(3));
+        Assert.Equal(0, limitada.CantidadEntradas);
+    }
+
     [Fact]
     public async Task FailedLookup_Propagates_AddsNothing_AndTheNextHeartbeatRetries()
     {
@@ -146,6 +222,37 @@ public sealed class PresenciaUsuariosTests
         var usuarios = limitada.Listar().Usuarios;
         Assert.Equal([1L, 2L], usuarios.Select(u => u.SisuId).Order().ToArray());
         Assert.Equal(T0.AddSeconds(30), usuarios.Single(u => u.SisuId == 1).UltimaSenal);
+    }
+
+    // A1 (verifier follow-up): a user rejected because the store is full is remembered for 20 s (no lookup per
+    // heartbeat); once room appears, the next heartbeat after those 20 s adds the user.
+    [Fact]
+    public async Task Bounded_RejectedUserIsRemembered20s_ThenAddedWhenThereIsRoom()
+    {
+        var limitada = new PresenciaUsuarios(reloj, maximoEntradas: 1);
+        Task Latido(long sisuId) => limitada.SenalAsync(sisuId, 10, true, $"t{sisuId}", () => lecturas.LeerAsync(sisuId, 10));
+
+        await Latido(1);
+        await Latido(2);
+        reloj.Avanzar(TimeSpan.FromSeconds(5));
+        await Latido(2);
+        reloj.Avanzar(TimeSpan.FromSeconds(14)); // 19 s
+        await Latido(2);
+
+        Assert.Equal(1, lecturas.Cantidad(2));
+        Assert.Equal([1L], limitada.Listar().Usuarios.Select(u => u.SisuId).ToArray());
+
+        reloj.Avanzar(TimeSpan.FromSeconds(1)); // 20 s: still full, looked up again and remembered again
+        await Latido(2);
+        reloj.Avanzar(TimeSpan.FromSeconds(10));
+        await Latido(2);
+        Assert.Equal(2, lecturas.Cantidad(2));
+
+        reloj.Avanzar(TimeSpan.FromMinutes(6)); // user 1 expired, user 2 forgotten
+        await Latido(2);
+
+        Assert.Equal(3, lecturas.Cantidad(2));
+        Assert.Equal([2L], limitada.Listar().Usuarios.Select(u => u.SisuId).ToArray());
     }
 
     // ---------- Estado (S4, S7) ----------
@@ -239,6 +346,31 @@ public sealed class PresenciaUsuariosTests
         Assert.Equal("Sistema 20", usuario.Sistema);
         Assert.Equal(T0, usuario.Desde);
         Assert.Equal(T0.AddSeconds(60), usuario.UltimaSenal);
+        Assert.Equal(2, lecturas.Cantidad(101));
+    }
+
+    // A2 (verifier follow-up): a system switch inside the 20 s throttle is processed at once with one lookup, so the
+    // Panel shows the new system right away; later heartbeats of the new system are throttled again.
+    [Fact]
+    public async Task SystemChange_Within20s_IsProcessedAtOnce_WithOneLookup_ThenThrottledAgain()
+    {
+        await Senal(101, activo: false, idSistema: 10);
+        reloj.Avanzar(TimeSpan.FromSeconds(5));
+
+        await Senal(101, activo: false, idSistema: 20);
+
+        var cambiado = Assert.Single(presencia.Listar().Usuarios);
+        Assert.Equal("Sistema 20", cambiado.Sistema);
+        Assert.Equal(T0, cambiado.Desde);
+        Assert.Equal(T0.AddSeconds(5), cambiado.UltimaSenal);
+        Assert.Equal(2, lecturas.Cantidad(101));
+
+        reloj.Avanzar(TimeSpan.FromSeconds(5));
+        await Senal(101, activo: false, idSistema: 20);
+
+        var throttled = Assert.Single(presencia.Listar().Usuarios);
+        Assert.Equal("Sistema 20", throttled.Sistema);
+        Assert.Equal(T0.AddSeconds(5), throttled.UltimaSenal);
         Assert.Equal(2, lecturas.Cantidad(101));
     }
 
