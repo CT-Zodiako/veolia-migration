@@ -2,7 +2,11 @@
   <aside class="sidebar" [class.collapsed]="sidebarCollapsed">
     <div class="sidebar-header">
       <div class="sidebar-header-text">
-        <img src="/Veolia_sml.png" alt="Veolia" class="sidebar-logo" />
+        <!-- T8 (S6): the logo takes a superadmin back to its Panel; for everyone else it stays a plain image. -->
+        <a *ngIf="rutaInicio !== '/'; else logoSinEnlace" class="sidebar-home-link" [routerLink]="rutaInicio" title="Panel">
+          <img src="/Veolia_sml.png" alt="Veolia" class="sidebar-logo" />
+        </a>
+        <ng-template #logoSinEnlace><img src="/Veolia_sml.png" alt="Veolia" class="sidebar-logo" /></ng-template>
         <p>{{ nombreSistema }}</p>
       </div>
       <button

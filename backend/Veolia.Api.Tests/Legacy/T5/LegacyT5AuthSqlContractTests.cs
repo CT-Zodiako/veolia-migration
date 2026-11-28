@@ -26,11 +26,13 @@ public sealed class LegacyT5AuthSqlContractTests
     {
         var db = new T5AuthRecConnection();
 
-        await new UsuariosRepository(new T5AuthRecFactory(db)).GetAllUsersAsync(default);
+        await new UsuariosRepository(new T5AuthRecFactory(db)).GetAllUsersAsync(false, default);
 
         var (sql, binds) = Assert.Single(db.Commands);
         Assert.Contains("FROM AUGE_SISUSUARIO ORDER BY SISU_APELLIDOS", sql);
-        foreach (var column in new[] { "SISU_ID", "SISU_NOMBRES AS SISU_NOMBRE", "SISU_APELLIDOS AS SISU_APELLIDO", "SISU_CORREO", "SISU_ESTADO" })
+        // F5 RF-F5-6 (odd/tasks/seguridad.md T4): the three user dates are added to the response.
+        foreach (var column in new[] { "SISU_ID", "SISU_NOMBRES AS SISU_NOMBRE", "SISU_APELLIDOS AS SISU_APELLIDO", "SISU_CORREO", "SISU_ESTADO",
+                     "SISU_FECHA_CREACION", "SISU_FECHA_MODIFICACION", "SISU_FECHA_DESACTIVACION" })
             Assert.Contains(column, sql);
         Assert.Empty(binds);
     }
@@ -49,44 +51,49 @@ public sealed class LegacyT5AuthSqlContractTests
     }
 
     // Legacy controller.js:233-238: UPDATE AUGE_SISUSUARIO SET SISU_NOMBRES, SISU_APELLIDOS, SISU_CORREO, SISU_ESTADO WHERE SISU_ID.
+    // F5 (odd/tasks/seguridad.md T4): same four columns plus the last-change date, after reading the current row
+    // (the audit values and dates are covered by AuditoriaEscrituraTests).
     [Fact]
     public async Task UpdateUsuarioSql_UpdatesTheFourLegacyColumns()
     {
-        var db = new T5AuthRecConnection();
+        var table = new DataTable();
+        foreach (var column in new[] { "SISU_NOMBRES", "SISU_APELLIDOS", "SISU_CORREO" })
+            table.Columns.Add(column, typeof(string));
+        table.Columns.Add("SISU_ESTADO", typeof(decimal));
+        table.Rows.Add("Ada", "Byron", "ada@veolia.com", 1m);
+        // T4b: the superadmin-target check reads its own row, so each query gets its own answer.
+        var db = new AudRecConnection().Responder("FROM AUGE_SISUSUARIO WHERE SISU_ID = :id FOR UPDATE", table);
 
-        await new UsuariosRepository(new T5AuthRecFactory(db)).UpdateUsuarioAsync(44, "Ada", "Lovelace", "ada@veolia.com", 0, default);
+        await new UsuariosRepository(new AudRecFactory(db)).UpdateUsuarioAsync(44, "Ada", "Lovelace", "ada@veolia.com", 1, 101, default);
 
-        var (sql, binds) = db.Commands[^1];
-        Assert.Matches(@"^UPDATE AUGE_SISUSUARIO SET SISU_NOMBRES = :\w+, SISU_APELLIDOS = :\w+, SISU_CORREO = :\w+, SISU_ESTADO = :\w+ WHERE SISU_ID = :\w+$", sql);
-        Assert.Equal(("Ada", "Lovelace", "ada@veolia.com", 0, 44L),
+        var (sql, binds) = db.Commands.Single(c => c.Sql.StartsWith("UPDATE", StringComparison.Ordinal));
+        Assert.Matches(@"^UPDATE AUGE_SISUSUARIO SET SISU_NOMBRES = :\w+, SISU_APELLIDOS = :\w+, SISU_CORREO = :\w+, SISU_ESTADO = :\w+, SISU_FECHA_MODIFICACION = SYSDATE WHERE SISU_ID = :\w+$", sql);
+        Assert.Equal(("Ada", "Lovelace", "ada@veolia.com", 1, 44L),
             ((string)binds["nombre"]!, (string)binds["apellido"]!, (string)binds["correo"]!, (int)binds["estado"]!, (long)binds["id"]!));
     }
 
     // Legacy controller.js:242-250: new password bcrypt-hashed into SISU_PASS of the user; the clear password is returned.
+    // F2 (odd/tasks/seguridad.md S2, RF-F2-5): the controller now generates the password from the active policy
+    // (PoliticaClaveGenerador, covered by PoliticaClaveValidatorTests) and the repository stores its hash.
     [Fact]
-    public async Task ResetPassSql_StoresTheBcryptHashOfTheReturnedPassword()
+    public async Task ResetPassSql_StoresTheBcryptHashOfTheGivenPassword()
     {
         var db = new T5AuthRecConnection();
+        var newPass = TestPasswords.Compliant();
 
-        var newPass = await new UsuariosRepository(new T5AuthRecFactory(db)).ResetPassAsync(44, default);
+        await new UsuariosRepository(new T5AuthRecFactory(db)).ResetPassAsync(44, newPass, 101, default);
 
-        var (sql, binds) = Assert.Single(db.Commands);
-        Assert.Matches(@"^UPDATE AUGE_SISUSUARIO SET SISU_PASS = :\w+ WHERE SISU_ID = :\w+$", sql);
+        // F5 (T4): plus the last-change date, then the audit row (AuditoriaEscrituraTests); T4b checks the
+        // superadmin target first (SuperAdminProteccionTests).
+        var (sql, binds) = db.Commands.First(c => c.Sql.StartsWith("UPDATE", StringComparison.Ordinal));
+        Assert.Matches(@"^UPDATE AUGE_SISUSUARIO SET SISU_PASS = :\w+, SISU_FECHA_MODIFICACION = SYSDATE WHERE SISU_ID = :\w+$", sql);
         Assert.Equal(44L, binds["id"]);
         Assert.True(BCrypt.Net.BCrypt.Verify(newPass, (string)binds["newPass"]!));
     }
 
-    // Legacy helpers/authhelper.js:17-20: the reset password was 6 lowercase hex characters (shown to the admin).
-    // Accepted deviation: legacy-characterization-tests S8/S9 (resetPass 10-char password) — 10 unambiguous alphanumerics.
-    [Fact]
-    public async Task ResetPass_ReturnsTenAlphanumericCharacters_AcceptedDeviation()
-    {
-        var newPass = await new UsuariosRepository(new T5AuthRecFactory(new T5AuthRecConnection())).ResetPassAsync(44, default);
-
-        Assert.Matches("^[A-HJ-NP-Za-km-z2-9]{10}$", newPass);
-    }
-
     // Legacy controller.js:127-139: a.MENU_ID of AUGE_USUAMENU joined to AUGE_MENU of the system, user's active options of active menus.
+    // Recorded deviation F1 roles T3 (odd/tasks/roles.md S1/S2, RF-F1-8): the user's active options are now UNIONed with the
+    // items of the user's active roles (AUGE_USUAROL/AUGE_ROL/AUGE_ROLMENU); the legacy filters stay (RolesMenuEfectivoTests).
     [Fact]
     public async Task GetUserMenuSql_FiltersUserSystemAndActiveStates()
     {
@@ -95,10 +102,11 @@ public sealed class LegacyT5AuthSqlContractTests
         await new MenuRepository(new T5AuthRecFactory(db)).GetUserMenuAsync(101, 1, default);
 
         var (sql, binds) = Assert.Single(db.Commands);
-        Assert.Matches(@"^SELECT um\.MENU_ID FROM AUGE_USUAMENU um INNER JOIN AUGE_MENU m ON m\.MENU_ID = um\.MENU_ID", sql);
-        foreach (var filter in new[] { "um.SISU_ID = :sisuId", "um.USME_ESTADO = 1", "m.MENU_ESTADO = 1", "m.MENU_SISTEMA = :idSistema" })
+        Assert.StartsWith("SELECT m.MENU_ID FROM AUGE_MENU m INNER JOIN (", sql);
+        Assert.Matches(@"SELECT um\.MENU_ID FROM AUGE_USUAMENU um WHERE um\.SISU_ID = :sisuId AND um\.USME_ESTADO = 1 UNION SELECT rm\.MENU_ID FROM AUGE_USUAROL ur", sql);
+        foreach (var filter in new[] { "ur.SISU_ID = :sisuId", "r.ROL_ESTADO = 1", "m.MENU_ESTADO = 1", "m.MENU_SISTEMA = :idSistema" })
             Assert.Contains(filter, sql);
-        Assert.EndsWith("ORDER BY um.MENU_ID", sql);
+        Assert.EndsWith("ORDER BY m.MENU_ID", sql);
         Assert.Equal((101L, 1), ((long)binds["sisuId"]!, (int)binds["idSistema"]!));
     }
 
@@ -125,19 +133,21 @@ public sealed class LegacyT5AuthSqlContractTests
     {
         var db = new T5AuthRecConnection();
 
-        await new MenuRepository(new T5AuthRecFactory(db)).UptUserMenuAsync(44, [11, 22, 11], 1, default);
+        await new MenuRepository(new T5AuthRecFactory(db)).UptUserMenuAsync(44, [11, 22, 11], 1, 101, default);
 
-        Assert.Equal(3, db.Commands.Count);
-        var (disable, disableBinds) = db.Commands[0];
+        // F5 (T4): the active options of the system are read before and after (audit, AuditoriaEscrituraTests).
+        var writes = db.Commands.Where(c => !c.Sql.StartsWith("SELECT", StringComparison.Ordinal)).ToList();
+        Assert.Equal(3, writes.Count);
+        var (disable, disableBinds) = writes[0];
         Assert.Matches(@"^UPDATE AUGE_USUAMENU SET USME_ESTADO = 0 WHERE SISU_ID = :id AND MENU_ID IN \( SELECT MENU_ID FROM AUGE_MENU WHERE MENU_SISTEMA = :sistema \)$", disable);
         Assert.Equal((44L, 1), ((long)disableBinds["id"]!, (int)disableBinds["sistema"]!));
-        foreach (var (merge, binds) in db.Commands.Skip(1))
+        foreach (var (merge, binds) in writes.Skip(1))
         {
             Assert.Contains("UPDATE SET t.USME_ESTADO = 1", merge);
             Assert.Contains("VALUES (SAUGE_USUAMENU.NEXTVAL, src.SISU_ID, src.MENU_ID, 1)", merge);
             Assert.Equal(44L, binds["id"]);
         }
-        Assert.Equal(new object?[] { 11L, 22L }, db.Commands.Skip(1).Select(c => c.Binds["menuId"]).ToArray());
+        Assert.Equal(new object?[] { 11L, 22L }, writes.Skip(1).Select(c => c.Binds["menuId"]).ToArray());
     }
 
     // Legacy controller.js:326-357: active AUGE_MENU rows ORDER BY MENU_ID turned into [{ id, label, children: [{ id, label }] }].
@@ -226,12 +236,20 @@ file sealed class T5AuthRecConnection : DbConnection
     public override void ChangeDatabase(string databaseName) { }
     public override void Close() => state = ConnectionState.Closed;
     public override void Open() => state = ConnectionState.Open;
-    protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => throw new NotSupportedException();
+    protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => new T5AuthRecTransaction(this);
     protected override DbCommand CreateDbCommand() => new T5AuthRecCommand(this);
 
     internal void Record(DbCommand command)
         => Commands.Add((Regex.Replace(command.CommandText, @"\s+", " ").Trim(),
             command.Parameters.Cast<DbParameter>().ToDictionary(p => p.ParameterName, p => p.Value is DBNull ? null : p.Value)));
+}
+
+file sealed class T5AuthRecTransaction(T5AuthRecConnection owner) : DbTransaction
+{
+    public override IsolationLevel IsolationLevel => IsolationLevel.ReadCommitted;
+    protected override DbConnection DbConnection => owner;
+    public override void Commit() { }
+    public override void Rollback() { }
 }
 
 file sealed class T5AuthRecCommand(T5AuthRecConnection owner) : DbCommand

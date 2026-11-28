@@ -10,7 +10,12 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Veolia.Api.Infrastructure.Data;
 using Veolia.Api.Modules.Auth.Asignaciones;
 using Veolia.Api.Modules.Auth.Login;
+using Veolia.Api.Modules.Auth.LogAcceso;
 using Veolia.Api.Modules.Auth.Menu;
+using Veolia.Api.Modules.Auth.SegundoFactor;
+using Veolia.Api.Modules.Auth.Seguridad;
+using Veolia.Api.Modules.Auth.SuperAdmin;
+using Veolia.Api.Modules.Auth.Roles;
 using Veolia.Api.Modules.Auth.Usuarios;
 using Veolia.Api.Modules.Regulator.Aps;
 using Veolia.Api.Modules.Regulator.Empresas;
@@ -23,10 +28,30 @@ namespace Veolia.Api.Tests;
 public sealed class AuthApiSmokeFactory : WebApplicationFactory<Program>
 {
     internal StubSui853ReadmodelsRepository Sui853Repository { get; } = new();
-    internal StubUsuariosRepository UsuariosRepository { get; } = new();
-    internal StubMenuRepository MenuRepository { get; } = new();
-    internal StubAsignacionesRepository AsignacionesRepository { get; } = new();
+    internal StubUsuariosRepository UsuariosRepository { get; }
+    internal StubMenuRepository MenuRepository { get; }
+    internal StubAsignacionesRepository AsignacionesRepository { get; }
     internal StubApsRepository ApsRepository { get; } = new();
+    internal StubSuperAdminRepository SuperAdminRepository { get; } = new();
+    internal StubPoliticaClaveRepository PoliticaClaveRepository { get; } = new();
+    internal StubLogAccesoRepository LogAccesoRepository { get; } = new();
+    internal StubRolesRepository RolesRepository { get; } = new();
+
+    /// <summary>F3 (odd/tasks/doble-factor.md T4): second-factor rows read by validate-credentials and the step routes.</summary>
+    internal SegundoFactorRepositorioMemoria SegundoFactorRepository { get; } = new();
+
+    /// <summary>F5: "{operation}:actor={sisuId}" for every audited change the stubs receive (the audit "quién").</summary>
+    internal ConcurrentQueue<string> Actores { get; } = new();
+
+    public AuthApiSmokeFactory()
+    {
+        UsuariosRepository = new StubUsuariosRepository(Actores);
+        MenuRepository = new StubMenuRepository(Actores);
+        AsignacionesRepository = new StubAsignacionesRepository(Actores);
+    }
+
+    /// <summary>Login e-mail the stub login repository maps to <see cref="TestJwt.SuperAdminSisuId"/>.</summary>
+    internal const string SuperAdminCorreo = "superadmin@veolia.com";
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -44,6 +69,21 @@ public sealed class AuthApiSmokeFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<IMenuRepository>();
             services.AddSingleton<IMenuRepository>(MenuRepository);
+
+            services.RemoveAll<ISuperAdminRepository>();
+            services.AddSingleton<ISuperAdminRepository>(SuperAdminRepository);
+
+            services.RemoveAll<IPoliticaClaveRepository>();
+            services.AddSingleton<IPoliticaClaveRepository>(PoliticaClaveRepository);
+
+            services.RemoveAll<ILogAccesoRepository>();
+            services.AddSingleton<ILogAccesoRepository>(LogAccesoRepository);
+
+            services.RemoveAll<IRolesRepository>();
+            services.AddSingleton<IRolesRepository>(RolesRepository);
+
+            services.RemoveAll<ISegundoFactorRepository>();
+            services.AddSingleton<ISegundoFactorRepository>(SegundoFactorRepository);
 
             services.RemoveAll<IAsignacionesRepository>();
             services.AddSingleton<IAsignacionesRepository>(AsignacionesRepository);
@@ -108,7 +148,7 @@ internal sealed class SqliteOracleConnectionFactory : IOracleConnectionFactory
     public IDbConnection CreateConnection() => new SqliteConnection(connectionString);
 }
 
-internal sealed class StubLoginRepository : ILoginRepository
+internal sealed class StubLoginRepository : ILoginRepository, ILoginMotivoRepository
 {
     private readonly IOracleConnectionFactory connectionFactory;
 
@@ -122,6 +162,13 @@ internal sealed class StubLoginRepository : ILoginRepository
             new Dictionary<string, object> { ["SIST_ID"] = 10, ["SIST_NOMBRE"] = "Operaciones" }
         ]);
 
+    // T4 (doble-factor): validate-credentials must say who passed so the second-factor step is bound to that user.
+    public async Task<Veolia.Api.Modules.Auth.ValidacionCredencialesResult> ValidarCredencialesAsync(string correo, string pass, CancellationToken cancellationToken)
+        => new(await ValidateCredentialsAsync(correo, pass, cancellationToken), null, SisuIdDe(correo), correo);
+
+    internal static long SisuIdDe(string correo)
+        => string.Equals(correo, AuthApiSmokeFactory.SuperAdminCorreo, StringComparison.OrdinalIgnoreCase) ? TestJwt.SuperAdminSisuId : TestJwt.AdminSisuId;
+
     public Task<IReadOnlyList<object>> GetSistemasByCorreoAsync(string correo, CancellationToken cancellationToken)
         => Task.FromResult<IReadOnlyList<object>>([
             new Dictionary<string, object> { ["SIST_ID"] = 10, ["SIST_NOMBRE"] = "Operaciones" }
@@ -131,9 +178,10 @@ internal sealed class StubLoginRepository : ILoginRepository
         => Task.FromResult<object?>(new Veolia.Api.Modules.Auth.LoginRepositoryResult(
             Veolia.Api.Modules.Auth.LoginOutcomeKind.Success,
             "OK",
-            new Dictionary<string, object>
+            // Same shape as LoginRepository (Dictionary<string, object?>) so the controller can enrich it.
+            new Dictionary<string, object?>
             {
-                ["SISU_ID"] = 101,
+                ["SISU_ID"] = SisuIdDe(correo),
                 ["SISU_NOMBRE"] = "Ada",
                 ["SISU_APELLIDO"] = "Lovelace",
                 ["SISU_CORREO"] = correo
@@ -183,21 +231,51 @@ internal sealed class StubLoginRepository : ILoginRepository
 
 /// <summary>
 /// Records every call as "Method:arg" so authorization tests can prove a rejected request
-/// never reached the repository.
+/// never reached the repository. <see cref="StoredHashes"/> plays the SISU_PASS column: a
+/// password is only stored (bcrypt, low work factor) when the repository is reached.
 /// </summary>
-internal sealed class StubUsuariosRepository : IUsuariosRepository
+internal sealed class StubUsuariosRepository(ConcurrentQueue<string>? actores = null) : IUsuariosRepository
 {
+    private readonly ConcurrentQueue<string> actores = actores ?? new();
+
+    /// <summary>T4b: value the controller passed on the last list request.</summary>
+    internal bool? UltimoMarcarProtegidos { get; private set; }
+
+    /// <summary>
+    /// T4b (L17): emulates the repositories' in-transaction rule — a superadmin target only accepts writes
+    /// from a superadmin caller.
+    /// </summary>
+    internal static void ExigirPermiso(long objetivo, long actor)
+    {
+        if (StubSuperAdminRepository.EsSuperAdmin(objetivo) && !StubSuperAdminRepository.EsSuperAdmin(actor))
+        {
+            throw new SuperAdminProtegidoException();
+        }
+    }
+
     internal ConcurrentQueue<string> Calls { get; } = new();
+
+    /// <summary>SISU_PASS by SISU_ID (registered users are keyed by e-mail in <see cref="RegisteredHashes"/>).</summary>
+    internal ConcurrentDictionary<long, string> StoredHashes { get; } = new();
+
+    internal ConcurrentDictionary<string, string> RegisteredHashes { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Clear password the controller asked to store on the last reset of each user.</summary>
+    internal ConcurrentDictionary<long, string> ResetPasswords { get; } = new();
+
+    private static string Hash(string password) => BCrypt.Net.BCrypt.HashPassword(password, workFactor: 4);
 
     public Task<(int Status, string Response, string Msg)> SetChangePassAsync(long sisuId, string oldPass, string newPass, string confirmPass, CancellationToken cancellationToken)
     {
         Calls.Enqueue($"SetChangePass:{sisuId}");
+        StoredHashes[sisuId] = Hash(newPass);
         return Task.FromResult((200, "OK", "Contraseña actualizada"));
     }
 
-    public Task<IReadOnlyList<object>> GetAllUsersAsync(CancellationToken cancellationToken)
+    public Task<IReadOnlyList<object>> GetAllUsersAsync(bool marcarProtegidos, CancellationToken cancellationToken)
     {
         Calls.Enqueue("GetAllUsers");
+        UltimoMarcarProtegidos = marcarProtegidos;
         return Task.FromResult<IReadOnlyList<object>>([
             new Dictionary<string, object>
             {
@@ -210,17 +288,30 @@ internal sealed class StubUsuariosRepository : IUsuariosRepository
         ]);
     }
 
-    public Task<Veolia.Api.Modules.Auth.UserMutationRepositoryResult> RegistroAsync(string nombre, string apellido, string correo, string password, int estado, CancellationToken cancellationToken)
+    public Task<Veolia.Api.Modules.Auth.UserMutationRepositoryResult> RegistroAsync(string nombre, string apellido, string correo, string password, int estado, long actorSisuId, CancellationToken cancellationToken)
     {
         Calls.Enqueue($"Registro:{correo}");
-        return Task.FromResult(correo.Contains("duplicate", StringComparison.OrdinalIgnoreCase)
-            ? new Veolia.Api.Modules.Auth.UserMutationRepositoryResult(true, null, "El correo ya se encuentra registrado")
-            : new Veolia.Api.Modules.Auth.UserMutationRepositoryResult(false, new { rowsAffected = 1 }));
+        actores.Enqueue($"Registro:actor={actorSisuId}");
+        if (correo.Contains("duplicate", StringComparison.OrdinalIgnoreCase))
+        {
+            return Task.FromResult(new Veolia.Api.Modules.Auth.UserMutationRepositoryResult(true, null, "El correo ya se encuentra registrado"));
+        }
+
+        RegisteredHashes[correo] = Hash(password);
+        return Task.FromResult(new Veolia.Api.Modules.Auth.UserMutationRepositoryResult(false, new { rowsAffected = 1 }));
     }
 
-    public Task<Veolia.Api.Modules.Auth.UserMutationRepositoryResult> UpdateUsuarioAsync(long id, string nombre, string apellido, string correo, int estado, CancellationToken cancellationToken)
+    public Task<Veolia.Api.Modules.Auth.UserMutationRepositoryResult> UpdateUsuarioAsync(long id, string nombre, string apellido, string correo, int estado, long actorSisuId, CancellationToken cancellationToken)
     {
+        ExigirPermiso(id, actorSisuId);
         Calls.Enqueue($"UpdateUsuario:{id}");
+        actores.Enqueue($"UpdateUsuario:actor={actorSisuId}");
+        // F6 RF-F6-5: the superadmin test user is the only active superadmin.
+        if (id == TestJwt.SuperAdminSisuId && estado != 1)
+        {
+            return Task.FromResult(new Veolia.Api.Modules.Auth.UserMutationRepositoryResult(false, null, IsUltimoSuperAdmin: true));
+        }
+
         return Task.FromResult(correo.Contains("duplicate", StringComparison.OrdinalIgnoreCase)
             ? new Veolia.Api.Modules.Auth.UserMutationRepositoryResult(true, null, "El correo ya se encuentra registrado")
             : new Veolia.Api.Modules.Auth.UserMutationRepositoryResult(false, new { rowsAffected = 1 }));
@@ -234,15 +325,98 @@ internal sealed class StubUsuariosRepository : IUsuariosRepository
         ]);
     }
 
-    public Task<string> ResetPassAsync(long id, CancellationToken cancellationToken)
+    public Task ResetPassAsync(long id, string newPass, long actorSisuId, CancellationToken cancellationToken)
     {
+        ExigirPermiso(id, actorSisuId);
         Calls.Enqueue($"ResetPass:{id}");
-        return Task.FromResult("abc123");
+        actores.Enqueue($"ResetPass:actor={actorSisuId}");
+        ResetPasswords[id] = newPass;
+        StoredHashes[id] = Hash(newPass);
+        return Task.CompletedTask;
     }
 }
 
-internal sealed class StubMenuRepository : IMenuRepository
+/// <summary>
+/// AUGE_POLITICACLAVE as the API sees it: starts with the doc defaults (10, numbers, special)
+/// and records every call so tests can prove a rejected update never reached it.
+/// </summary>
+internal sealed class StubPoliticaClaveRepository : IPoliticaClaveRepository
 {
+    private PoliticaClave politica = PoliticaClave.PorDefecto;
+
+    internal ConcurrentQueue<string> Calls { get; } = new();
+
+    internal PoliticaClave Politica
+    {
+        get => Volatile.Read(ref politica);
+        set => Volatile.Write(ref politica, value);
+    }
+
+    public Task<PoliticaClave> GetAsync(CancellationToken cancellationToken)
+    {
+        Calls.Enqueue("Get");
+        return Task.FromResult(Politica);
+    }
+
+    public Task<PoliticaClaveCambio> UpdateAsync(PoliticaClave nueva, long sisuId, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue($"Update:{sisuId}:{nueva.LongitudMinima}:{nueva.ExigirNumeros}:{nueva.ExigirEspecial}");
+        var anterior = Politica;
+        Politica = nueva;
+        return Task.FromResult(new PoliticaClaveCambio(anterior, nueva, sisuId));
+    }
+}
+
+/// <summary>
+/// AUGE_LOGACCESO as the API sees it (F4): keeps every inserted event, records every query/export
+/// call with its filter so authorization tests can prove a rejected request never reached it, and
+/// answers queries with <see cref="Filas"/>.
+/// </summary>
+internal sealed class StubLogAccesoRepository : ILogAccesoRepository
+{
+    internal ConcurrentQueue<RegistroAcceso> Registros { get; } = new();
+
+    internal ConcurrentQueue<string> Calls { get; } = new();
+
+    internal ConcurrentQueue<(LogAccesoFiltro Filtro, int Pagina, int Tamano)> Consultas { get; } = new();
+
+    internal ConcurrentQueue<(LogAccesoFiltro Filtro, int MaxFilas)> Exportaciones { get; } = new();
+
+    internal IReadOnlyList<LogAccesoFila> Filas { get; set; } =
+    [
+        new LogAccesoFila(2, new DateTime(2026, 11, 20, 9, 30, 5), LogAccesoEventos.Login, LogAccesoResultados.Fallido,
+            LogAccesoMotivos.ClaveIncorrecta, 202, "=HYPERLINK(\"x\")", false, 1, "10.0.0.7", "Mozilla/5.0; \"test\""),
+        new LogAccesoFila(1, new DateTime(2026, 11, 20, 9, 0, 0), LogAccesoEventos.Login, LogAccesoResultados.Exitoso,
+            null, 303, "superadmin@veolia.com", true, 1, "10.0.0.8", "Firefox")
+    ];
+
+    internal long Total { get; set; } = 42;
+
+    public Task InsertarAsync(RegistroAcceso registro, CancellationToken cancellationToken)
+    {
+        Registros.Enqueue(registro);
+        return Task.CompletedTask;
+    }
+
+    public Task<LogAccesoPagina> ConsultarAsync(LogAccesoFiltro filtro, int pagina, int tamanoPagina, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue("Consultar");
+        Consultas.Enqueue((filtro, pagina, tamanoPagina));
+        return Task.FromResult(new LogAccesoPagina(Filas, Total));
+    }
+
+    public Task<IReadOnlyList<LogAccesoFila>> ExportarAsync(LogAccesoFiltro filtro, int maxFilas, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue("Exportar");
+        Exportaciones.Enqueue((filtro, maxFilas));
+        return Task.FromResult(Filas);
+    }
+}
+
+internal sealed class StubMenuRepository(ConcurrentQueue<string>? actores = null) : IMenuRepository
+{
+    private readonly ConcurrentQueue<string> actores = actores ?? new();
+
     internal ConcurrentQueue<string> Calls { get; } = new();
 
     // Menu permissions as stored in AUGE_USUAMENU: the admin test user holds menu 204
@@ -250,7 +424,7 @@ internal sealed class StubMenuRepository : IMenuRepository
     public Task<IReadOnlyList<long>> GetUserMenuAsync(long sisuId, int idSistema, CancellationToken cancellationToken)
     {
         Calls.Enqueue($"GetUserMenu:{sisuId}:{idSistema}");
-        return Task.FromResult<IReadOnlyList<long>>(sisuId == TestJwt.AdminSisuId && idSistema == 1
+        return Task.FromResult<IReadOnlyList<long>>(sisuId is TestJwt.AdminSisuId or TestJwt.AdminSuperAdminSisuId or TestJwt.InactiveSuperAdminSisuId && idSistema == 1
             ? [100, 204]
             : [11, 22]);
     }
@@ -275,9 +449,11 @@ internal sealed class StubMenuRepository : IMenuRepository
         return Task.FromResult<IReadOnlyList<long>>([11, 22]);
     }
 
-    public Task<object?> UptUserMenuAsync(long id, IReadOnlyList<long> options, int sistema, CancellationToken cancellationToken)
+    public Task<object?> UptUserMenuAsync(long id, IReadOnlyList<long> options, int sistema, long actorSisuId, CancellationToken cancellationToken)
     {
+        StubUsuariosRepository.ExigirPermiso(id, actorSisuId);
         Calls.Enqueue($"UptUserMenu:{id}");
+        actores.Enqueue($"UptUserMenu:actor={actorSisuId}");
         return Task.FromResult<object?>(new { rowsAffected = 2 });
     }
 
@@ -290,8 +466,158 @@ internal sealed class StubMenuRepository : IMenuRepository
     }
 }
 
-internal sealed class StubAsignacionesRepository : IAsignacionesRepository
+/// <summary>
+/// SISU_SUPERADMIN flag as stored in AUGE_SISUSUARIO: only the superadmin test user has it.
+/// That user holds no menu 204, and the admin test user (menu 204) has no flag.
+/// </summary>
+internal sealed class StubSuperAdminRepository : ISuperAdminRepository
 {
+    internal ConcurrentQueue<string> Calls { get; } = new();
+
+    public Task<bool> IsSuperAdminAsync(long sisuId, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue($"IsSuperAdmin:{sisuId}");
+        return Task.FromResult(EsSuperAdmin(sisuId));
+    }
+
+    // T8d: the flag regardless of estado also covers the deactivated superadmin account.
+    public Task<bool> EsCuentaSuperAdminAsync(long sisuId, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue($"EsCuentaSuperAdmin:{sisuId}");
+        return Task.FromResult(EsSuperAdmin(sisuId) || sisuId == TestJwt.InactiveSuperAdminSisuId);
+    }
+
+    /// <summary>Active superadmin (SISU_SUPERADMIN = 1 and SISU_ESTADO = 1).</summary>
+    internal static bool EsSuperAdmin(long sisuId) => sisuId is TestJwt.SuperAdminSisuId or TestJwt.AdminSuperAdminSisuId;
+}
+
+/// <summary>
+/// F1 roles (odd/tasks/roles.md T3) as the API sees them. Records every call as "Method:args:actor" so authorization
+/// tests can prove a rejected request never reached it. Fixed ids drive the outcomes: rol 404 does not exist, rol 8 is
+/// already in the requested state (or already assigned / not assigned), rol 9 is deactivated, rol 5 is assigned to 3
+/// users, sisuId 404 does not exist; the name "Analistas" (any case) is taken by rol 1 and menu item 999 does not exist.
+/// Assign/remove emulate the in-transaction superadmin rule (T4b, L17).
+/// </summary>
+internal sealed class StubRolesRepository : IRolesRepository
+{
+    internal const long NoExiste = 404;
+    internal const long SinCambio = 8;
+    internal const long Inactivo = 9;
+    internal const long EnUso = 5;
+
+    internal ConcurrentQueue<string> Calls { get; } = new();
+
+    private static readonly DateTime Creado = new(2026, 11, 27, 9, 15, 0);
+
+    private static RolResumen Resumen(long id) => new(id, id == 1 ? "Analistas" : $"Rol {id}", id == 1 ? "Consulta SUI" : null, id != Inactivo,
+        id == EnUso ? 3 : 1, 2, Creado, Creado, id == Inactivo ? Creado : null);
+
+    private static bool Duplicado(string nombre, long? rolId) => string.Equals(nombre, "Analistas", StringComparison.OrdinalIgnoreCase) && rolId != 1;
+
+    private static string Items(IReadOnlyList<long>? items) => items is null ? "null" : string.Join(",", items);
+
+    public Task<IReadOnlyList<RolResumen>> ListarAsync(CancellationToken cancellationToken)
+    {
+        Calls.Enqueue("Listar");
+        return Task.FromResult<IReadOnlyList<RolResumen>>([Resumen(1), Resumen(Inactivo)]);
+    }
+
+    public Task<RolDetalle?> ObtenerAsync(long rolId, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue($"Obtener:{rolId}");
+        return Task.FromResult(rolId == NoExiste ? null : new RolDetalle(Resumen(rolId), [100, 201]));
+    }
+
+    public Task<RolCambio> CrearAsync(RolDatos datos, long actorSisuId, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue($"Crear:{datos.Nombre}|{datos.Descripcion ?? "null"}|{Items(datos.Items)}:{actorSisuId}");
+        if (Duplicado(datos.Nombre, null))
+        {
+            return Task.FromResult(new RolCambio(RolResultado.NombreDuplicado));
+        }
+
+        return Task.FromResult(datos.Items?.Contains(999) == true
+            ? new RolCambio(RolResultado.ItemsInexistentes, ItemsInexistentes: [999])
+            : new RolCambio(RolResultado.Aplicado, RolId: 7));
+    }
+
+    public Task<RolCambio> EditarAsync(long rolId, RolDatos datos, long actorSisuId, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue($"Editar:{rolId}:{datos.Nombre}|{datos.Descripcion ?? "null"}|{Items(datos.Items)}:{actorSisuId}");
+        return Task.FromResult(new RolCambio(rolId switch
+        {
+            NoExiste => RolResultado.NoEncontrado,
+            SinCambio => RolResultado.SinCambio,
+            _ when Duplicado(datos.Nombre, rolId) => RolResultado.NombreDuplicado,
+            _ => RolResultado.Aplicado
+        }, RolId: rolId));
+    }
+
+    public Task<RolCambio> CambiarEstadoAsync(long rolId, bool activo, long actorSisuId, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue($"CambiarEstado:{rolId}:{activo}:{actorSisuId}");
+        return Task.FromResult(new RolCambio(rolId switch
+        {
+            NoExiste => RolResultado.NoEncontrado,
+            SinCambio => RolResultado.SinCambio,
+            _ => RolResultado.Aplicado
+        }, RolId: rolId));
+    }
+
+    public Task<RolCambio> EliminarAsync(long rolId, long actorSisuId, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue($"Eliminar:{rolId}:{actorSisuId}");
+        return Task.FromResult(rolId switch
+        {
+            NoExiste => new RolCambio(RolResultado.NoEncontrado),
+            EnUso => new RolCambio(RolResultado.EnUso, RolId: rolId, UsuariosAsignados: 3),
+            _ => new RolCambio(RolResultado.Aplicado, RolId: rolId)
+        });
+    }
+
+    public Task<IReadOnlyList<RolDeUsuario>?> RolesDeUsuarioAsync(long sisuId, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue($"RolesDeUsuario:{sisuId}");
+        return Task.FromResult<IReadOnlyList<RolDeUsuario>?>(sisuId == NoExiste
+            ? null
+            : [new RolDeUsuario(1, "Analistas", "Consulta SUI", true, [100, 201]), new RolDeUsuario(Inactivo, "Rol 9", null, false, [])]);
+    }
+
+    // T3b: the chips of the Usuarios screen in one call; users without roles are omitted.
+    public Task<IReadOnlyList<UsuarioConRoles>> RolesPorUsuarioAsync(CancellationToken cancellationToken)
+    {
+        Calls.Enqueue("RolesPorUsuario");
+        return Task.FromResult<IReadOnlyList<UsuarioConRoles>>([
+            new UsuarioConRoles(1, [new RolChip(1, "Analistas", true), new RolChip(Inactivo, "Rol 9", false)]),
+            new UsuarioConRoles(44, [new RolChip(1, "Analistas", true)])
+        ]);
+    }
+
+    public Task<RolCambio> AsignarAsync(long sisuId, long rolId, long actorSisuId, CancellationToken cancellationToken)
+        => CambiarAsignacion("Asignar", sisuId, rolId, actorSisuId, asignar: true);
+
+    public Task<RolCambio> RetirarAsync(long sisuId, long rolId, long actorSisuId, CancellationToken cancellationToken)
+        => CambiarAsignacion("Retirar", sisuId, rolId, actorSisuId, asignar: false);
+
+    private Task<RolCambio> CambiarAsignacion(string operacion, long sisuId, long rolId, long actorSisuId, bool asignar)
+    {
+        StubUsuariosRepository.ExigirPermiso(sisuId, actorSisuId);
+        Calls.Enqueue($"{operacion}:{sisuId}:{rolId}:{actorSisuId}");
+        return Task.FromResult(new RolCambio((sisuId, rolId) switch
+        {
+            (NoExiste, _) => RolResultado.UsuarioNoEncontrado,
+            (_, NoExiste) => RolResultado.NoEncontrado,
+            (_, SinCambio) => RolResultado.SinCambio,
+            (_, Inactivo) when asignar => RolResultado.RolInactivo,
+            _ => RolResultado.Aplicado
+        }, RolId: rolId));
+    }
+}
+
+internal sealed class StubAsignacionesRepository(ConcurrentQueue<string>? actores = null) : IAsignacionesRepository
+{
+    private readonly ConcurrentQueue<string> actores = actores ?? new();
+
     internal ConcurrentQueue<string> Calls { get; } = new();
 
     public Task<(IReadOnlyList<object> Asignadas, IReadOnlyList<object> SinAsignar)> GetApsAsignadasAsync(long id, CancellationToken cancellationToken)
@@ -308,9 +634,11 @@ internal sealed class StubAsignacionesRepository : IAsignacionesRepository
         ));
     }
 
-    public Task<object?> SetApsxUsuarioAsync(long id, IReadOnlyList<long> outAps, IReadOnlyList<long> inAps, CancellationToken cancellationToken)
+    public Task<object?> SetApsxUsuarioAsync(long id, IReadOnlyList<long> outAps, IReadOnlyList<long> inAps, long actorSisuId, CancellationToken cancellationToken)
     {
+        StubUsuariosRepository.ExigirPermiso(id, actorSisuId);
         Calls.Enqueue($"SetApsxUsuario:{id}");
+        actores.Enqueue($"SetApsxUsuario:actor={actorSisuId}");
         if (id == 500)
         {
             throw new InvalidOperationException("Simulated setApsxUsuario failure");
@@ -329,9 +657,11 @@ internal sealed class StubAsignacionesRepository : IAsignacionesRepository
         ));
     }
 
-    public Task<string> AsignarSistemaAsync(long sisuId, IReadOnlyList<long> asignados, IReadOnlyList<long> noAsignados, CancellationToken cancellationToken)
+    public Task<string> AsignarSistemaAsync(long sisuId, IReadOnlyList<long> asignados, IReadOnlyList<long> noAsignados, long actorSisuId, CancellationToken cancellationToken)
     {
+        StubUsuariosRepository.ExigirPermiso(sisuId, actorSisuId);
         Calls.Enqueue($"AsignarSistema:{sisuId}");
+        actores.Enqueue($"AsignarSistema:actor={actorSisuId}");
         return Task.FromResult("Sistemas actualizados");
     }
 }

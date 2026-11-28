@@ -1,10 +1,14 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { MessageService } from 'primeng/api';
 import { LayoutComponent } from './layout.component';
 import { AuthService } from '../../services/auth.service';
+import { routes } from '../../app.routes';
+import { AuthGuard } from '../../guards/auth.guard';
+import { RolesComponent } from '../roles/roles.component';
+import { PresenciaService } from '../../services/presencia.service';
 
 // Legacy: front-tarificador/src/App.vue (menu built on mount, App.vue:79-82),
 // service/MenuService.js (getMenu filters the static tree by getUserMenu MENU_IDs, MenuService.js:652-696),
@@ -33,20 +37,24 @@ function setup(opts: { url?: string; sistema?: object | null; usuario?: object |
     getGeneralMenuTree: vi.fn(() => of(TREE)),
     getSistemasByCorreo: vi.fn(() => of([{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }, { SIST_ID: 3, SIST_NOMBRE: 'SUI853' }])),
     switchSistema: vi.fn(() => of({})),
+    isSuperAdmin: vi.fn(() => false),
+    perfilSesionCambiado$: new Subject<void>(),
     ...opts.auth
   };
   const router = { url: opts.url ?? '/', navigate: vi.fn(() => Promise.resolve(true)) };
+  const presencia = { iniciar: vi.fn(), detener: vi.fn() };
   TestBed.configureTestingModule({
     imports: [LayoutComponent],
     providers: [
       { provide: AuthService, useValue: authService },
-      { provide: Router, useValue: router }
+      { provide: Router, useValue: router },
+      { provide: PresenciaService, useValue: presencia }
     ]
   });
   TestBed.overrideComponent(LayoutComponent, { set: { template: '', imports: [] } });
   const fixture = TestBed.createComponent(LayoutComponent);
   fixture.detectChanges();
-  return { component: fixture.componentInstance, authService, router };
+  return { component: fixture.componentInstance, authService, router, presencia, fixture };
 }
 
 describe('LayoutComponent (legacy App.vue + MenuService.js)', () => {
@@ -93,6 +101,16 @@ describe('LayoutComponent (legacy App.vue + MenuService.js)', () => {
     ['/', 'Inicio'],
     ['/usuarios', 'Gestión de Usuarios'],
     ['/cambiar-clave', 'Cambiar Contraseña'],
+    // F2 (odd/tasks/seguridad.md S2): Módulo de Seguridad, superadmin screen since T9 (title unchanged).
+    ['/seguridad', 'Módulo de Seguridad'],
+    // F4 (odd/tasks/seguridad.md S3): Logs de Acceso, superadmin screen.
+    ['/logs-acceso', 'Logs de Acceso'],
+    // superadmin-panel S1: Panel, superadmin landing page.
+    ['/panel', 'Panel'],
+    // odd/tasks/apikeys.md T4 (S1): Llaves de API, superadmin screen.
+    ['/llaves-api', 'Llaves de API'],
+    // F1 (odd/tasks/roles.md T4, S5): Configuración › Roles, admin screen.
+    ['/roles', 'Roles'],
     ['/cssaprovechamiento', 'SUI 853 - Estimación CSS'],
     ['/cargueResiduos', 'SUI 853 - Cargue Residuos'],
     ['/informesGenerados', 'SUI 853 - Cargue Facturación'],
@@ -101,6 +119,19 @@ describe('LayoutComponent (legacy App.vue + MenuService.js)', () => {
   ])('top-bar title for %s is "%s"', (url, title) => {
     const { component } = setup({ url });
     expect(component.getPageTitle()).toBe(title);
+  });
+
+  // F1 (odd/tasks/roles.md T4, S1 RF-F1-10): /roles lives in the authenticated shell and is protected like
+  // /usuarios (the API answers 403 to non-admins); the sidebar entry comes from AUGE_MENU, not from the routes.
+  it('serves /roles in the authenticated shell with the same guards as /usuarios', async () => {
+    const shell = routes.find((r) => r.path === '' && r.children)!;
+    const roles = shell.children!.find((r) => r.path === 'roles')!;
+    const usuarios = shell.children!.find((r) => r.path === 'usuarios')!;
+
+    expect(shell.canActivate).toContain(AuthGuard);
+    expect(roles).toBeDefined();
+    expect(roles.canActivate).toEqual(usuarios.canActivate);
+    expect(await roles.loadComponent!()).toBe(RolesComponent);
   });
 
   // No legacy equivalent (pinned): sidebar header shows the session system name.
@@ -172,10 +203,91 @@ describe('LayoutComponent (legacy App.vue + MenuService.js)', () => {
     expect(component.usuarioInicial).toBe('S');
   });
 
+  // F6 (RF-F6-8, odd/tasks/seguridad.md S1): the superadmin group comes from the session flag, not from AUGE_MENU.
+  // T8 (S6, supersedes the S5 "group added on top of the normal menu"): the profile is exclusive, so a superadmin
+  // sees only the Superadministrador group, even when the menu API returned normal items.
+  it('shows a superadmin only the Superadministrador group, under SISTEMA, even if the menu API returned items', () => {
+    const { component } = setup({ auth: { isSuperAdmin: vi.fn(() => true) } });
+    expect(component.menuGroups.map((g) => g.label)).toEqual(['Superadministrador']);
+    expect(component.menuSections.map((s) => [s.label, s.groups.map((g) => g.label)])).toEqual([
+      ['SISTEMA', ['Superadministrador']]
+    ]);
+  });
+
+  // T9 (S2, S6): an admin still holding AUGE_MENU 205 no longer gets Módulo de Seguridad under Configuración.
+  it('no longer shows Módulo de Seguridad under Configuración to an admin holding menu 205', () => {
+    const tree = [{ id: 200, label: 'Configuración', children: [{ id: 204, label: 'Usuarios' }, { id: 205, label: 'Módulo de Seguridad' }] }];
+    const { component } = setup({
+      auth: {
+        getGeneralMenuTree: vi.fn(() => of(tree)),
+        getUserMenu: vi.fn(() => of([{ MENU_ID: 200 }, { MENU_ID: 204 }, { MENU_ID: 205 }]))
+      }
+    });
+    expect(component.menuGroups.map((g) => [g.label, g.children.map((c) => c.path)])).toEqual([['Configuración', ['/usuarios']]]);
+  });
+
+  it('keeps the normal menu, without the superadmin group, for everyone else', () => {
+    const { component } = setup();
+    expect(component.menuGroups.map((g) => g.label)).toEqual(['Inicio', 'Configuración']);
+  });
+
+  // T8 (S6): Inicio of a superadmin is its Panel; everyone else keeps "/".
+  it('uses /panel as the home route of a superadmin and "/" for everyone else', () => {
+    expect(setup({ auth: { isSuperAdmin: vi.fn(() => true) } }).component.rutaInicio).toBe('/panel');
+    TestBed.resetTestingModule();
+    expect(setup().component.rutaInicio).toBe('/');
+  });
+
+  // T8 (S6): the system selector stays (the session needs a system) but never leads a superadmin to a normal page.
+  it('returns a superadmin to /panel after switching system', () => {
+    const { component, router } = setup({ auth: { isSuperAdmin: vi.fn(() => true) } });
+    component.cambiarSistema(3);
+    expect(router.navigate).toHaveBeenCalledWith(['/panel']);
+    expect(router.navigate).not.toHaveBeenCalledWith(['/']);
+    expect(component.menuGroups.map((g) => g.label)).toEqual(['Superadministrador']);
+  });
+
+  // T4b (L16): a superadmin who revokes their own profile loses the group without reloading the page;
+  // T8 (S6): the normal menu is read again, since the superadmin session had none.
+  it('removes the superadmin group and reloads the normal menu when the session flag changes', () => {
+    const esSuperAdmin = vi.fn(() => true);
+    const { component, authService } = setup({ auth: { isSuperAdmin: esSuperAdmin } });
+    esSuperAdmin.mockReturnValue(false);
+
+    (authService.perfilSesionCambiado$ as Subject<void>).next();
+
+    expect(authService.getUserMenu).toHaveBeenCalledTimes(2);
+    expect(component.menuGroups.map((g) => g.label)).toEqual(['Inicio', 'Configuración']);
+    expect(component.menuSections.flatMap((s) => s.groups.map((g) => g.label))).not.toContain('Superadministrador');
+  });
+
+  it('keeps the superadmin group when the AUGE_MENU request fails', () => {
+    const { component } = setup({
+      auth: { isSuperAdmin: vi.fn(() => true), getUserMenu: vi.fn(() => throwError(() => ({ status: 500 }))) }
+    });
+    expect(component.menuGroups.map((g) => g.label)).toEqual(['Superadministrador']);
+  });
+
+  it('opens the superadmin group on its page', () => {
+    const { component } = setup({ url: '/logs-acceso', auth: { isSuperAdmin: vi.fn(() => true) } });
+    expect(component.getBreadcrumb()).toBe('Superadministrador');
+    expect(component.menuGroups.find((g) => g.label === 'Superadministrador')?.expanded).toBe(true);
+  });
+
   it('falls back to "Usuario" without a session user', () => {
     const { component } = setup({ usuario: null });
     expect(component.usuarioNombre).toBe('Usuario');
     expect(component.usuarioInicial).toBe('U');
+  });
+
+  // odd/tasks/conectados.md T3 (S7): the authenticated shell owns the presence heartbeat lifecycle; it is
+  // destroyed on logout or session end (navigation to /login) and created again after a new login.
+  it('starts the presence heartbeat when the session shell opens and stops it when the shell closes', () => {
+    const { presencia, fixture } = setup();
+    expect(presencia.iniciar).toHaveBeenCalledTimes(1);
+    expect(presencia.detener).not.toHaveBeenCalled();
+    fixture.destroy();
+    expect(presencia.detener).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -186,7 +298,7 @@ class BlankPageComponent {}
 describe('LayoutComponent shell (rendered)', () => {
   afterEach(() => localStorage.clear());
 
-  async function render(url: string) {
+  async function render(url: string, esSuperAdmin = false) {
     localStorage.clear();
     localStorage.setItem('jwtOken', 'tok');
     localStorage.setItem('usuario', JSON.stringify({ SISU_ID: 9, SISU_NOMBRE: 'Ana', SISU_APELLIDO: 'Pérez', SISU_CORREO: 'ana@veolia.com' }));
@@ -203,9 +315,12 @@ describe('LayoutComponent shell (rendered)', () => {
             getGeneralMenuTree: vi.fn(() => of(TREE)),
             getSistemasByCorreo: vi.fn(() => of([{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }])),
             switchSistema: vi.fn(() => of({})),
-            logout: vi.fn(() => of({}))
+            logout: vi.fn(() => of({})),
+            isSuperAdmin: vi.fn(() => esSuperAdmin),
+            perfilSesionCambiado$: new Subject<void>()
           }
-        }
+        },
+        { provide: PresenciaService, useValue: { iniciar: vi.fn(), detener: vi.fn() } }
       ]
     });
     await TestBed.inject(Router).navigateByUrl(url);
@@ -235,6 +350,51 @@ describe('LayoutComponent shell (rendered)', () => {
   it('shows no breadcrumb for a route outside the menu', async () => {
     const { el } = await render('/ruta-fuera-del-menu');
     expect(el.querySelector('.top-bar-breadcrumb')).toBeNull();
+  });
+
+  it('renders the Superadministrador entry only for a superadmin', async () => {
+    const admin = await render('/');
+    expect(admin.texts('.menu-section .nav-label')).not.toContain('Superadministrador');
+    TestBed.resetTestingModule();
+    const superAdmin = await render('/logs-acceso', true);
+    expect(superAdmin.texts('.menu-section .nav-label')).toContain('Superadministrador');
+    expect(superAdmin.texts('.submenu-item.active')).toEqual(['Logs de Acceso']);
+    expect(superAdmin.texts('.top-bar-title')).toEqual(['Logs de Acceso']);
+  });
+
+  // T8 (S6): a superadmin's sidebar is only the Superadministrador section (no Inicio, no AUGE_MENU groups).
+  it('renders only the Superadministrador section for a superadmin', async () => {
+    const { texts } = await render('/panel', true);
+    expect(texts('.menu-section-title')).toEqual(['SISTEMA']);
+    expect(texts('.menu-section .nav-label')).toEqual(['Superadministrador']);
+    expect(texts('.submenu-item')).toEqual(['Panel', 'Logs de Acceso', 'Auditoría', 'Superadministradores', 'Módulo de Seguridad', 'Llaves de API']);
+  });
+
+  // odd/tasks/apikeys.md T4 (S1): Llaves de API is a Superadministrador entry with its top-bar title.
+  it('marks Llaves de API active under Superadministrador for a superadmin', async () => {
+    const { texts } = await render('/llaves-api', true);
+    expect(texts('.submenu-item.active')).toEqual(['Llaves de API']);
+    expect(texts('.top-bar-title')).toEqual(['Llaves de API']);
+    expect(texts('.top-bar-breadcrumb')).toEqual(['Superadministrador']);
+  });
+
+  // T9 (S2, S6): the Módulo de Seguridad is a Superadministrador entry: active there, same top-bar title.
+  it('marks Módulo de Seguridad active under Superadministrador for a superadmin', async () => {
+    const { texts } = await render('/seguridad', true);
+    expect(texts('.submenu-item.active')).toEqual(['Módulo de Seguridad']);
+    expect(texts('.top-bar-title')).toEqual(['Módulo de Seguridad']);
+    expect(texts('.top-bar-breadcrumb')).toEqual(['Superadministrador']);
+  });
+
+  // T8 (S6): the logo is the superadmin's way back to its Panel; for everyone else the header is unchanged.
+  it('links the logo to /panel for a superadmin only', async () => {
+    const superAdmin = await render('/auditoria', true);
+    expect(superAdmin.el.querySelector('a.sidebar-home-link')?.getAttribute('href')).toBe('/panel');
+    expect(superAdmin.el.querySelector('a.sidebar-home-link img.sidebar-logo')).not.toBeNull();
+    TestBed.resetTestingModule();
+    const normal = await render('/');
+    expect(normal.el.querySelector('a.sidebar-home-link')).toBeNull();
+    expect(normal.el.querySelector('img.sidebar-logo')).not.toBeNull();
   });
 
   it('has no floating help button', async () => {

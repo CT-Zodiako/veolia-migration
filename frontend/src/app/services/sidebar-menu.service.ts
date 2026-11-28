@@ -55,6 +55,11 @@ export class SidebarMenuService {
     { label: 'APS', path: '/aps', icon: 'settings', keywords: ['aps'], menuId: 201 },
     { label: 'Empresas', path: '/empresas', icon: 'building-2', keywords: ['empresa', 'empresas'], menuId: 202 },
     { label: 'Usuarios', path: '/usuarios', icon: 'users', keywords: ['usuario', 'usuarios'], menuId: 204 },
+    // F1 (odd/tasks/roles.md T2b/T4): AUGE_MENU 206 "Roles" under Configuración, created by the T2b script (b4c6a3b).
+    { label: 'Roles', path: '/roles', icon: 'users', keywords: ['roles'], menuId: 206 },
+    // F2 Módulo de Seguridad (/seguridad): AUGE_MENU 205 ya no se mapea. Desde odd/tasks/seguridad.md T9 (S2, S6)
+    // la pantalla es del grupo estático Superadministrador (gruposSuperAdmin), así que la 205 no se muestra bajo
+    // Configuración aunque siga activa (Database/SeguridadAccesos/F2-T9-MENU_205_DESACTIVAR.sql la desactiva).
     { label: 'Cálculo Tarifas', path: '/calculo', icon: 'calculator', keywords: ['calculo', 'tarifa', 'costos'], menuId: 401 },
     { label: 'Detallado Tarifas', path: '/tarifas', icon: 'file-text', keywords: ['tarifa', 'detallado tarifas'], menuId: 501 },
     { label: 'Detallado Tarifas', path: '/tarifas-general', icon: 'folder-open', keywords: ['tarifa general', 'detallado tarifas gerencial'], menuId: 601 },
@@ -155,6 +160,44 @@ export class SidebarMenuService {
     // quitan las entradas del catálogo en vez de dejarlas con un menuId falso.
   ];
 
+  /**
+   * F6 (RF-F6-1, RF-F6-8; odd/tasks/seguridad.md S1): superadmin options come from the session flag
+   * (AuthService.isSuperAdmin), never from AUGE_MENU, so no menu assignment can show them. The id is
+   * negative so it never collides with an AUGE_MENU id. T4 (S4): Auditoría (F5) and the grant screen (RF-F6-3).
+   * superadmin-panel S1: "Panel" (usage dashboard) is the first entry, the landing page of the section.
+   * T9 (S2, S6): "Módulo de Seguridad" (password policy, /seguridad) moved here from Configuración (AUGE_MENU 205).
+   * odd/tasks/apikeys.md T4 (S1): "Llaves de API" (/llaves-api), the API keys of APItarifasOCI.
+   */
+  gruposSuperAdmin(esSuperAdmin: boolean): MenuGroup[] {
+    if (!esSuperAdmin) {
+      return [];
+    }
+
+    return [{
+      id: -600,
+      label: 'Superadministrador',
+      icon: 'shield',
+      expanded: false,
+      children: [
+        { label: 'Panel', path: '/panel', icon: 'shield' },
+        { label: 'Logs de Acceso', path: '/logs-acceso', icon: 'shield' },
+        { label: 'Auditoría', path: '/auditoria', icon: 'shield' },
+        { label: 'Superadministradores', path: '/superadministradores', icon: 'shield' },
+        { label: 'Módulo de Seguridad', path: '/seguridad', icon: 'shield' },
+        { label: 'Llaves de API', path: '/llaves-api', icon: 'shield' }
+      ]
+    }];
+  }
+
+  /**
+   * odd/tasks/seguridad.md T8, S6 (supersedes the S5 "flag on top of normal permissions" default): the superadmin
+   * profile is exclusive, so a superadmin sees only the Superadministrador group, whatever AUGE_MENU groups the
+   * menu API returned. Everyone else sees their AUGE_MENU groups and no superadmin group.
+   */
+  gruposVisibles(gruposMenu: MenuGroup[], esSuperAdmin: boolean): MenuGroup[] {
+    return esSuperAdmin ? this.gruposSuperAdmin(true) : [...gruposMenu];
+  }
+
   buildMenuGroups(menuTree: any[], permittedMenuIds: Set<number>): MenuGroup[] {
     if (!Array.isArray(menuTree)) {
       return [];
@@ -215,7 +258,8 @@ export class SidebarMenuService {
     'pgirs': 'INFORMES',
     'proyecciones': 'PLANEACIÓN',
     'informes proyecciones': 'PLANEACIÓN',
-    'configuracion': 'SISTEMA'
+    'configuracion': 'SISTEMA',
+    'superadministrador': 'SISTEMA'
   };
 
   private readonly sectionOrder: Array<string | null> = [null, 'OPERACIÓN', 'INFORMES', 'PLANEACIÓN', 'SISTEMA'];
@@ -234,7 +278,8 @@ export class SidebarMenuService {
     'pgirs': 'pi-sync',
     'proyecciones': 'pi-calendar',
     'informes proyecciones': 'pi-file',
-    'configuracion': 'pi-sliders-h'
+    'configuracion': 'pi-sliders-h',
+    'superadministrador': 'pi-shield'
   };
 
   /** Groups the sidebar groups under the shell sections, keeping each section's groups in their original

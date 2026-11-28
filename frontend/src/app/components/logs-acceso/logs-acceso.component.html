@@ -1,0 +1,91 @@
+<div class="superadmin-pantalla">
+  <div *ngIf="accesoDenegado" class="error-message">{{ error }}</div>
+
+  <ng-container *ngIf="!accesoDenegado">
+    <div class="card-section">
+      <form class="filtros" (ngSubmit)="buscar()">
+        <div class="filtro">
+          <label for="logs-desde">Desde</label>
+          <input pInputText id="logs-desde" type="date" name="desde" [(ngModel)]="filtro.desde" />
+        </div>
+        <div class="filtro">
+          <label for="logs-hasta">Hasta</label>
+          <input pInputText id="logs-hasta" type="date" name="hasta" [(ngModel)]="filtro.hasta" />
+        </div>
+        <div class="filtro filtro-usuario">
+          <label for="logs-usuario">Usuario (correo)</label>
+          <input pInputText id="logs-usuario" type="text" name="usuario" placeholder="Buscar" [(ngModel)]="filtro.usuario" />
+        </div>
+        <div class="filtro">
+          <label for="logs-resultado">Resultado</label>
+          <p-select inputId="logs-resultado" name="resultado" [options]="resultados" optionLabel="label" optionValue="value"
+            [(ngModel)]="filtro.resultado" [style]="{ width: '100%' }"></p-select>
+        </div>
+        <div class="filtro-acciones">
+          <p-button type="submit" icon="pi pi-search" label="Buscar" [loading]="cargando"></p-button>
+          <p-button type="button" icon="pi pi-filter-slash" label="Limpiar" severity="secondary" [outlined]="true" (onClick)="limpiar()"></p-button>
+          <p-button type="button" icon="pi pi-download" label="Exportar CSV" severity="secondary" [loading]="exportando"
+            [disabled]="cargando" (onClick)="exportar()"></p-button>
+        </div>
+      </form>
+      <small class="field-help">
+        Registro de solo lectura de inicios y cierres de sesión. La exportación incluye todos los registros del último filtro buscado.
+      </small>
+    </div>
+
+    <div *ngIf="error" class="error-message">{{ error }}</div>
+    <div *ngIf="aviso" class="success-message">{{ aviso }}</div>
+
+    <div class="card-section">
+      <p-table
+        [value]="filas"
+        [lazy]="true"
+        [lazyLoadOnInit]="false"
+        [loading]="cargando"
+        [paginator]="true"
+        [rows]="tamanoPagina"
+        [first]="primero"
+        [totalRecords]="total"
+        [showCurrentPageReport]="true"
+        currentPageReportTemplate="{first} - {last} de {totalRecords}"
+        [tableStyle]="{ 'min-width': '100%' }"
+        (onLazyLoad)="cambiarPagina($event)"
+      >
+        <ng-template pTemplate="header">
+          <tr>
+            <th>Fecha-hora</th>
+            <th>Evento</th>
+            <th>Resultado</th>
+            <th>Motivo</th>
+            <th>Usuario / correo</th>
+            <th>IP</th>
+            <th>User-agent</th>
+          </tr>
+        </ng-template>
+        <ng-template pTemplate="body" let-fila>
+          <tr>
+            <td class="nowrap">{{ fechaHora(fila) }}</td>
+            <td>{{ etiquetaEvento(fila.evento) }}</td>
+            <td>
+              <span class="resultado" [class.resultado-exitoso]="fila.resultado === 'EXITOSO'" [class.resultado-fallido]="fila.resultado === 'FALLIDO'">
+                {{ etiquetaResultado(fila.resultado) }}
+              </span>
+            </td>
+            <td>{{ fila.motivoEtiqueta }}</td>
+            <td>
+              {{ fila.correo }}
+              <span *ngIf="fila.superAdmin" class="badge-superadmin">Superadmin</span>
+            </td>
+            <td>{{ fila.ip }}</td>
+            <td class="user-agent" [title]="fila.userAgent || ''">{{ fila.userAgent }}</td>
+          </tr>
+        </ng-template>
+        <ng-template pTemplate="emptymessage">
+          <tr>
+            <td colspan="7">No hay registros para el filtro seleccionado.</td>
+          </tr>
+        </ng-template>
+      </p-table>
+    </div>
+  </ng-container>
+</div>

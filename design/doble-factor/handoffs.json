@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "chosen": "03-guia-con-telefono.html",
+  "handoffs": {
+    "03-guia-con-telefono.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-11-27T16:47:32.041Z",
+      "startedAt": null,
+      "implementedAt": "2026-11-28T02:29:12.069Z",
+      "feature": "odd/tasks/doble-factor.md",
+      "note": "Doble factor TOTP implementado: código, enrolamiento obligatorio con QR, códigos de recuperación, bloqueo, restablecer en Usuarios/Superadministradores",
+      "previewUrl": "http://localhost:4200/login"
+    }
+  }
+}

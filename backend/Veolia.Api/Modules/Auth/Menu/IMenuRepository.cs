@@ -9,6 +9,7 @@ public interface IMenuRepository
     Task<IReadOnlyList<object>> GetGeneralMenuTreeAsync(long sisuId, int idSistema, CancellationToken cancellationToken);
     Task<IReadOnlyList<long>> GetMenuByUserAsync(int idSistema, long sisuId, CancellationToken cancellationToken);
     Task<IReadOnlyList<long>> GetMenuUserOptionsAsync(long id, CancellationToken cancellationToken);
-    Task<object?> UptUserMenuAsync(long id, IReadOnlyList<long> options, int sistema, CancellationToken cancellationToken);
+    // F5 (odd/tasks/seguridad.md T4): audited with the acting user in the same transaction.
+    Task<object?> UptUserMenuAsync(long id, IReadOnlyList<long> options, int sistema, long actorSisuId, CancellationToken cancellationToken);
     Task<IReadOnlyList<object>> GetMenuCatalogAsync(CancellationToken cancellationToken);
 }

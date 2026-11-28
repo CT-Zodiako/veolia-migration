@@ -1,0 +1,838 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Doble factor · 02 · Pantalla «Verificación en dos pasos»</title>
+<style>
+:root{--color-bg-page:#f1f5f9;--color-bg-card:#ffffff;--color-bg-soft:#f8fafc;--color-border:#e2e8f0;--color-border-soft:#f1f5f9;--color-text-primary:#0f172a;--color-text-body:#334155;--color-text-secondary:#64748b;--color-text-muted:#94a3b8;
+--color-bg-danger-soft:#fff2f2;--color-border-danger-soft:#ffcdcc;--color-bg-success-soft:#f0fdf4;--color-border-success-soft:#bbf7d0;--color-text-success:#16a34a;
+--color-brand-strong:#780200;--color-brand-medium:#c40300;--color-brand-accent:#f10400;--color-scrollbar-thumb:#cbd5e1;
+--shell-sidebar-bg:#0b1f3a;--shell-sidebar-bg-hover:#13294a;--shell-sidebar-bg-active:#1b3459;--shell-sidebar-border:rgba(255,255,255,0.08);--shell-sidebar-text:#dbe4f0;--shell-sidebar-text-strong:#ffffff;--shell-sidebar-text-muted:#8a9bb5;--shell-sidebar-dot:#5f7392;--shell-accent:#f10400;--shell-avatar-bg:#0b1f3a;--shell-avatar-text:#ffffff}
+html.app-dark{--color-bg-page:#0f172a;--color-bg-card:#1e293b;--color-bg-soft:#172033;--color-border:#334155;--color-border-soft:#1e293b;--color-text-primary:#f1f5f9;--color-text-body:#cbd5e1;--color-text-secondary:#94a3b8;--color-text-muted:#64748b;
+--color-bg-danger-soft:#3f1212;--color-border-danger-soft:#5c2323;--color-bg-success-soft:#14291d;--color-border-success-soft:#1e4a2f;--color-text-success:#4ade80;
+--color-brand-strong:#ffa5a3;--color-brand-medium:#ff6966;--color-brand-accent:#ff2a26;--color-scrollbar-thumb:#475569;--shell-sidebar-border:rgba(255,255,255,0.1);--shell-avatar-bg:#1b3459}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{font-family:'Segoe UI',system-ui,-apple-system,sans-serif;line-height:1.5;background:var(--color-bg-page);color:var(--color-text-body);display:flex;flex-direction:column;min-height:100vh}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--color-brand-accent);outline-offset:2px}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+svg.i{width:16px;height:16px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+/* panel de demo */
+.demo{background:var(--color-bg-soft);border-bottom:1px dashed var(--color-scrollbar-thumb);padding:6px 12px;display:flex;align-items:center;gap:6px;font-size:12px;flex-wrap:wrap;position:relative;z-index:20}
+.demo::before{content:"Demo del artboard (no es parte de la pantalla) ·";color:var(--color-text-secondary);margin-right:4px}
+.demo b{color:var(--color-text-secondary);font-weight:600;margin-right:2px}
+.demo button{border:1px solid var(--color-border);background:var(--color-bg-card);color:var(--color-text-body);border-radius:6px;padding:2px 8px;cursor:pointer;font-size:12px}
+.demo button[aria-pressed=true]{background:var(--shell-sidebar-bg);color:#ffffff;border-color:var(--shell-sidebar-bg)}
+html.app-dark .demo button[aria-pressed=true]{background:var(--color-text-primary);color:var(--color-bg-page);border-color:var(--color-text-primary)}
+.demo .sepd{width:1px;height:16px;background:var(--color-border);margin:0 2px}
+.view{flex:1;display:flex;flex-direction:column;min-height:0}
+.theme-btn{width:40px;height:40px;border:1px solid var(--color-border);background:var(--color-bg-card);border-radius:10px;cursor:pointer;display:grid;place-items:center;color:var(--color-text-body)}
+.theme-btn:hover{background:var(--color-bg-soft)}
+.theme-btn .sun{display:none}html.app-dark .theme-btn .sun{display:block}html.app-dark .theme-btn .moon{display:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* login conversacional (design/login-dinamico/02-conversacional.html) */
+.login{position:relative;flex:1;display:flex;flex-direction:column;overflow:hidden;background:var(--color-bg-page)}
+.progress{position:absolute;top:0;left:0;height:4px;background:linear-gradient(90deg,#780200,#f10400);transition:width .5s cubic-bezier(.2,.8,.2,1);z-index:3}
+.blob{position:absolute;border-radius:50%;filter:blur(80px);z-index:0;pointer-events:none}
+.b1{width:520px;height:520px;background:#f10400;opacity:.3;top:-160px;right:-120px;animation:float 14s ease-in-out infinite}
+.b2{width:420px;height:420px;background:#0b1f3a;opacity:.18;bottom:-180px;left:-100px;animation:float 18s ease-in-out infinite reverse}
+@keyframes float{50%{transform:translate(-60px,50px) scale(1.1)}}
+.lg-top{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;padding:22px 48px 0}
+.lg-top .right{display:flex;align-items:center;gap:16px}
+.count{font-size:13px;color:var(--color-text-secondary);font-variant-numeric:tabular-nums}
+.stage{position:relative;z-index:1;flex:1;display:flex;align-items:center;padding:24px 12vw 72px}
+.scr{width:100%;max-width:900px;animation:in .45s cubic-bezier(.2,.8,.2,1)}
+@keyframes in{from{opacity:0;transform:translateY(40px)}}
+.num{font-size:14px;font-weight:600;color:var(--color-brand-strong);display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.num i{font-style:normal;display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 4px;border-radius:6px;background:#780200;color:#ffffff;font-size:12px}
+.qt{display:block;font-size:44px;font-weight:300;color:var(--color-text-primary);line-height:1.15;margin:0 0 24px;letter-spacing:-.01em}
+.qt b{font-weight:700}
+.qt.md{font-size:36px}
+.lead{font-size:16px;color:var(--color-text-secondary);margin:-12px 0 24px;max-width:680px}
+.lead b{color:var(--color-text-body)}
+.step-input{width:100%;max-width:720px;border:0;border-bottom:2px solid var(--color-scrollbar-thumb);background:transparent;font-size:30px;color:var(--color-text-primary);padding:8px 0;transition:border-color .2s}
+.step-input:focus{outline:none;border-bottom-color:var(--color-brand-accent)}
+.step-input::placeholder{color:var(--color-text-muted)}
+.row{display:flex;align-items:center;gap:16px;margin-top:24px;flex-wrap:wrap}
+.btn{border:0;border-radius:10px;padding:12px 22px;font-weight:600;font-size:16px;color:#ffffff;background:#c40300;cursor:pointer;display:inline-flex;align-items:center;gap:10px;transition:background .2s;min-height:44px}
+.btn:hover{background:#9c0300}.btn:focus-visible{outline:3px solid var(--shell-sidebar-bg);outline-offset:2px}
+html.app-dark .btn:focus-visible{outline-color:var(--color-text-primary)}
+.btn:disabled{background:var(--color-scrollbar-thumb);color:var(--color-text-primary);cursor:not-allowed}
+.btn[aria-busy=true]::after{content:"";width:14px;height:14px;border:2px solid #ffffff;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.btn-sec{border:1.5px solid var(--color-border);background:var(--color-bg-card);color:var(--color-text-primary);border-radius:10px;padding:9px 16px;font-size:14px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:8px;min-height:40px}
+.btn-sec:hover{border-color:var(--color-text-secondary)}
+.link{border:0;background:none;font-size:14px;color:var(--color-brand-strong);font-weight:600;cursor:pointer;padding:4px;display:inline-flex;align-items:center;gap:6px;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.link:hover{color:var(--color-brand-medium)}
+.link:disabled{color:var(--color-text-secondary);cursor:not-allowed;text-decoration:none}
+.kbd{font-size:13px;color:var(--color-text-secondary)}
+kbd{font-family:inherit;border:1px solid var(--color-border);background:var(--color-bg-card);border-bottom-width:2px;border-radius:5px;padding:1px 6px;font-size:12px;color:var(--color-text-body)}
+.msg{margin-top:18px;max-width:720px;border-radius:8px;padding:10px 14px;font-size:14px;background:var(--color-bg-danger-soft);border:1px solid var(--color-border-danger-soft);color:var(--color-brand-strong);display:flex;gap:10px;align-items:flex-start;animation:shake .35s}
+.msg:empty{display:none}
+.msg svg.i{margin-top:2px}
+@keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.ok-msg{border-radius:8px;padding:12px 14px;font-size:14px;background:var(--color-bg-success-soft);border:1px solid var(--color-border-success-soft);color:var(--color-text-primary);display:flex;gap:10px;align-items:flex-start;max-width:720px}
+.ok-msg svg.i{color:var(--color-text-success);margin-top:2px}
+.note{border-radius:8px;padding:12px 14px;font-size:14px;background:var(--color-bg-card);border:1px solid var(--color-border);border-left:4px solid #c40300;color:var(--color-text-body);display:flex;gap:10px;align-items:flex-start;max-width:720px}
+.note svg.i{color:var(--color-brand-strong);margin-top:2px}
+.note b{color:var(--color-text-primary)}
+/* cuenta */
+.acct{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--color-text-secondary);margin-bottom:18px;flex-wrap:wrap}
+.acct .em{color:var(--color-text-primary);font-weight:600}
+/* código de 6 dígitos */
+.otp{display:flex;gap:10px;align-items:center;border:0;padding:0;margin:0}
+.otp legend{padding:0}
+.otp input{width:62px;height:74px;text-align:center;font-size:32px;font-weight:600;border:1.5px solid var(--color-text-secondary);border-radius:12px;background:var(--color-bg-card);color:var(--color-text-primary);font-variant-numeric:tabular-nums;caret-color:var(--color-brand-accent);transition:border-color .15s,box-shadow .15s}
+.otp input:focus{outline:none;border-color:var(--color-brand-accent);box-shadow:0 0 0 3px rgba(241,4,0,.18)}
+.otp .dash{width:14px;height:2px;background:var(--color-text-secondary);margin:0 4px}
+.otp.err input{border-color:var(--color-brand-accent);background:var(--color-bg-danger-soft)}
+.otp input:disabled{opacity:.45;cursor:not-allowed}
+.otp-hint{font-size:14px;color:var(--color-text-secondary);margin:12px 0 0;display:flex;align-items:center;gap:8px}
+/* bloqueo */
+.lock{max-width:720px;border-radius:12px;border:1px solid var(--color-border-danger-soft);background:var(--color-bg-danger-soft);padding:18px 20px;display:grid;grid-template-columns:auto 1fr;gap:4px 16px;align-items:start}
+.lock .ico{grid-row:span 3;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--color-bg-card);color:var(--color-brand-strong)}
+.lock .ico svg.i{width:22px;height:22px}
+.lock h2{margin:0;font-size:18px;color:var(--color-text-primary)}
+.lock p{margin:0;font-size:14px;color:var(--color-text-body)}
+.lock .t{font-size:28px;font-weight:700;color:var(--color-text-primary);font-variant-numeric:tabular-nums;letter-spacing:.02em}
+/* sistemas */
+.opts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;max-width:900px}
+.opt{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:20px;border:1.5px solid var(--color-border);background:var(--color-bg-card);border-radius:12px;text-align:left;cursor:pointer;transition:transform .2s,border-color .2s,box-shadow .2s}
+.opt:hover,.opt:focus-visible{transform:translateY(-4px);border-color:#c40300;box-shadow:0 25px 50px -12px rgba(0,0,0,.25);outline:none}
+.opt b{font-size:18px;color:var(--color-text-primary)}
+.opt span{font-size:14px;color:var(--color-text-secondary)}
+/* enrolamiento */
+.ens{display:flex;gap:6px;align-items:center;list-style:none;padding:0;margin:0 0 18px;flex-wrap:wrap}
+.ens li{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--color-text-secondary);font-weight:600}
+.ens li .d{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;border:1.5px solid var(--color-text-secondary);font-size:12px}
+.ens li.cur{color:var(--color-text-primary)}.ens li.cur .d{background:#780200;border-color:#780200;color:#ffffff}
+.ens li.done .d{background:var(--color-bg-success-soft);border-color:var(--color-text-success);color:var(--color-text-primary)}
+.ens li+li::before{content:"";width:28px;height:1.5px;background:var(--color-border);margin-right:2px}
+.badges{display:flex;gap:10px;flex-wrap:wrap;margin:4px 0 6px}
+.badge{display:inline-flex;align-items:center;gap:10px;border:1.5px solid var(--color-border);background:var(--color-bg-card);border-radius:12px;padding:10px 14px;font-size:15px;font-weight:600;color:var(--color-text-primary)}
+.badge .gl{width:30px;height:30px;border-radius:8px;background:var(--color-bg-soft);border:1px solid var(--color-border);display:grid;place-items:center;color:var(--color-text-secondary)}
+.badge small{display:block;font-weight:400;font-size:12px;color:var(--color-text-secondary)}
+.muted{font-size:14px;color:var(--color-text-secondary)}
+.qrbox{display:flex;gap:28px;align-items:flex-start;flex-wrap:wrap}
+.qr{background:#ffffff;padding:10px;border-radius:12px;border:1px solid var(--color-border);line-height:0;flex-shrink:0}
+.qr svg{width:184px;height:184px;display:block}
+.keybox{display:flex;flex-direction:column;gap:8px;min-width:0;max-width:440px}
+.keybox dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px}
+.keybox dt{color:var(--color-text-secondary)}.keybox dd{margin:0;color:var(--color-text-primary);font-weight:600;overflow-wrap:anywhere}
+.key{font-size:20px;font-weight:700;letter-spacing:.08em;color:var(--color-text-primary);font-variant-numeric:tabular-nums;background:var(--color-bg-soft);border:1px dashed var(--color-text-secondary);border-radius:8px;padding:8px 12px;overflow-wrap:anywhere}
+.status{font-size:13px;color:var(--color-text-secondary);min-height:20px}
+/* códigos de recuperación */
+.codes{list-style:none;margin:0;padding:16px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 28px;background:var(--color-bg-card);border:1.5px dashed var(--color-text-secondary);border-radius:12px;max-width:520px;counter-reset:c}
+.codes li{counter-increment:c;font-size:19px;font-weight:600;letter-spacing:.1em;color:var(--color-text-primary);font-variant-numeric:tabular-nums;display:flex;gap:10px;align-items:baseline}
+.codes li::before{content:counter(c,decimal-leading-zero);font-size:12px;letter-spacing:0;font-weight:400;color:var(--color-text-secondary)}
+.check{display:flex;gap:10px;align-items:center;font-size:15px;color:var(--color-text-primary);margin-top:18px;cursor:pointer}
+.check input{width:20px;height:20px;accent-color:#c40300;margin:0}
+.foot{position:relative;z-index:2;display:flex;justify-content:space-between;gap:16px;padding:0 48px 20px;font-size:12px;color:var(--color-text-secondary);flex-wrap:wrap}
+@media (max-width:760px){.stage{padding:24px 24px 48px}.lg-top{padding:20px 24px 0}.qt{font-size:28px}.qt.md{font-size:26px}.step-input{font-size:22px}.opts{grid-template-columns:1fr}.foot{padding:0 24px 16px}.otp{gap:6px}.otp input{width:44px;height:56px;font-size:24px}.otp .dash{margin:0}.kbd{display:none}.codes{grid-template-columns:1fr}}
+.lock:not([hidden]) + form{display:none}
+
+/* shell (layout.component.css) + Usuarios / Superadministradores */
+.app{flex:1;display:grid;grid-template-columns:260px 1fr;min-height:0}
+.sb{background:var(--shell-sidebar-bg);color:var(--shell-sidebar-text);display:flex;flex-direction:column;padding:16px 12px 12px;border-right:1px solid var(--shell-sidebar-border)}
+.sb .logo{padding:4px 12px 12px}.sb .logo b{color:var(--shell-sidebar-text-strong);font-size:13px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;display:block}
+.sb .logo small{display:block;color:var(--shell-sidebar-text-muted);font-size:11px}
+.sb .sec{margin:14px 12px 6px;font-size:11px;letter-spacing:1.2px;color:var(--shell-sidebar-text-muted);font-weight:700}
+.sb a{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:8px;color:var(--shell-sidebar-text);text-decoration:none;font-size:14px;font-weight:500}
+.sb a:hover{background:var(--shell-sidebar-bg-hover);color:var(--shell-sidebar-text-strong)}
+.sb a.parent-on{background:var(--shell-sidebar-bg-active);color:var(--shell-sidebar-text-strong);font-weight:700;box-shadow:inset 3px 0 0 var(--shell-accent)}
+.sb .sub{margin:2px 0 6px 22px;display:flex;flex-direction:column}
+.sb .sub a{font-size:13px;font-weight:400;padding:7px 12px}
+.sb .sub a::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--shell-sidebar-dot);flex-shrink:0}
+.sb .sub a.on{font-weight:700;color:var(--shell-sidebar-text-strong)}.sb .sub a.on::before{background:var(--shell-accent)}
+.sb .me{margin-top:auto;display:flex;gap:10px;align-items:center;background:var(--shell-sidebar-bg-hover);border-radius:10px;padding:10px;font-size:13px;color:var(--shell-sidebar-text-strong)}
+.sb .me small{display:block;color:var(--shell-sidebar-text-muted);font-size:11px}
+.av{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--shell-sidebar-bg-active);color:var(--shell-avatar-text);font-weight:700;font-size:12px;flex-shrink:0}
+.profile .av{background:var(--shell-avatar-bg)}
+.main{display:flex;flex-direction:column;min-width:0}
+.top{height:64px;background:var(--color-bg-card);border-bottom:1px solid var(--color-border);display:flex;align-items:center;justify-content:space-between;padding:0 24px;flex-shrink:0}
+.crumb{font-size:12px;line-height:1.3;color:var(--color-text-secondary)}.top h1{margin:0;font-size:18px;line-height:1.3;font-weight:700;color:var(--color-text-primary)}
+.top-actions{display:flex;align-items:center;gap:10px}
+.sys-btn{border:1px solid var(--color-border);background:var(--color-bg-card);border-radius:10px;padding:8px 12px;font-size:14px;font-weight:600;color:var(--color-text-primary)}
+.profile{display:flex;align-items:center;gap:8px;border:1px solid var(--color-border);border-radius:999px;padding:4px 12px 4px 4px;font-size:14px;font-weight:600;color:var(--color-text-primary)}
+.content{padding:24px;overflow:auto}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--color-border);margin-bottom:16px}
+.tabs span{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:6px 12px;color:var(--color-text-secondary);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs span.on{color:var(--color-brand-strong);border-bottom-color:#f10400;font-weight:600}
+.card-section{background:var(--color-bg-card);border-radius:12px;padding:20px;box-shadow:0 1px 3px rgba(0,0,0,.1);margin-bottom:20px}
+.table-container{background:var(--color-bg-card);border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.1);overflow:auto}
+.bar{display:flex;justify-content:flex-end;margin-bottom:12px}
+.pbtn{border:0;border-radius:8px;background:#c40300;color:#ffffff;font-weight:600;font-size:14px;padding:8px 14px;display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+.pbtn:hover{background:#9c0300}
+.field-help{display:block;font-size:13px;color:var(--color-text-secondary);margin-bottom:14px;max-width:900px}
+table.t{width:100%;border-collapse:collapse;font-size:13px}
+.t th{font-size:12px;font-weight:600;text-align:left;color:var(--color-text-primary);padding:10px 8px;border-bottom:1px solid var(--color-border);white-space:nowrap;background:var(--color-bg-soft)}
+.t td{padding:8px;border-bottom:1px solid var(--color-border-soft);color:var(--color-text-body);vertical-align:middle;line-height:1.3}
+.t tr.filter-row th{padding:6px 8px;background:var(--color-bg-card)}
+.t tbody tr:hover td{background:var(--color-bg-soft)}
+.t tr.flash td{background:var(--color-bg-success-soft)}
+.column-filter-input{width:100%;min-width:90px;border:1px solid var(--color-scrollbar-thumb);background:var(--color-bg-card);border-radius:6px;padding:4px 8px;font-size:12px;font-weight:400}
+.nowrap{white-space:nowrap}
+.est{display:inline-block;border-radius:6px;padding:3px 10px;font-size:12px;font-weight:600;background:var(--color-bg-success-soft);border:1px solid var(--color-border-success-soft);color:var(--color-text-primary)}
+.est.off{background:var(--color-bg-soft);border-color:var(--color-border);color:var(--color-text-secondary)}
+.rol-tag{display:inline-block;font-size:12px;border:1px solid var(--color-border);border-radius:6px;padding:1px 8px;margin:1px 2px 1px 0;color:var(--color-text-body)}
+.dfa{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--color-text-primary);white-space:nowrap}
+.dfa svg.i{width:14px;height:14px}
+.dfa.on svg.i{color:var(--color-text-success)}
+.dfa.pend{color:var(--color-text-secondary)}
+.dfa small{display:block;font-weight:400;color:var(--color-text-secondary);font-size:11px}
+.actions-cell{display:flex;gap:4px;flex-wrap:nowrap}
+.ibtn{width:30px;height:30px;border-radius:8px;border:1px solid var(--color-border);background:var(--color-bg-card);display:inline-grid;place-items:center;cursor:pointer;color:var(--color-text-body)}
+.ibtn:hover{background:var(--color-bg-soft);border-color:var(--color-text-secondary)}
+.ibtn.danger{color:var(--color-brand-medium)}
+.ibtn.danger:hover{background:var(--color-bg-danger-soft);border-color:var(--color-border-danger-soft)}
+.ibtn.hl{border-color:var(--color-brand-medium);color:var(--color-brand-strong)}
+.ibtn[aria-disabled=true]{opacity:.45;cursor:not-allowed}
+.protegido{color:var(--color-text-secondary);display:inline-flex;align-items:center;gap:6px;font-size:12px}
+.pag{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;font-size:12px;color:var(--color-text-secondary)}
+.perfil{font-weight:600}.perfil.si{color:var(--color-brand-strong)}
+.error-message{background:var(--color-bg-danger-soft);border:1px solid var(--color-border-danger-soft);color:var(--color-brand-accent);padding:12px;border-radius:8px;font-size:14px;margin-bottom:16px}
+.success-message{background:var(--color-bg-success-soft);border:1px solid var(--color-border-success-soft);color:var(--color-text-primary);padding:12px;border-radius:8px;font-size:14px;margin-bottom:16px;display:flex;gap:10px;align-items:flex-start}
+.success-message svg.i{color:var(--color-text-success);margin-top:2px}
+/* diálogo (ConfirmDialog / p-dialog) */
+.ovl{position:fixed;inset:0;background:rgba(15,23,42,.55);display:grid;place-items:center;z-index:50;padding:24px}
+.dlg{background:var(--color-bg-card);border-radius:12px;box-shadow:0 25px 50px -12px rgba(0,0,0,.25);width:min(34rem,100%);color:var(--color-text-body);max-height:calc(100vh - 48px);overflow:auto}
+.dlg-h{display:flex;justify-content:space-between;align-items:center;padding:18px 20px 6px}
+.dlg-h h2{margin:0;font-size:18px;color:var(--color-text-primary)}
+.dlg-x{width:36px;height:36px;border-radius:50%;border:0;background:transparent;cursor:pointer;color:var(--color-text-secondary);display:grid;place-items:center}
+.dlg-x:hover{background:var(--color-bg-soft)}
+.dlg-b{padding:8px 20px 4px;font-size:14px}
+.dlg-b .lead2{display:flex;gap:12px;align-items:flex-start}
+.dlg-b .lead2 > svg.i{width:28px;height:28px;color:var(--color-brand-strong);margin-top:2px}
+.dlg-b p{margin:0 0 10px}
+.dlg-b ul{margin:6px 0 10px;padding-left:20px}.dlg-b li{margin:4px 0}
+.dlg-b dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0 0 12px;padding:10px 12px;background:var(--color-bg-soft);border-radius:8px}
+.dlg-b dt{color:var(--color-text-secondary)}.dlg-b dd{margin:0;color:var(--color-text-primary);font-weight:600}
+.dlg-b .chk{display:flex;gap:10px;align-items:flex-start;margin:8px 0 4px;cursor:pointer;color:var(--color-text-primary)}
+.dlg-b .chk input{width:18px;height:18px;margin:2px 0 0;accent-color:#c40300;flex-shrink:0}
+.dlg-f{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px 18px}
+.tbtn{border:0;background:transparent;color:var(--color-text-body);font-weight:600;font-size:14px;padding:8px 14px;border-radius:8px;cursor:pointer}
+.tbtn:hover{background:var(--color-bg-soft)}
+.dbtn{border:0;background:#c40300;color:#ffffff;font-weight:600;font-size:14px;padding:8px 16px;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+.dbtn:hover{background:#9c0300}
+.dbtn:disabled{background:var(--color-scrollbar-thumb);color:var(--color-text-primary);cursor:not-allowed}
+.dbtn[aria-busy=true]::after{content:"";width:12px;height:12px;border:2px solid #ffffff;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (max-width:900px){.app{grid-template-columns:1fr}.sb{display:none}}
+.t .muted{font-size:12px}
+
+/* ---- dirección ---- */
+.login.ded .blob{opacity:.07}
+.login.ded .stage{justify-content:center;padding:4px 24px 40px}
+.scr.ded-scr{max-width:none}
+.ded-wrap{width:100%;display:flex;flex-direction:column;align-items:center;gap:16px}
+.dsteps{display:flex;gap:8px;align-items:center;list-style:none;margin:0;padding:0;font-size:13px;color:var(--color-text-secondary);flex-wrap:wrap;justify-content:center}
+.dsteps li{display:flex;align-items:center;gap:6px}
+.dsteps li .d{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;border:1.5px solid var(--color-text-secondary);font-size:11px;font-weight:600}
+.dsteps li .d svg.i{width:12px;height:12px}
+.dsteps li.done .d{background:var(--color-bg-success-soft);border-color:var(--color-text-success);color:var(--color-text-primary)}
+.dsteps li.cur{color:var(--color-text-primary);font-weight:700}.dsteps li.cur .d{background:#780200;border-color:#780200;color:#ffffff}
+.dsteps li+li::before{content:"";width:24px;height:1.5px;background:var(--color-border);margin-right:2px}
+.card2{width:100%;max-width:560px;background:var(--color-bg-card);border-radius:12px;box-shadow:0 25px 50px -12px rgba(0,0,0,.25);border:1px solid var(--color-border);overflow:hidden;animation:in .35s cubic-bezier(.2,.8,.2,1)}
+.card2.mid{max-width:780px}.card2.wide{max-width:1120px}
+.c2-h{display:flex;gap:14px;align-items:center;padding:18px 24px;border-bottom:1px solid var(--color-border);background:var(--color-bg-soft)}
+.c2-ico{width:44px;height:44px;border-radius:12px;background:#780200;color:#ffffff;display:grid;place-items:center;flex-shrink:0}
+.c2-ico svg.i{width:22px;height:22px}
+.c2-h h1{margin:0;font-size:22px;font-weight:700;color:var(--color-text-primary);line-height:1.2}
+.c2-h p{margin:2px 0 0;font-size:13px;color:var(--color-text-secondary)}
+.c2-h p b{color:var(--color-text-primary)}
+.c2-tag{margin-left:auto;font-size:12px;font-weight:600;border:1px solid var(--color-border);background:var(--color-bg-card);color:var(--color-text-primary);border-radius:999px;padding:3px 10px;display:inline-flex;gap:6px;align-items:center}
+.c2-tag svg.i{width:13px;height:13px;color:var(--color-brand-strong)}
+.c2-b{padding:22px 24px}
+.c2-b h2,.en-col h2{font-size:17px;margin:0 0 6px;color:var(--color-text-primary);line-height:1.3}
+.t2{margin:0 0 16px;font-size:14px;color:var(--color-text-body);display:flex;gap:8px;align-items:flex-start}
+.t2 svg.i{margin-top:3px;color:var(--color-text-secondary)}
+.w100{width:100%;justify-content:center}
+.c2-b .row{margin-top:18px}
+.c2-alt{display:flex;justify-content:space-between;align-items:center;padding:12px 24px;border-top:1px solid var(--color-border);flex-wrap:wrap;gap:8px;background:var(--color-bg-soft)}
+.c2-input{width:100%;border:1.5px solid var(--color-text-secondary);border-radius:10px;padding:12px 14px;font-size:22px;letter-spacing:.1em;background:var(--color-bg-card);color:var(--color-text-primary)}
+.c2-input:focus{outline:none;border-color:var(--color-brand-accent);box-shadow:0 0 0 3px rgba(241,4,0,.18)}
+.c2-input::placeholder{color:var(--color-text-muted)}
+.c2-lbl{display:block;font-size:13px;font-weight:600;color:var(--color-text-body);margin-bottom:6px}
+.card2 .msg,.card2 .note,.card2 .ok-msg{max-width:none}
+.card2 .lock{max-width:none;margin-bottom:16px}.card2 .lock .ico{grid-row:span 4}
+.c2-why{padding:12px 24px;border-bottom:1px solid var(--color-border);font-size:14px;color:var(--color-text-body)}
+.c2-why b{color:var(--color-text-primary)}
+.en-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.en-col{padding:18px 22px;border-right:1px solid var(--color-border);transition:background .2s}
+.en-col:last-child{border-right:0}
+.en-col.cur{background:var(--color-bg-soft)}
+.en-col h2{display:flex;gap:10px;align-items:center}
+.en-col h2 .d{width:26px;height:26px;border-radius:8px;background:#780200;color:#ffffff;display:grid;place-items:center;font-size:13px;flex-shrink:0}
+.en-col .badges{flex-direction:column}
+.en-col .qr svg{width:128px;height:128px}
+.en-col .keybox dl{display:none}
+.en-col .keybox{margin-top:12px}
+.en-col .key{font-size:14px;letter-spacing:.03em;padding:6px 10px}
+.en-grid .otp{gap:5px}.en-grid .otp input{width:40px;height:52px;font-size:22px;border-radius:10px}.en-grid .otp .dash{width:8px;margin:0}
+.en-ok{text-align:center;padding:36px 24px}
+.en-ok .big{width:64px;height:64px;border-radius:50%;margin:0 auto 14px;display:grid;place-items:center;background:var(--color-bg-success-soft);border:1px solid var(--color-border-success-soft);color:var(--color-text-success)}
+.en-ok .big svg.i{width:30px;height:30px}
+.en-ok h2{font-size:24px;color:var(--color-text-primary)}
+.en-ok p{margin:0 auto 20px;max-width:520px;font-size:15px}
+.codes-wrap{display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap;margin-top:16px}
+</style>
+</head>
+<body>
+<div class="view" id="v-login"><div class="login">
+<div class="progress" id="pg" role="progressbar" aria-label="Avance del ingreso" aria-valuemin="0" aria-valuemax="4" aria-valuenow="1"></div>
+<div class="blob b1" aria-hidden="true"></div><div class="blob b2" aria-hidden="true"></div>
+<header class="lg-top">
+  <svg width="120" height="26" viewBox="0 0 120 26" role="img" aria-label="Veolia"><text x="0" y="21" font-family="Segoe UI,system-ui,sans-serif" font-size="22" font-weight="800" fill="#c40300" letter-spacing="1">VEOLIA</text></svg>
+  <div class="right"><span class="count" id="ct" aria-live="polite">Paso 1 de 4</span><button type="button" class="theme-btn" data-theme aria-pressed="false" aria-label="Tema oscuro" title="Cambiar tema"><svg class="i moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><svg class="i sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button></div>
+</header>
+<main class="stage">
+<section class="scr" id="s-email" aria-labelledby="l-email">
+  <form id="f-email" novalidate>
+    <div class="num"><i>1</i> Tu cuenta</div>
+    <label class="qt" id="l-email" for="email">Hola. <b>¿Cuál es tu correo</b> de Veolia?</label>
+    <input class="step-input" id="email" type="email" autocomplete="username" placeholder="nombre.apellido@veolia.com">
+    <div class="msg" id="e-email" role="alert"></div>
+    <div class="row"><button class="btn" type="submit">Continuar <svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14M12 5l7 7-7 7"/></svg></button><span class="kbd">o presioná <kbd>Enter ↵</kbd></span></div>
+  </form>
+</section>
+<section class="scr" id="s-pass" aria-labelledby="l-pass" hidden>
+  <form id="f-pass" novalidate>
+    <div class="num"><i>2</i> Seguridad</div>
+    <div class="note" id="pass-note" hidden style="margin-bottom:16px"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg><span><b>Volvé a ingresar tu contraseña.</b> La verificación anterior venció y no se inició ninguna sesión.</span></div>
+    <label class="qt" id="l-pass" for="pass">Perfecto. Ahora <b>tu contraseña</b>.</label>
+    <input class="step-input" id="pass" type="password" autocomplete="current-password" placeholder="••••••••">
+    <div class="msg" id="e-pass" role="alert"></div>
+    <div class="row"><button class="btn" id="b-pass" type="submit">Validar </button><button class="link" type="button" data-act="cambiar-correo">← Cambiar correo</button><span class="kbd"><kbd>Enter ↵</kbd> para validar</span></div>
+  </form>
+</section>
+<section class="scr ded-scr" id="s-code" aria-labelledby="h-code" hidden><div class="ded-wrap"><ol class="dsteps" aria-label="Avance del ingreso"></ol>
+  <div class="card2">
+    <header class="c2-h"><span class="c2-ico"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span><div><h1 id="h-code">Verificación en dos pasos</h1><p><b class="acct-email"></b> · contraseña validada</p></div></header>
+    <div class="c2-b">
+      <div class="lock" tabindex="-1" role="status" hidden>
+  <span class="ico"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>
+  <h2>Verificación bloqueada por 5 minutos</h2>
+  <p>Hubo 5 códigos incorrectos seguidos. Por seguridad, mientras dure el bloqueo no se aceptan códigos de la app ni códigos de recuperación.</p>
+  <p>Podés volver a intentar en <span class="t lock-t">05:00</span></p>
+  <p class="muted">¿Perdiste el teléfono? Pedile a un administrador que restablezca tu doble factor.</p>
+</div>
+      <form id="f-code" novalidate>
+        <h2>Escribí el código de 6 dígitos</h2>
+        <p class="t2"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg><span>Abrí Google Authenticator o Microsoft Authenticator y buscá la entrada <b>Veolia</b>. El código cambia cada 30 segundos; se verifica solo al completarlo y podés pegarlo.</span></p>
+        <fieldset class="otp" id="otp-code" data-label="Código de verificación de 6 dígitos"></fieldset>
+        <div class="msg" id="e-code" role="alert"></div>
+        <div class="row"><button class="btn w100" type="submit" data-locks>Verificar</button></div>
+      </form>
+    </div>
+    <div class="c2-alt"><button class="link" type="button" data-act="recovery" data-locks><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M17 6l3 3M15 8l2 2"/></svg> Usar un código de recuperación</button><button class="link" type="button" data-act="otra-cuenta">Usar otra cuenta</button></div>
+  </div>
+</div></section>
+<section class="scr ded-scr" id="s-recovery" aria-labelledby="h-rec" hidden><div class="ded-wrap"><ol class="dsteps" aria-label="Avance del ingreso"></ol>
+  <div class="card2">
+    <header class="c2-h"><span class="c2-ico"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span><div><h1 id="h-rec">Verificación en dos pasos</h1><p><b class="acct-email"></b> · contraseña validada</p></div></header>
+    <div class="c2-b">
+      <h2>Entrá con un código de recuperación</h2>
+      <p class="t2"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></svg><span>Son los 10 códigos que guardaste al activar el doble factor. Cada uno sirve una sola vez y después deja de funcionar.</span></p>
+      <form id="f-rec" novalidate>
+        <label class="c2-lbl" for="rec">Código de recuperación (XXXX-XXXX)</label>
+        <input class="c2-input" id="rec" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX">
+        <div class="msg" id="e-rec" role="alert"></div>
+        <div class="row"><button class="btn w100" type="submit" data-locks>Entrar con este código</button></div>
+      </form>
+      <p class="muted" style="margin:16px 0 0">¿No tenés ni el teléfono ni los códigos? Pedile a un administrador que restablezca tu doble factor; en tu próximo ingreso lo vas a activar de nuevo.</p>
+    </div>
+    <div class="c2-alt"><button class="link" type="button" data-act="volver-codigo"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 12H5M12 19l-7-7 7-7"/></svg> Volver al código de la app</button></div>
+  </div>
+</div></section>
+<section class="scr ded-scr" id="s-expired" aria-labelledby="h-exp" hidden><div class="ded-wrap"><ol class="dsteps" aria-label="Avance del ingreso"></ol>
+  <div class="card2">
+    <header class="c2-h"><span class="c2-ico"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span><div><h1 id="h-exp">Verificación en dos pasos</h1><p><b class="acct-email"></b></p></div></header>
+    <div class="c2-b">
+      <div class="note" style="margin-bottom:16px"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg><span><b>Tu verificación venció.</b> Por seguridad, el paso del código dura pocos minutos después de validar la contraseña. No se inició ninguna sesión.</span></div>
+      <button class="btn w100" type="button" data-act="reingresar" data-autofocus>Volvé a ingresar tu contraseña</button>
+    </div>
+    <div class="c2-alt"><button class="link" type="button" data-act="otra-cuenta">Usar otra cuenta</button></div>
+  </div>
+</div></section>
+<section class="scr ded-scr" id="s-enroll" aria-labelledby="h-en" hidden><div class="ded-wrap"><ol class="dsteps" aria-label="Avance del ingreso"></ol>
+  <div class="card2 wide">
+    <header class="c2-h"><span class="c2-ico"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span><div><h1 id="h-en">Verificación en dos pasos</h1><p>Activación para <b class="acct-email"></b></p></div><span class="c2-tag"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg> Obligatorio para todos</span></header>
+    <div class="c2-why">Desde ahora <b>todas las cuentas</b> de Veolia —también administradores y superadministradores— entran con la contraseña y un código de 6 dígitos que genera tu celular. Así, aunque alguien conozca tu contraseña, no puede entrar sin tu teléfono. Tarda unos 2 minutos.</div>
+    <div class="en-grid">
+      <div class="en-col en-step" id="en-1">
+        <h2><span class="d">1</span>Instalá una app autenticadora</h2>
+        <p class="muted" style="margin:0 0 10px">Gratuita, en tu celular. Si ya tenés una, usala.</p>
+        <div class="badges">
+  <span class="badge"><span class="gl"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg></span><span>Google Authenticator<small>Android · iPhone</small></span></span>
+  <span class="badge"><span class="gl"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg></span><span>Microsoft Authenticator<small>Android · iPhone</small></span></span>
+</div>
+        <p class="muted" style="margin:8px 0 0">También sirve cualquier app compatible con códigos TOTP. No necesitás cuenta de Google ni de Microsoft.</p>
+      </div>
+      <div class="en-col en-step" id="en-2">
+        <h2><span class="d">2</span>Escaneá el código QR</h2>
+        <p class="muted" style="margin:0 0 10px">En la app tocá <b>+</b> → <b>Escanear un código QR</b>. Aparece la entrada <b>Veolia</b>.</p>
+        <div class="qr" id="qr" style="display:inline-block"></div>
+        <div class="keybox">
+  <span class="muted">¿No podés escanear? Ingresá esta clave a mano:</span>
+  <div class="key" aria-label="Clave de configuración"></div>
+  <dl><dt>Cuenta</dt><dd>Veolia (<span class="acct-email"></span>)</dd><dt>Tipo</dt><dd>Basada en el tiempo</dd></dl>
+  <div><button class="btn-sec" type="button" data-act="copy-key"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg> Copiar clave</button></div>
+  <div class="status" id="key-status" role="status"></div>
+</div>
+      </div>
+      <div class="en-col en-step" id="en-3">
+        <h2><span class="d">3</span>Escribí el primer código</h2>
+        <p class="muted" style="margin:0 0 12px">El de la entrada <b>Veolia</b>. El doble factor se activa recién cuando este código es válido.</p>
+        <div class="lock" tabindex="-1" role="status" hidden>
+  <span class="ico"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>
+  <h2>Verificación bloqueada por 5 minutos</h2>
+  <p>Hubo 5 códigos incorrectos seguidos. Por seguridad, mientras dure el bloqueo no se aceptan códigos de la app ni códigos de recuperación.</p>
+  <p>Podés volver a intentar en <span class="t lock-t">05:00</span></p>
+  <p class="muted">¿Perdiste el teléfono? Pedile a un administrador que restablezca tu doble factor.</p>
+</div>
+        <form id="f-en" novalidate>
+          <fieldset class="otp" id="otp-en" data-label="Primer código de 6 dígitos"></fieldset>
+          <div class="msg" id="e-en" role="alert"></div>
+          <div class="row"><button class="btn w100" type="submit" data-locks>Activar doble factor</button></div>
+        </form>
+      </div>
+    </div>
+    <div class="en-step en-ok" id="en-ok" hidden>
+      <div class="big"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg></div>
+      <h2>Doble factor activado</h2>
+      <p>Desde ahora, en cada ingreso te vamos a pedir el código de la app. Falta un paso: guardar tus códigos de recuperación, por si perdés o cambiás el celular.</p>
+      <button class="btn" type="button" data-act="ver-codigos" data-autofocus>Ver mis códigos de recuperación <svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14M12 5l7 7-7 7"/></svg></button>
+    </div>
+    <div class="c2-alt"><button class="link" type="button" data-act="otra-cuenta">Salir sin ingresar</button><span class="muted">No se inicia ninguna sesión hasta activar el doble factor.</span></div>
+  </div>
+</div></section>
+<section class="scr ded-scr" id="s-codes" aria-labelledby="h-codes" hidden><div class="ded-wrap"><ol class="dsteps" aria-label="Avance del ingreso"></ol>
+  <div class="card2 mid">
+    <header class="c2-h"><span class="c2-ico"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span><div><h1 id="h-codes">Verificación en dos pasos</h1><p>Códigos de recuperación de <b class="acct-email"></b></p></div></header>
+    <div class="c2-b">
+      <div class="note"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg><span><b>Solo se muestran esta vez: no los vamos a volver a mostrar.</b> Cada código sirve una sola vez para entrar si no tenés tu teléfono. Si los perdés, pedile a un administrador que restablezca tu doble factor.</span></div>
+      <div class="codes-wrap"><ol class="codes" id="codes-list" aria-label="Códigos de recuperación"></ol><div style="display:flex;flex-direction:column;gap:10px;align-items:flex-start">
+  <button class="btn-sec" type="button" data-act="copy-codes"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg> Copiar los 10 códigos</button>
+  <button class="btn-sec" type="button" data-act="dl-codes"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg> Descargar .txt</button>
+  <p class="muted" style="max-width:250px;margin:0">Guardalos en tu gestor de contraseñas o impresos, no en el mismo celular de la app.</p>
+</div></div>
+      <div class="status" id="codes-status" role="status"></div>
+<label class="check"><input type="checkbox" id="chk-saved"> Ya los guardé en un lugar seguro</label>
+<div class="row"><button class="btn" id="b-codes" type="button" disabled>Continuar <svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14M12 5l7 7-7 7"/></svg></button><span class="kbd">Marcá «Ya los guardé» para continuar.</span></div>
+    </div>
+  </div>
+</div></section>
+<section class="scr" id="s-sys" aria-labelledby="h-sys" hidden>
+  <div class="num"><i class="pn-sys">4</i> Destino</div>
+  <h1 class="qt" id="h-sys">Listo, <b class="nombre">Ana</b>. ¿A dónde vamos hoy?</h1>
+  <div class="note" id="sys-note" hidden style="margin:-8px 0 20px"></div>
+  <p class="lead">Elegí un sistema o presioná su número.</p>
+  <div class="opts" id="opts"></div>
+  <div class="row"><button class="link" type="button" data-act="otra-cuenta">← Usar otra cuenta</button></div>
+</section>
+</main>
+<footer class="foot"><span>Plataforma regulatoria de aseo · Prototipo: contraseña <b>veolia</b>, código <b>246810</b> · ana.rojas@example.com tiene doble factor; carlos.mejia@example.com todavía no</span><span>¿Problemas para ingresar? Escribí a soporte TI</span></footer>
+</div></div>
+<div class="view" id="v-admin" hidden>
+<div class="app">
+  <aside class="sb" aria-label="Menú principal">
+    <div class="logo"><b>VEO-Regulator</b><small>Plataforma regulatoria de aseo</small></div>
+    <nav aria-label="Secciones">
+      <div class="sec">OPERACIÓN</div>
+      <a href="#" data-noop><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 10.5 12 3l9 7.5V21H3z"/></svg> Inicio</a>
+      <div class="sec">SISTEMA</div>
+      <div data-menu="admin">
+        <a href="#" class="parent-on" data-noop><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg> Configuración</a>
+        <div class="sub"><a href="#" class="on" data-page="usuarios" aria-current="page">Usuarios</a><a href="#" data-noop>Empresas</a><a href="#" data-noop>Rellenos</a></div>
+      </div>
+      <div data-menu="sa" hidden>
+        <a href="#" class="parent-on" data-noop><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> Superadministrador</a>
+        <div class="sub"><a href="#" data-noop>Panel</a><a href="#" data-noop>Logs de Acceso</a><a href="#" data-noop>Auditoría</a><a href="#" class="on" data-page="superadmins" aria-current="page">Superadministradores</a><a href="#" data-noop>Módulo de Seguridad</a></div>
+      </div>
+    </nav>
+    <div class="me"><span class="av me-av">MR</span><div><b class="me-n">Marta Ruiz</b><small>Sesión activa</small></div></div>
+  </aside>
+  <div class="main">
+    <header class="top">
+      <div><div class="crumb" id="crumb">Configuración</div><h1 id="ptitle">Usuarios</h1></div>
+      <div class="top-actions">
+        <button type="button" class="theme-btn" data-theme aria-pressed="false" aria-label="Tema oscuro" title="Cambiar tema"><svg class="i moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><svg class="i sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+        <span class="sys-btn">VEO-Regulator</span>
+        <span class="profile"><span class="av me-av">MR</span><span class="me-n">Marta Ruiz</span></span>
+      </div>
+    </header>
+    <main class="content">
+      <section id="p-usuarios" aria-label="Usuarios">
+        <div class="tabs" aria-hidden="true"><span class="on"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg> Usuarios</span><span><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg> APS</span><span><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg> Sistemas</span><span><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> Permisos</span></div>
+        <div class="bar"><button type="button" class="pbtn" data-noop><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg> Nuevo Usuario</button></div>
+        <div class="success-message" id="ok-usuarios" tabindex="-1" hidden></div>
+        <div class="table-container">
+          <table class="t" aria-label="Usuarios">
+            <thead>
+              <tr><th>ID</th><th>Apellido</th><th>Nombre</th><th>Correo</th><th>Estado</th><th>Último cambio</th><th>Roles</th><th>Doble factor</th><th>Acciones</th></tr>
+              <tr class="filter-row"><th></th><th><input class="column-filter-input" data-f="ap" placeholder="Buscar" aria-label="Buscar por apellido"></th><th><input class="column-filter-input" data-f="no" placeholder="Buscar" aria-label="Buscar por nombre"></th><th><input class="column-filter-input" data-f="co" placeholder="Buscar" aria-label="Buscar por correo"></th><th></th><th></th><th></th><th></th><th></th></tr>
+            </thead>
+            <tbody id="tb-usuarios"></tbody>
+          </table>
+          <div class="pag"><span id="pag-usuarios"></span><span>Filas por página: 10</span></div>
+        </div>
+      </section>
+      <section id="p-superadmins" aria-label="Superadministradores" hidden>
+        <div class="success-message" id="ok-superadmins" tabindex="-1" hidden></div>
+        <div class="card-section">
+          <small class="field-help">El perfil de superadministrador permite consultar y exportar los logs de acceso y la auditoría. No otorga funciones de administración. Siempre debe quedar al menos un superadministrador activo; cada cambio queda en la auditoría. Desde aquí también puede restablecer la contraseña <b>y el doble factor</b>, y desactivar o reactivar las cuentas de otros superadministradores.</small>
+          <table class="t" aria-label="Superadministradores">
+            <thead>
+              <tr><th>Nombre</th><th>Correo</th><th>Estado</th><th>Superadministrador</th><th>Doble factor</th><th>Acciones</th></tr>
+              <tr class="filter-row"><th><input class="column-filter-input" data-f="nom" placeholder="Buscar" aria-label="Buscar por nombre"></th><th><input class="column-filter-input" data-f="co" placeholder="Buscar" aria-label="Buscar por correo"></th><th></th><th></th><th></th><th></th></tr>
+            </thead>
+            <tbody id="tb-superadmins"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+<div class="ovl" id="dlg" hidden>
+  <div class="dlg" role="alertdialog" aria-modal="true" aria-labelledby="dlg-h" aria-describedby="dlg-b">
+    <div class="dlg-h"><h2 id="dlg-h">Restablecer doble factor</h2><button type="button" class="dlg-x" data-dlg-close aria-label="Cerrar"><svg class="i " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+    <div class="dlg-b" id="dlg-b"></div>
+    <div class="dlg-f"><button type="button" class="tbtn" data-dlg-close id="dlg-cancel">Cancelar</button><button type="button" class="dbtn" id="dlg-ok">Restablecer</button></div>
+  </div>
+</div>
+
+</div>
+<script>
+const ICONS = {"alert":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 8v4M12 16h.01\"/>","check":"<path d=\"M20 6 9 17l-5-5\"/>","lock":"<rect x=\"4\" y=\"11\" width=\"16\" height=\"10\" rx=\"2\"/><path d=\"M8 11V7a4 4 0 0 1 8 0v4\"/>","clock":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 6v6l4 2\"/>","phone":"<rect x=\"6\" y=\"2\" width=\"12\" height=\"20\" rx=\"2\"/><path d=\"M11 18h2\"/>","copy":"<rect x=\"9\" y=\"9\" width=\"12\" height=\"12\" rx=\"2\"/><path d=\"M5 15V5a2 2 0 0 1 2-2h10\"/>","download":"<path d=\"M12 3v12M7 10l5 5 5-5M5 21h14\"/>","shield":"<path d=\"M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z\"/>","key":"<circle cx=\"7.5\" cy=\"15.5\" r=\"4.5\"/><path d=\"m10.7 12.3 9.3-9.3M17 6l3 3M15 8l2 2\"/>","left":"<path d=\"M19 12H5M12 19l-7-7 7-7\"/>","right":"<path d=\"M5 12h14M12 5l7 7-7 7\"/>","moon":"<path d=\"M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z\"/>","sun":"<circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4\"/>","reset2fa":"<rect x=\"3\" y=\"2\" width=\"11\" height=\"20\" rx=\"2\"/><path d=\"M8 18h1\"/><path d=\"M21 13a4 4 0 1 1-1.2-2.9\"/><path d=\"M21 7.5V10.5h-3\"/>","doc":"<path d=\"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z\"/><path d=\"M14 2v6h6M8 13h8M8 17h8\"/>","qr":"<rect x=\"3\" y=\"3\" width=\"7\" height=\"7\"/><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\"/><path d=\"M14 14h3v3M21 14v7h-7\"/>","x":"<path d=\"M18 6 6 18M6 6l12 12\"/>","pencil":"<path d=\"M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z\"/>","userplus":"<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/><path d=\"M19 8v6M22 11h-6\"/>","userminus":"<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/><path d=\"M22 11h-6\"/>","ban":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m4.9 4.9 14.2 14.2\"/>","warn":"<path d=\"M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z\"/><path d=\"M12 9v4M12 17h.01\"/>","users":"<path d=\"M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/><path d=\"M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8\"/>","map":"<path d=\"M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z\"/><circle cx=\"12\" cy=\"10\" r=\"3\"/>","monitor":"<rect x=\"2\" y=\"3\" width=\"20\" height=\"14\" rx=\"2\"/><path d=\"M8 21h8M12 17v4\"/>","home":"<path d=\"M3 10.5 12 3l9 7.5V21H3z\"/>","gear":"<circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z\"/>","chart":"<path d=\"M3 3v18h18M7 15l4-4 3 3 6-6\"/>","search":"<circle cx=\"11\" cy=\"11\" r=\"7\"/><path d=\"m21 21-4.3-4.3\"/>","camera":"<path d=\"M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z\"/><circle cx=\"12\" cy=\"13\" r=\"4\"/>","plus":"<path d=\"M12 5v14M5 12h14\"/>"};
+const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const ic = (n, c) => '<svg class="i ' + (c || '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + ICONS[n] + '</svg>';
+function tema(oscuro) {
+  document.documentElement.classList.toggle('app-dark', oscuro);
+  $$('[data-theme]').forEach(b => { b.setAttribute('aria-pressed', String(oscuro)); b.setAttribute('aria-label', oscuro ? 'Tema claro' : 'Tema oscuro'); });
+  if (window.demo) demo.marcar(3, oscuro ? 1 : 0);
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-theme]')) tema(!document.documentElement.classList.contains('app-dark')); });
+function panelDemo(grupos) {
+  const d = document.createElement('div'); d.className = 'demo'; d.setAttribute('role', 'group'); d.setAttribute('aria-label', 'Controles de demo (no forman parte de la pantalla)');
+  d.innerHTML = grupos.map((g, gi) => (gi ? '<span class="sepd"></span>' : '') + '<b>' + esc(g.label) + '</b>' + g.opts.map((o, oi) => '<button type="button" data-dg="' + gi + '" data-do="' + oi + '" aria-pressed="false">' + esc(o.t) + '</button>').join('')).join('');
+  document.body.insertBefore(d, document.body.firstChild);
+  function marcar(gi, oi) { $$('[data-dg]', d).forEach(b => { if (gi !== 3 && +b.dataset.dg !== 3) b.setAttribute('aria-pressed', 'false'); }); $$('[data-dg="' + gi + '"]', d).forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.do === oi))); }
+  d.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const gi = +b.dataset.dg, oi = +b.dataset.do; marcar(gi, oi); grupos[gi].opts[oi].fn(); });
+  /* #demo=1.2 aplica un estado al cargar y #oscuro el tema (útil para capturas) */
+  queueMicrotask(() => { if (/oscuro/.test(location.hash)) tema(true); const m = /demo=([\d.,]+)/.exec(location.hash); if (m) m[1].split(',').forEach(p => { const [g, o] = p.split('.').map(Number); const b = $('[data-dg="' + g + '"][data-do="' + o + '"]', d); if (b) b.click(); }); });
+  return { marcar };
+}
+
+const V = { enrollMode: 'pagina', adminDialog: 'detalle',
+  onShow(id) {
+    $$('.pn-sys').forEach(e => { e.textContent = total(); });
+    const ded = ['s-code', 's-recovery', 's-expired', 's-enroll', 's-codes'].includes(id);
+    $('.login').classList.toggle('ded', ded);
+    const pasos = ['Correo', 'Contraseña', st.enrolFlow ? 'Activar doble factor' : 'Código'].concat(st.enrolFlow ? ['Códigos de recuperación'] : [], ['Sistema']);
+    const cur = PASOS[id] - 1;
+    $$('.dsteps').forEach(ol => { ol.innerHTML = pasos.map((p, i) => '<li class="' + (i < cur ? 'done' : i === cur ? 'cur' : '') + '"' + (i === cur ? ' aria-current="step"' : '') + '><span class="d">' + (i < cur ? ic('check') : i + 1) + '</span>' + p + '</li>').join(''); });
+  },
+  onEnroll(n) {
+    $('#s-enroll .c2-why').hidden = n === 'ok'; $('#s-enroll .en-grid').hidden = n === 'ok';
+    $$('.en-col').forEach(c => c.classList.toggle('cur', c.id === 'en-' + n));
+  }
+};
+/* ---------- datos ficticios del prototipo ---------- */
+const USERS = { 'ana.rojas@example.com': { nombre: 'Ana', dfa: true }, 'carlos.mejia@example.com': { nombre: 'Carlos', dfa: false } };
+const CLAVE = 'veolia', CODIGO = '246810', CODIGO_USADO = '135790', MAX_FALLOS = 5, BLOQUEO_SEG = 300;
+const RECUP = ['K7QD-M2XP', 'R4TW-9HJC', 'N8VB-3FKS', 'P2ZM-6QRT', 'H5XC-W7DN', 'T9JF-4KBV', 'M3RS-8YGQ', 'W6DP-2VHX', 'C4NK-7TZJ', 'Y8QH-5MCW'];
+const SECRETO = 'JBSW Y3DP EHPK 3PXP K4ZR 6QWE';
+const SIS = [{ n: 'VEO-Regulator', d: 'Costos, tarifas e informes gerenciales' }, { n: 'SUI853', d: 'Reportes al Sistema Único de Información' }, { n: 'Reliquidaciones', d: 'Comparación y ajuste de costos' }];
+const st = { email: '', user: null, fallos: 0, usados: new Set(), recupUsado: false, enrol: false, enrolFlow: false, timer: null, lockFin: 0 };
+
+/* ---------- pantallas ---------- */
+const PASOS = { 's-email': 1, 's-pass': 2, 's-code': 3, 's-recovery': 3, 's-expired': 3, 's-enroll': 3, 's-codes': 4, 's-sys': 0 };
+function total() { return st.enrolFlow ? 5 : 4; }
+function show(id, opts) {
+  $$('#v-login .scr').forEach(s => { s.hidden = s.id !== id; });
+  const n = id === 's-sys' ? total() : PASOS[id]; const t = total();
+  $('#ct').textContent = 'Paso ' + n + ' de ' + t;
+  $('#pg').style.width = (n / t * 100) + '%'; $('#pg').setAttribute('aria-valuenow', n); $('#pg').setAttribute('aria-valuemax', t);
+  $$('.acct-email').forEach(e => { e.textContent = st.email || 'ana.rojas@example.com'; });
+  $$('.nombre').forEach(e => { e.textContent = st.user ? st.user.nombre : 'Ana'; });
+  if (V.onShow) V.onShow(id, opts || {});
+  if (!(opts && opts.noFocus)) setTimeout(() => { const s = $('#' + id); const f = s && s.querySelector('[data-autofocus]:not([disabled]):not([hidden]), input:not([disabled]):not([type=checkbox]), button:not([disabled])'); if (f && !s.hidden) f.focus(); }, 60);
+}
+function err(id, t) { const e = $('#' + id); if (!e) return; e.innerHTML = t ? ic('alert') + '<span>' + t + '</span>' : ''; if (t) { e.style.animation = 'none'; void e.offsetHeight; e.style.animation = ''; } }
+
+/* ---------- campo de código de 6 dígitos (auto-avance + pegar) ---------- */
+function otp(host, onComplete) {
+  const label = host.dataset.label || 'Código de verificación';
+  host.innerHTML = '<legend class="sr">' + esc(label) + '</legend>' + [0, 1, 2, 3, 4, 5].map(i => (i === 3 ? '<span class="dash" aria-hidden="true"></span>' : '') + '<input inputmode="numeric" pattern="[0-9]*" maxlength="1" ' + (i === 0 ? 'autocomplete="one-time-code" data-autofocus ' : 'autocomplete="off" ') + 'aria-label="Dígito ' + (i + 1) + ' de 6">').join('');
+  const ins = $$('input', host);
+  const val = () => ins.map(i => i.value).join('');
+  function fill(from, digits) { digits.split('').forEach((d, k) => { if (ins[from + k]) ins[from + k].value = d; }); const nx = Math.min(from + digits.length, 5); ins[nx].focus(); check(); }
+  function check() { host.classList.remove('err'); if (val().length === 6) onComplete(val()); }
+  ins.forEach((inp, i) => {
+    inp.addEventListener('input', () => { const d = inp.value.replace(/\D/g, ''); if (d.length > 1) { inp.value = ''; return fill(i, d.slice(0, 6 - i)); } inp.value = d; if (d && i < 5) ins[i + 1].focus(); check(); });
+    inp.addEventListener('keydown', e => {
+      if (e.key === 'Backspace' && !inp.value && i > 0) { ins[i - 1].value = ''; ins[i - 1].focus(); e.preventDefault(); }
+      else if (e.key === 'ArrowLeft' && i > 0) { ins[i - 1].focus(); e.preventDefault(); }
+      else if (e.key === 'ArrowRight' && i < 5) { ins[i + 1].focus(); e.preventDefault(); }
+    });
+    inp.addEventListener('paste', e => { const t = ((e.clipboardData || window.clipboardData) || { getData: () => '' }).getData('text').replace(/\D/g, ''); if (!t) return; e.preventDefault(); fill(i, t.slice(0, 6 - i)); });
+    inp.addEventListener('focus', () => inp.select());
+  });
+  return {
+    value: val,
+    clear() { ins.forEach(i => { i.value = ''; }); },
+    focus() { ins[0].focus(); },
+    set(v) { v.split('').forEach((d, k) => { if (ins[k]) ins[k].value = d; }); },
+    disable(b) { ins.forEach(i => { i.disabled = b; }); },
+    error(b) { host.classList.toggle('err', b); ins.forEach(i => i.setAttribute('aria-invalid', String(b))); }
+  };
+}
+
+/* ---------- QR de ejemplo (no escaneable: placeholder) ---------- */
+function qrSvg() {
+  const N = 25; let seed = 7; const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+  const finder = (x, y) => '<rect x="' + x + '" y="' + y + '" width="7" height="7"/><rect x="' + (x + 1) + '" y="' + (y + 1) + '" width="5" height="5" fill="#ffffff"/><rect x="' + (x + 2) + '" y="' + (y + 2) + '" width="3" height="3"/>';
+  const inF = (x, y) => (x < 8 && y < 8) || (x > N - 9 && y < 8) || (x < 8 && y > N - 9);
+  let r = ''; for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (!inF(x, y) && rnd() > .52) r += '<rect x="' + x + '" y="' + y + '" width="1" height="1"/>';
+  return '<svg viewBox="-1 -1 ' + (N + 2) + ' ' + (N + 2) + '" role="img" aria-label="Código QR de ejemplo para agregar la cuenta Veolia en la app autenticadora" shape-rendering="crispEdges"><g fill="#0f172a">' + finder(0, 0) + finder(N - 7, 0) + finder(0, N - 7) + r + '</g></svg>';
+}
+
+/* ---------- copiar / descargar ---------- */
+function copiar(texto, statusEl, okMsg) {
+  const ok = () => { if (statusEl) statusEl.textContent = okMsg; };
+  try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(texto).then(ok, ok); else ok(); } catch (e) { ok(); }
+}
+function descargar(nombre, texto, statusEl) {
+  try { const a = document.createElement('a'); a.href = 'data:text/plain;charset=utf-8,' + encodeURIComponent(texto); a.download = nombre; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { /* prototipo */ }
+  if (statusEl) statusEl.textContent = 'Se descargó ' + nombre + '. Guardalo fuera de esta computadora si es compartida.';
+}
+
+/* ---------- flujo ---------- */
+function prep(email) { st.email = email; st.user = USERS[email] || { nombre: cap(email.split('@')[0].split(/[._]/)[0]), dfa: true }; st.fallos = 0; st.recupUsado = false; st.enrol = false; st.enrolFlow = !st.user.dfa; desbloquear(); }
+function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+$('#f-email').addEventListener('submit', e => { e.preventDefault(); const v = $('#email').value.trim().toLowerCase();
+  if (!v) return err('e-email', 'El email es obligatorio'); if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(v)) return err('e-email', 'El email no es valido'); err('e-email'); st.email = v; const pn = $('#pass-note'); if (pn) pn.hidden = true; show('s-pass'); });
+$('#f-pass').addEventListener('submit', e => { e.preventDefault(); const p = $('#pass').value; if (!p) return err('e-pass', 'El pass es obligatorio'); err('e-pass');
+  const b = $('#b-pass'); b.setAttribute('aria-busy', 'true'); b.disabled = true; b.firstChild.textContent = 'Validando credenciales ';
+  setTimeout(() => { b.removeAttribute('aria-busy'); b.disabled = false; b.firstChild.textContent = 'Validar ';
+    if (p !== CLAVE) { err('e-pass', 'Usuario o Pass Incorrecto'); $('#pass').select(); return; }
+    $('#pass').value = ''; const keep = st.email; prep(keep); irSegundoPaso(); }, 700); });
+function irSegundoPaso() { if (st.user.dfa) { codeOtp.clear(); codeOtp.error(false); err('e-code'); show('s-code'); } else { enrollGo(1); show('s-enroll'); } }
+$$('[data-act=cambiar-correo]').forEach(b => b.addEventListener('click', () => show('s-email')));
+$$('[data-act=otra-cuenta]').forEach(b => b.addEventListener('click', () => { desbloquear(); $('#email').value = ''; st.user = null; show('s-email'); }));
+
+/* código en el login */
+const codeOtp = otp($('#otp-code'), v => verificar(v));
+$('#f-code').addEventListener('submit', e => { e.preventDefault(); const v = codeOtp.value(); if (v.length < 6) { codeOtp.error(true); return err('e-code', 'Escribí los 6 dígitos del código.'); } verificar(v); });
+function fallo(msgId, base, otpCtl) {
+  st.fallos++; if (st.fallos >= MAX_FALLOS) return bloquear();
+  const r = MAX_FALLOS - st.fallos; err(msgId, base + ' Te ' + (r === 1 ? 'queda 1 intento' : 'quedan ' + r + ' intentos') + ' antes de un bloqueo temporal.');
+  if (otpCtl) { otpCtl.error(true); otpCtl.clear(); otpCtl.focus(); }
+}
+function verificar(v) {
+  if (st.lockFin) return;
+  if (v === CODIGO && !st.usados.has(v)) { st.usados.add(v); err('e-code'); return irSistema(); }
+  if (v === CODIGO_USADO || st.usados.has(v)) return fallo('e-code', '<b>Código incorrecto:</b> ese código ya se usó. Esperá a que la app muestre uno nuevo (cambia cada 30 segundos).', codeOtp);
+  fallo('e-code', '<b>Código incorrecto.</b> Revisá que sea el de la entrada <b>Veolia</b> (' + esc(st.email) + ') y que no haya cambiado.', codeOtp);
+}
+function bloquear() {
+  st.fallos = MAX_FALLOS; st.lockFin = Date.now() + BLOQUEO_SEG * 1000; err('e-code'); err('e-rec'); err('e-en');
+  [codeOtp, enOtp].forEach(o => { o.clear(); o.error(false); o.disable(true); });
+  $$('[data-locks]').forEach(b => { b.disabled = true; }); $$('.lock').forEach(l => { l.hidden = false; });
+  if (!$('#s-code').hidden || !$('#s-recovery').hidden) show('s-code', { noFocus: true });
+  tick(); clearInterval(st.timer); st.timer = setInterval(tick, 1000);
+  setTimeout(() => { const l = $('#s-code .lock'); if (l) l.focus(); }, 80);
+}
+function tick() {
+  const s = Math.max(0, Math.round((st.lockFin - Date.now()) / 1000)); const t = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+  $$('.lock-t').forEach(e => { e.textContent = t; }); if (s <= 0) { desbloquear(); err('e-code', 'Ya podés intentar de nuevo. Escribí el código que muestra la app ahora.'); }
+}
+function desbloquear() { clearInterval(st.timer); st.timer = null; st.lockFin = 0; st.fallos = 0; [codeOtp, enOtp].forEach(o => o.disable(false)); $$('[data-locks]').forEach(b => { b.disabled = false; }); $$('.lock').forEach(l => { l.hidden = true; }); }
+
+/* código de recuperación */
+$$('[data-act=recovery]').forEach(b => b.addEventListener('click', () => { $('#rec').value = ''; err('e-rec'); show('s-recovery'); }));
+$$('[data-act=volver-codigo]').forEach(b => b.addEventListener('click', () => { codeOtp.clear(); show('s-code'); }));
+$('#rec').addEventListener('input', e => { let v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8); if (v.length > 4) v = v.slice(0, 4) + '-' + v.slice(4); e.target.value = v; });
+$('#f-rec').addEventListener('submit', e => { e.preventDefault(); if (st.lockFin) return; const v = $('#rec').value.trim();
+  if (v.length < 9) return err('e-rec', 'Escribí el código completo: 8 caracteres, por ejemplo K7QD-M2XP.');
+  if (RECUP.includes(v) && !st.usados.has(v)) { st.usados.add(v); st.recupUsado = true; err('e-rec'); return irSistema(); }
+  fallo('e-rec', '<b>Código de recuperación inválido o ya usado.</b> Cada código sirve una sola vez.', null); if (st.lockFin) show('s-code', { noFocus: true }); else $('#rec').select(); });
+
+/* paso vencido */
+function vencer() { show('s-expired'); }
+$$('[data-act=reingresar]').forEach(b => b.addEventListener('click', () => { desbloquear(); $('#pass').value = ''; err('e-pass'); show('s-pass'); setTimeout(() => { const n = $('#pass-note'); if (n) n.hidden = false; }, 0); }));
+
+/* enrolamiento obligatorio */
+const enOtp = otp($('#otp-en'), v => confirmarEnrol(v));
+let enPaso = 1;
+function enrollGo(n) {
+  enPaso = n; const modo = V.enrollMode || 'pasos';
+  $$('.en-step').forEach(el => { const id = el.id.replace('en-', ''); el.hidden = modo === 'pasos' ? id !== String(n) : (n === 'ok' ? id !== 'ok' : id === 'ok'); });
+  $$('.ens li').forEach(li => { const k = +li.dataset.en; li.classList.toggle('cur', n !== 'ok' && k === n); li.classList.toggle('done', n === 'ok' || k < n); li.querySelector('.d').innerHTML = (n === 'ok' || k < n) ? ic('check') : k; if (n !== 'ok' && k === n) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); });
+  if (n === 3 || (modo === 'pagina' && n !== 'ok')) { enOtp.clear(); enOtp.error(false); }
+  if (V.onEnroll) V.onEnroll(n);
+  if (!$('#s-enroll').hidden && (modo === 'pasos' || n === 3 || n === 'ok')) setTimeout(() => { const el = $('#en-' + n) || $('#en-1'); const f = el.querySelector('[data-autofocus]:not([disabled]), input:not([disabled]), button:not([disabled])'); if (f) f.focus(); }, 60);
+}
+$$('[data-act=en-next]').forEach(b => b.addEventListener('click', () => enrollGo(Math.min(3, enPaso + 1))));
+$$('[data-act=en-back]').forEach(b => b.addEventListener('click', () => enrollGo(Math.max(1, enPaso - 1))));
+$('#qr').innerHTML = qrSvg(); $$('.key').forEach(k => { k.textContent = SECRETO; });
+$$('[data-act=copy-key]').forEach(b => b.addEventListener('click', () => copiar(SECRETO.replace(/\s/g, ''), $('#key-status'), 'Clave copiada. Pegala en la app como «Ingresar clave de configuración».')));
+$('#f-en').addEventListener('submit', e => { e.preventDefault(); const v = enOtp.value(); if (v.length < 6) { enOtp.error(true); return err('e-en', 'Escribí los 6 dígitos del código.'); } confirmarEnrol(v); });
+function confirmarEnrol(v) { if (st.lockFin) return; if (v === CODIGO) { err('e-en'); st.user.dfa = true; st.enrol = true; return enrollGo('ok'); }
+  fallo('e-en', '<b>Código incorrecto.</b> Revisá que sea el de la entrada <b>Veolia</b> (' + esc(st.email) + ') recién agregada.', enOtp); }
+$$('[data-act=ver-codigos]').forEach(b => b.addEventListener('click', () => irCodigos()));
+
+/* códigos de recuperación */
+function irCodigos() { $('#codes-list').innerHTML = RECUP.map(c => '<li>' + c + '</li>').join(''); $('#chk-saved').checked = false; $('#b-codes').disabled = true; $('#codes-status').textContent = ''; show('s-codes'); }
+const txtCodigos = () => 'Veolia · Códigos de recuperación del doble factor\nCuenta: ' + st.email + '\nGenerados: 27/11/2026\nCada código sirve una sola vez.\n\n' + RECUP.join('\n') + '\n';
+$$('[data-act=copy-codes]').forEach(b => b.addEventListener('click', () => copiar(txtCodigos(), $('#codes-status'), 'Copiaste los 10 códigos. Pegalos en un lugar seguro, por ejemplo tu gestor de contraseñas.')));
+$$('[data-act=dl-codes]').forEach(b => b.addEventListener('click', () => descargar('veolia-codigos-recuperacion.txt', txtCodigos(), $('#codes-status'))));
+$('#chk-saved').addEventListener('change', e => { $('#b-codes').disabled = !e.target.checked; });
+$('#b-codes').addEventListener('click', () => irSistema());
+
+/* sistema */
+function irSistema() {
+  $('#opts').innerHTML = SIS.map((s, i) => '<button class="opt" type="button"><kbd>' + (i + 1) + '</kbd><b>' + s.n + '</b><span>' + s.d + '</span></button>').join('');
+  const n = $('#sys-note'); const restan = RECUP.filter(c => !st.usados.has(c)).length;
+  if (st.recupUsado) { n.hidden = false; n.innerHTML = ic('key') + '<span>Entraste con un código de recuperación; ese código ya no sirve. Te quedan <b>' + restan + ' de 10</b>. Si perdiste el teléfono, pedile a un administrador que restablezca tu doble factor.</span>'; }
+  else if (st.enrol) { n.hidden = false; n.innerHTML = ic('shield') + '<span><b>Doble factor activo.</b> Desde ahora, cada vez que ingreses te vamos a pedir el código de la app.</span>'; }
+  else n.hidden = true;
+  show('s-sys');
+}
+document.addEventListener('keydown', e => { if (!$('#s-sys').hidden && /^[1-3]$/.test(e.key) && !e.target.closest('input')) { const b = $('#opts').children[e.key - 1]; if (b) { b.focus(); b.querySelector('span').textContent = 'Ingresando…'; } } });
+
+/* ---------- administración: Usuarios y Superadministradores ---------- */
+const USU0 = [
+  { id: 1003, ap: 'Ruiz', no: 'Marta', co: 'marta.ruiz@example.com', est: 1, cr: '03/02/2025', mo: '20/11/2026', roles: ['Administrador'], sa: false, dfa: 'on', desde: '18/11/2026', rec: 10 },
+  { id: 1007, ap: 'Pardo', no: 'Jorge', co: 'jorge.pardo@example.com', est: 1, cr: '03/02/2025', mo: '21/11/2026', roles: ['Administrador'], sa: true, dfa: 'on', desde: '18/11/2026', rec: 9 },
+  { id: 1012, ap: 'Rojas', no: 'Ana', co: 'ana.rojas@example.com', est: 1, cr: '14/04/2025', mo: '19/11/2026', roles: ['Analista tarifas'], sa: false, dfa: 'on', desde: '19/11/2026', rec: 10 },
+  { id: 1021, ap: 'Gómez', no: 'Laura', co: 'laura.gomez@example.com', est: 1, cr: '09/06/2025', mo: '12/11/2026', roles: ['Analista tarifas', 'Consulta'], sa: false, dfa: 'on', desde: '12/11/2026', rec: 8 },
+  { id: 1034, ap: 'Mejía', no: 'Carlos', co: 'carlos.mejia@example.com', est: 1, cr: '22/10/2026', mo: '22/10/2026', roles: ['Consulta'], sa: false, dfa: 'pend', rec: 0 },
+  { id: 1048, ap: 'Salazar', no: 'Diego', co: 'diego.salazar@example.com', est: 0, cr: '17/01/2025', mo: '02/09/2026', roles: ['Consulta'], sa: false, dfa: 'on', desde: '20/11/2026', rec: 10 },
+  { id: 1052, ap: 'Torres', no: 'Valentina', co: 'valentina.torres@example.com', est: 1, cr: '05/05/2025', mo: '20/11/2026', roles: ['Administrador'], sa: true, dfa: 'on', desde: '20/11/2026', rec: 10 }
+];
+let USU = USU0.map(u => Object.assign({}, u));
+const YO = { usuarios: 1003, superadmins: 1007 };
+const fil = { usuarios: {}, superadmins: {} };
+let pagina = 'usuarios', objetivo = null, retorno = null;
+const nombre = u => u.no + ' ' + u.ap;
+function celdaDfa(u) {
+  return u.dfa === 'on' ? '<span class="dfa on">' + ic('check') + '<span>Activo<small>desde ' + u.desde + '</small></span></span>'
+    : '<span class="dfa pend">' + ic('clock') + '<span>Pendiente<small>en su próximo ingreso</small></span></span>';
+}
+function btnReset(u, yo) {
+  const n = esc(nombre(u));
+  if (yo) return '<button type="button" class="ibtn" aria-disabled="true" aria-label="Restablecer doble factor (no disponible para tu propia cuenta)" title="No podés restablecer tu propio doble factor: pedíselo a otro ' + (pagina === 'superadmins' ? 'superadministrador' : 'administrador') + '.">' + ic('reset2fa') + '</button>';
+  if (u.dfa !== 'on') return '<button type="button" class="ibtn" aria-disabled="true" aria-label="Restablecer doble factor de ' + n + ' (no disponible: sin doble factor activo)" title="Sin doble factor activo: se le pedirá activarlo en su próximo ingreso.">' + ic('reset2fa') + '</button>';
+  return '<button type="button" class="ibtn hl" data-reset="' + u.id + '" aria-label="Restablecer doble factor de ' + n + '" title="Restablecer doble factor">' + ic('reset2fa') + '</button>';
+}
+function pasa(u, f) { return Object.keys(f).every(k => { const t = (f[k] || '').toLowerCase(); if (!t) return true; const v = k === 'nom' ? nombre(u) : u[k]; return String(v || '').toLowerCase().includes(t); }); }
+function renderUsuarios() {
+  const rows = USU.filter(u => pasa(u, fil.usuarios)).sort((a, b) => a.ap.localeCompare(b.ap));
+  $('#tb-usuarios').innerHTML = rows.length ? rows.map(u => '<tr data-row="' + u.id + '"><td>' + u.id + '</td><td>' + esc(u.ap) + '</td><td>' + esc(u.no) + '</td><td>' + esc(u.co) + '</td>' +
+    '<td><span class="est' + (u.est ? '' : ' off') + '">' + (u.est ? 'Activo' : 'Inactivo') + '</span></td><td class="nowrap">' + u.mo + '</td>' +
+    '<td>' + u.roles.map(r => '<span class="rol-tag">' + esc(r) + '</span>').join('') + '</td><td>' + celdaDfa(u) + '</td><td>' +
+    (u.sa ? '<span class="protegido" title="Solo un superadministrador puede modificar este usuario">' + ic('lock') + '<span class="sr">Solo un superadministrador puede modificar este usuario</span></span>'
+      : '<div class="actions-cell"><button type="button" class="ibtn" data-noop aria-label="Editar ' + esc(nombre(u)) + '" title="Editar">' + ic('pencil') + '</button><button type="button" class="ibtn" data-noop aria-label="Resetear contraseña de ' + esc(nombre(u)) + '" title="Resetear contraseña">' + ic('key') + '</button>' + btnReset(u, u.id === YO.usuarios) + '</div>') +
+    '</td></tr>').join('') : '<tr><td colspan="9">No hay usuarios para el filtro seleccionado.</td></tr>';
+  $('#pag-usuarios').textContent = 'Mostrando ' + rows.length + ' de ' + USU.length + ' usuarios';
+}
+function renderSuper() {
+  const rows = USU.filter(u => pasa(u, fil.superadmins)).sort((a, b) => (b.sa - a.sa) || a.ap.localeCompare(b.ap));
+  $('#tb-superadmins').innerHTML = rows.length ? rows.map(u => { const yo = u.id === YO.superadmins; const n = esc(nombre(u));
+    return '<tr data-row="' + u.id + '"><td>' + n + (yo ? ' <span class="muted">(vos)</span>' : '') + '</td><td>' + esc(u.co) + '</td><td>' + (u.est ? 'Activo' : 'Inactivo') + '</td><td><span class="perfil' + (u.sa ? ' si' : '') + '">' + (u.sa ? 'Sí' : 'No') + '</span></td>' +
+      '<td>' + (u.sa ? celdaDfa(u) : '<span class="muted" title="El doble factor de las cuentas que no son superadministrador lo restablece un administrador desde Usuarios">Se gestiona en Usuarios</span>') + '</td><td><div class="actions-cell">' +
+      (u.sa ? '<button type="button" class="ibtn danger" data-noop aria-label="Retirar perfil a ' + n + '" title="Retirar perfil">' + ic('userminus') + '</button>' +
+        (yo ? btnReset(u, true) : '<button type="button" class="ibtn" data-noop aria-label="Restablecer contraseña de ' + n + '" title="Restablecer contraseña">' + ic('key') + '</button>' + btnReset(u, false) + '<button type="button" class="ibtn danger" data-noop aria-label="Desactivar a ' + n + '" title="Desactivar">' + ic('ban') + '</button>')
+        : '<button type="button" class="ibtn" data-noop aria-label="Otorgar perfil a ' + n + '" title="Otorgar perfil">' + ic('userplus') + '</button>') +
+      '</div></td></tr>'; }).join('') : '<tr><td colspan="6">No hay usuarios para el filtro seleccionado.</td></tr>';
+}
+function irPagina(p) {
+  pagina = p; $('#p-usuarios').hidden = p !== 'usuarios'; $('#p-superadmins').hidden = p !== 'superadmins';
+  $('[data-menu=admin]').hidden = p !== 'usuarios'; $('[data-menu=sa]').hidden = p !== 'superadmins';
+  $('#crumb').textContent = p === 'usuarios' ? 'Configuración' : 'Superadministrador'; $('#ptitle').textContent = p === 'usuarios' ? 'Usuarios' : 'Superadministradores';
+  const yo = USU.find(u => u.id === YO[p]); $$('.me-n').forEach(e => { e.textContent = nombre(yo); }); $$('.me-av').forEach(e => { e.textContent = yo.no[0] + yo.ap[0]; });
+  renderUsuarios(); renderSuper();
+}
+function abrirReset(id, trigger) {
+  objetivo = USU.find(u => u.id === id); retorno = trigger || null; const u = objetivo; const n = '<b>' + esc(nombre(u)) + '</b> (' + esc(u.co) + ')';
+  const consecuencias = '<ul><li>Su app autenticadora y sus códigos de recuperación dejan de servir.</li><li>En su próximo ingreso, después de la contraseña, tendrá que <b>activar el doble factor de nuevo</b> (escanear un código QR nuevo y guardar códigos nuevos).</li><li>La acción queda registrada en la auditoría a tu nombre.</li></ul>';
+  const tipo = u.sa ? 'cuenta de superadministrador' : 'cuenta';
+  if ((V.adminDialog || 'confirm') === 'detalle') {
+    $('#dlg-b').innerHTML = '<p>Restablecé el doble factor solo si la persona perdió o cambió su teléfono.</p><dl><dt>Cuenta</dt><dd>' + esc(nombre(u)) + ' · ' + esc(u.co) + '</dd><dt>Tipo</dt><dd>' + (u.sa ? 'Superadministrador' : 'Usuario') + '</dd><dt>Doble factor</dt><dd>Activo desde ' + u.desde + '</dd><dt>Códigos de recuperación sin usar</dt><dd>' + u.rec + ' de 10</dd></dl>' +
+      '<p><b>Qué pasa al restablecer</b></p>' + consecuencias +
+      '<label class="chk"><input type="checkbox" id="dlg-chk"><span>Confirmé la identidad de ' + esc(u.no) + ' por un canal distinto al correo (llamada o en persona).</span></label>';
+    $('#dlg-ok').disabled = true; $('#dlg-chk').addEventListener('change', e => { $('#dlg-ok').disabled = !e.target.checked; });
+  } else {
+    $('#dlg-b').innerHTML = '<div class="lead2">' + ic('warn') + '<div><p>¿Seguro que querés restablecer el doble factor de la ' + tipo + ' ' + n + '?</p>' + consecuencias + '<p class="muted">Antes de continuar, confirmá con la persona por teléfono o en persona que perdió o cambió su celular.</p></div></div>';
+    $('#dlg-ok').disabled = false;
+  }
+  $('#dlg-ok').removeAttribute('aria-busy'); $('#dlg-ok').textContent = 'Restablecer';
+  $('#dlg').hidden = false; setTimeout(() => $('#dlg-cancel').focus(), 30);
+}
+function cerrarDlg() { $('#dlg').hidden = true; if (retorno && document.contains(retorno)) retorno.focus(); objetivo = null; }
+$$('[data-dlg-close]').forEach(b => b.addEventListener('click', cerrarDlg));
+$('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg') cerrarDlg(); });
+document.addEventListener('keydown', e => {
+  if ($('#dlg').hidden) return;
+  if (e.key === 'Escape') { e.preventDefault(); cerrarDlg(); }
+  if (e.key === 'Tab') { const f = $$('#dlg button:not([disabled]), #dlg input'); const a = f[0], z = f[f.length - 1]; if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); } }
+});
+$('#dlg-ok').addEventListener('click', () => {
+  const u = objetivo; if (!u) return; const b = $('#dlg-ok'); b.setAttribute('aria-busy', 'true'); b.disabled = true; b.textContent = 'Restableciendo';
+  setTimeout(() => { u.dfa = 'pend'; u.rec = 0; $('#dlg').hidden = true; objetivo = null; irPagina(pagina);
+    const ok = $('#ok-' + pagina); ok.hidden = false; ok.innerHTML = ic('check') + '<span>Se restableció el doble factor de <b>' + esc(nombre(u)) + '</b>. En su próximo ingreso, después de la contraseña, deberá activarlo de nuevo. Quedó registrado en la auditoría.</span>';
+    const tr = $('[data-row="' + u.id + '"]', $('#p-' + pagina)); if (tr) tr.classList.add('flash'); ok.focus(); }, 600);
+});
+document.addEventListener('click', e => {
+  const r = e.target.closest('[data-reset]'); if (r) { abrirReset(+r.dataset.reset, r); return; }
+  const p = e.target.closest('[data-page]'); if (p) { e.preventDefault(); irPagina(p.dataset.page); return; }
+  if (e.target.closest('a[data-noop]')) e.preventDefault();
+});
+$$('#v-admin .column-filter-input').forEach(i => i.addEventListener('input', () => { const p = i.closest('#p-usuarios') ? 'usuarios' : 'superadmins'; fil[p][i.dataset.f] = i.value; p === 'usuarios' ? renderUsuarios() : renderSuper(); }));
+function resetAdmin() { USU = USU0.map(u => Object.assign({}, u)); $$('.success-message').forEach(m => { m.hidden = true; }); $('#dlg').hidden = true; }
+
+
+/* ---------- vistas y panel de demo ---------- */
+function verLogin() { $('#v-login').hidden = false; $('#v-admin').hidden = true; }
+function verAdmin(p) { desbloquear(); $('#v-login').hidden = true; $('#v-admin').hidden = false; resetAdmin(); irPagina(p); }
+function demoAna() { verLogin(); USERS['carlos.mejia@example.com'].dfa = false; st.usados = new Set(); $('#email').value = 'ana.rojas@example.com'; prep('ana.rojas@example.com'); codeOtp.clear(); codeOtp.error(false); err('e-code'); err('e-rec'); show('s-code'); }
+function demoCarlos(n) { verLogin(); USERS['carlos.mejia@example.com'].dfa = false; st.usados = new Set(); $('#email').value = 'carlos.mejia@example.com'; prep('carlos.mejia@example.com'); err('e-en'); show('s-enroll', { noFocus: true }); enrollGo(n); }
+window.demo = panelDemo([
+  { label: 'Ingreso (Ana, con doble factor)', opts: [
+    { t: 'Correo', fn: () => { verLogin(); desbloquear(); st.user = null; $('#email').value = ''; err('e-email'); show('s-email'); } },
+    { t: 'Código', fn: () => demoAna() },
+    { t: 'Código incorrecto', fn: () => { demoAna(); verificar('123456'); } },
+    { t: 'Código ya usado', fn: () => { demoAna(); verificar(CODIGO_USADO); } },
+    { t: 'Bloqueado', fn: () => { demoAna(); st.fallos = MAX_FALLOS - 1; verificar('111111'); } },
+    { t: 'Paso vencido', fn: () => { demoAna(); vencer(); } },
+    { t: 'Código de recuperación', fn: () => { demoAna(); $('#rec').value = ''; show('s-recovery'); } },
+    { t: 'Entró con recuperación', fn: () => { demoAna(); st.usados.add(RECUP[0]); st.recupUsado = true; irSistema(); } }
+  ] },
+  { label: 'Activación obligatoria (Carlos)', opts: [
+    { t: '1 · Instalar app', fn: () => demoCarlos(1) },
+    { t: '2 · Escanear QR', fn: () => demoCarlos(2) },
+    { t: '3 · Primer código', fn: () => demoCarlos(3) },
+    { t: 'Código incorrecto', fn: () => { demoCarlos(3); confirmarEnrol('123456'); } },
+    { t: 'Activado', fn: () => { demoCarlos(3); confirmarEnrol(CODIGO); } },
+    { t: 'Códigos de recuperación', fn: () => { demoCarlos(3); st.enrol = true; st.user.dfa = true; irCodigos(); } }
+  ] },
+  { label: 'Administración', opts: [
+    { t: 'Usuarios', fn: () => verAdmin('usuarios') },
+    { t: 'Confirmar (Usuarios)', fn: () => { verAdmin('usuarios'); abrirReset(1021, $('[data-reset="1021"]')); } },
+    { t: 'Restablecido', fn: () => { verAdmin('usuarios'); abrirReset(1021, null); const c = $('#dlg-chk'); if (c) { c.checked = true; $('#dlg-ok').disabled = false; } $('#dlg-ok').click(); } },
+    { t: 'Superadministradores', fn: () => verAdmin('superadmins') },
+    { t: 'Confirmar (Superadmin)', fn: () => { verAdmin('superadmins'); abrirReset(1052, $('[data-reset="1052"]')); } }
+  ] },
+  { label: 'Tema', opts: [{ t: 'Claro', fn: () => tema(false) }, { t: 'Oscuro', fn: () => tema(true) }] }
+]);
+irPagina('usuarios'); show('s-email', { noFocus: true }); demo.marcar(0, 0); demo.marcar(3, 0);
+
+</script>
+</body>
+</html>

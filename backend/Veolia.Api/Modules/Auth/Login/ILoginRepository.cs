@@ -17,3 +17,14 @@ public interface ILoginRepository
     // F-AUTH-08 Menú por usuario/sistema
     Task<IReadOnlyList<object>> AllSistemasAsync(CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// F4 (RF-F4-2): validate-credentials with the failure reason for the access log. Implemented by
+/// <see cref="LoginRepository"/>; a login repository without it (test doubles) is still served by
+/// <see cref="ILoginRepository.ValidateCredentialsAsync"/> and its failures are logged without a reason.
+/// Kept apart from <see cref="ILoginRepository"/> so existing implementations need no change.
+/// </summary>
+public interface ILoginMotivoRepository
+{
+    Task<ValidacionCredencialesResult> ValidarCredencialesAsync(string correo, string pass, CancellationToken cancellationToken);
+}

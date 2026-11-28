@@ -3,12 +3,14 @@ import { Router } from '@angular/router';
 import { Subject } from 'rxjs';
 import { MenuItem } from 'primeng/api';
 import { NotificationService } from './notification.service';
+import { AuthService } from './auth.service';
 import {
   ArticuloDocumentacion,
   CATEGORIAS_DOCUMENTACION,
   CapituloDocumentacion,
   DOCUMENTACION_ARTICULOS,
-  slugDocumentacion
+  slugDocumentacion,
+  visibleParaPerfil
 } from './documentacion';
 
 export type { ArticuloDocumentacion, CapituloDocumentacion } from './documentacion';
@@ -37,11 +39,29 @@ function agruparEnCapitulos(articulos: ArticuloDocumentacion[]): CapituloDocumen
  *  acciones (ej. la card de Inicio) inyectando este service. */
 @Injectable({ providedIn: 'root' })
 export class AyudaService {
-  readonly articulosDocumentacion: ArticuloDocumentacion[] = inject(DOCUMENTACION_ARTICULOS).map(a => ({
+  private readonly authService = inject(AuthService);
+
+  private readonly todosLosArticulos: ArticuloDocumentacion[] = inject(DOCUMENTACION_ARTICULOS).map(a => ({
     ...a,
     slug: slugDocumentacion(a.titulo)
   }));
-  readonly capitulosDocumentacion = agruparEnCapitulos(this.articulosDocumentacion);
+
+  /** Artículos que ve la sesión actual (seguridad.md S6 + RT-5): un superadministrador solo los de su perfil y los
+   *  de todos; los demás nunca ven los de superadministrador. Se evalúa en cada lectura porque el perfil puede
+   *  cambiar sin recargar (login con otra cuenta, retiro del propio perfil). */
+  get articulosDocumentacion(): ArticuloDocumentacion[] {
+    const esSuperAdmin = this.authService.isSuperAdmin();
+    return this.todosLosArticulos.filter(a => visibleParaPerfil(a, esSuperAdmin));
+  }
+
+  get capitulosDocumentacion(): CapituloDocumentacion[] {
+    return agruparEnCapitulos(this.articulosDocumentacion);
+  }
+
+  /** Perfil de la sesión, para adaptar los textos del Centro de documentación. */
+  esPerfilSuperAdmin(): boolean {
+    return this.authService.isSuperAdmin();
+  }
 
   readonly soporteMenuItems: MenuItem[] = [
     { label: 'Enviar correo a soporte', icon: 'pi pi-envelope', command: () => this.simularCanalSoporte('correo') },

@@ -9,7 +9,7 @@ public sealed class AuthJwtParityMiddleware(RequestDelegate next)
 {
     private const string AccessTokenHeader = "x-access-token";
     private const string MissingTokenMessage = "No existe token de verificacion";
-    private const string UnauthorizedMessage = "No Autorizado!";
+    internal const string UnauthorizedMessage = "No Autorizado!";
 
     public async Task InvokeAsync(
         HttpContext context,
@@ -32,8 +32,11 @@ public sealed class AuthJwtParityMiddleware(RequestDelegate next)
         }
 
         // Legacy jwt.verify: bad signature or expired token -> 401 "No Autorizado!".
+        // odd/tasks/doble-factor.md T4: a single-purpose token (pending second factor, second-factor proof) is
+        // never a session token, even if it somehow carried a session signature (AuthJwtProposito).
         if (!AuthJwt.HasValidSignature(token, AuthJwtSecret.Read(configuration))
-            || !AuthJwt.IsLive(token, DateTimeOffset.UtcNow))
+            || !AuthJwt.IsLive(token, DateTimeOffset.UtcNow)
+            || AuthJwtProposito.TieneProposito(token))
         {
             await WriteParityErrorAsync(context, StatusCodes.Status401Unauthorized, UnauthorizedMessage);
             return;
@@ -45,6 +48,8 @@ public sealed class AuthJwtParityMiddleware(RequestDelegate next)
             return;
         }
 
+        // T8c: only a request verified here is subject to the superadmin-exclusive check.
+        AuthTokenValidado.Marcar(context);
         await next(context);
     }
 

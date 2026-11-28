@@ -1,6 +1,7 @@
 import { Route } from '@angular/router';
 import { routes } from '../app.routes';
 import { SidebarMenuService } from './sidebar-menu.service';
+import { SuperAdminGuard } from '../guards/super-admin.guard';
 
 // Leaf menu options from the legacy AUGE_MENU table (doc migracion/modules/auth/AUGE_MENU_202604272009.md)
 // that have a migrated screen. Each one must resolve to a sidebar path that the router serves.
@@ -45,6 +46,35 @@ describe('SidebarMenuService', () => {
     }
 
     expect(unresolved).toEqual([]);
+  });
+
+  // odd/tasks/seguridad.md T9 (S2, S6; user: "lo de modulo de seguridad paso a lo de superusuarios a ese menu"):
+  // the Módulo de Seguridad moved to the static Superadministrador group, so the legacy AUGE_MENU 205 under
+  // 200 "Configuración" no longer shows anything, even for a user who still holds it.
+  it('no longer shows menu 205 (Módulo de Seguridad) under Configuración', () => {
+    const tree = [{ id: 200, label: 'Configuración', children: [{ id: 204, label: 'Usuarios' }, { id: 205, label: 'Módulo de Seguridad' }] }];
+
+    const groups = service.buildMenuGroups(tree, new Set([200, 204, 205]));
+
+    expect(groups.map((g) => g.label)).toEqual(['Configuración']);
+    expect(groups[0].children).toEqual([{ label: 'Usuarios', path: '/usuarios', icon: 'users' }]);
+    expect(service.getFlatPermittedItems([{ id: 205, label: 'Módulo de Seguridad' }], new Set([205]))).toEqual([]);
+  });
+
+  // F1 (odd/tasks/roles.md T2b/T4, S5): AUGE_MENU 206 "Roles" under 200 "Configuración", next to 204 "Usuarios"
+  // (Database/SeguridadAccesos T2b script), opens the /roles screen; only holders of 206 see it.
+  it('maps menu 206 to the Roles route under Configuración', () => {
+    const tree = [{ id: 200, label: 'Configuración', children: [{ id: 204, label: 'Usuarios' }, { id: 206, label: 'Roles' }] }];
+
+    const groups = service.buildMenuGroups(tree, new Set([200, 204, 206]));
+
+    expect(groups.map((g) => g.label)).toEqual(['Configuración']);
+    expect(groups[0].children).toEqual([
+      { label: 'Usuarios', path: '/usuarios', icon: 'users' },
+      { label: 'Roles', path: '/roles', icon: 'users' }
+    ]);
+    expect(collectRoutePaths(routes).has('/roles')).toBe(true);
+    expect(service.buildMenuGroups(tree, new Set([200, 204]))[0].children.map((c) => c.path)).toEqual(['/usuarios']);
   });
 
   it('only shows options the user is permitted to see', () => {
@@ -155,5 +185,85 @@ describe('SidebarMenuService', () => {
       ['Informe PGIRS', '/pgirs/resumen'],
       ['Resumen variables PGIRS', '/pgirs/informe-variables']
     ]);
+  });
+});
+
+// F6 (RF-F6-1, RF-F6-8; odd/tasks/seguridad.md S1): superadmin entries come from the session flag,
+// never from AUGE_MENU, and point to routes guarded by SuperAdminGuard.
+describe('SidebarMenuService superadmin group', () => {
+  const service = new SidebarMenuService();
+
+  it('gives a superadmin the "Superadministrador" group with Logs de Acceso', () => {
+    expect(service.gruposSuperAdmin(true)).toEqual([
+      {
+        id: -600,
+        label: 'Superadministrador',
+        icon: 'shield',
+        expanded: false,
+        children: [
+          // superadmin-panel S1: "Panel" is the first entry, the landing page of the section.
+          { label: 'Panel', path: '/panel', icon: 'shield' },
+          { label: 'Logs de Acceso', path: '/logs-acceso', icon: 'shield' },
+          { label: 'Auditoría', path: '/auditoria', icon: 'shield' },
+          { label: 'Superadministradores', path: '/superadministradores', icon: 'shield' },
+          // T9 (S2, S6): the password policy screen moved here from Configuración.
+          { label: 'Módulo de Seguridad', path: '/seguridad', icon: 'shield' },
+          // odd/tasks/apikeys.md T4 (S1): API keys of APItarifasOCI.
+          { label: 'Llaves de API', path: '/llaves-api', icon: 'shield' }
+        ]
+      }
+    ]);
+  });
+
+  it('gives nothing to anyone else', () => {
+    expect(service.gruposSuperAdmin(false)).toEqual([]);
+  });
+
+  it('no AUGE_MENU id resolves to a superadmin path', () => {
+    const items = service.getFlatPermittedItems(
+      Array.from({ length: 50 }, (_, i) => ({ id: 600 + i, label: 'Logs de Acceso superadministrador' })),
+      new Set(Array.from({ length: 50 }, (_, i) => 600 + i))
+    );
+    expect(items.map((i) => i.path)).not.toContain('/logs-acceso');
+  });
+
+  // T9: /seguridad is a superadmin path now; no AUGE_MENU id (205 included) resolves to it.
+  it('no AUGE_MENU id resolves to /seguridad', () => {
+    const ids = [...Array.from({ length: 50 }, (_, i) => 180 + i), 205, 206];
+    const items = service.getFlatPermittedItems(ids.map((id) => ({ id, label: 'Módulo de Seguridad' })), new Set(ids));
+    expect(items.map((i) => i.path)).not.toContain('/seguridad');
+  });
+
+  it('is shown under SISTEMA with a shield icon', () => {
+    const [seccion] = service.groupIntoSections(service.gruposSuperAdmin(true));
+    expect(seccion.label).toBe('SISTEMA');
+    expect(service.lineIcon('Superadministrador')).toBe('pi-shield');
+  });
+
+  // odd/tasks/seguridad.md T8, S6: the superadmin profile is exclusive; its sidebar is only its own group, even if
+  // the menu API returned AUGE_MENU groups. Everyone else keeps their AUGE_MENU groups and no superadmin group.
+  describe('gruposVisibles (T8, S6)', () => {
+    const NORMALES = [
+      { id: 100, label: 'Inicio', icon: 'home', expanded: false, children: [{ label: 'Inicio', path: '/', icon: 'home' }] },
+      { id: 200, label: 'Configuración', icon: 'settings', expanded: false, children: [{ label: 'Usuarios', path: '/usuarios', icon: 'people' }] }
+    ];
+
+    it('gives a superadmin only the Superadministrador group, dropping any AUGE_MENU group', () => {
+      expect(service.gruposVisibles(NORMALES, true)).toEqual(service.gruposSuperAdmin(true));
+    });
+
+    it('gives anyone else their AUGE_MENU groups unchanged and no superadmin group', () => {
+      const grupos = service.gruposVisibles(NORMALES, false);
+      expect(grupos).toEqual(NORMALES);
+      expect(grupos[0]).toBe(NORMALES[0]);
+    });
+  });
+
+  it('every superadmin path is a route protected by SuperAdminGuard', () => {
+    const layoutChildren = routes.find((r) => r.path === '' && r.children)!.children!;
+    for (const item of service.gruposSuperAdmin(true).flatMap((g) => g.children)) {
+      const route = layoutChildren.find((r) => '/' + r.path === item.path);
+      expect(route?.canActivate).toEqual([SuperAdminGuard]);
+    }
   });
 });

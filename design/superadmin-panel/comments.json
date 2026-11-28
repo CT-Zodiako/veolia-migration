@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "comments": [
+    {
+      "id": "ilf69vu4",
+      "file": "03-tablero-referencia.html",
+      "selector": "#f-lab",
+      "excerpt": "Horario laboral",
+      "comment": "quitaeste botón",
+      "createdAt": "2026-11-27T03:44:33.898Z",
+      "status": "resolved",
+      "sentAt": "2026-11-27T03:44:33.909Z",
+      "resolvedAt": "2026-11-27T03:48:12.275Z",
+      "resolution": "Quitado el botón \"Horario laboral\" y su lógica; los demás rangos rápidos y las horas siguen funcionando."
+    },
+    {
+      "id": "9xlqgzjc",
+      "file": "03-tablero-referencia.html",
+      "selector": "body > div:nth-of-type(1) > main",
+      "excerpt": "Consulta Desde Hasta Hora inicial Hora final Sistema Tipo de usuario Hoy Últimos 7 días Últimos 30 días Este mes Horario laboral Reliquidaciones · superadministradores · Hoy hasta las 10:42 Datos actualizados hoy a las 10:42 Resumen: Reliquidaciones · superadministradores · Hoy hasta las 10:42 Ingre",
+      "comment": "agrega uno de ACTIVIDAD RECSIENTE UNA PARTE SECCION",
+      "createdAt": "2026-11-27T03:45:08.258Z",
+      "status": "resolved",
+      "sentAt": "2026-11-27T03:45:08.272Z",
+      "resolvedAt": "2026-11-27T03:48:12.308Z",
+      "resolution": "Agregada la sección \"Actividad reciente\" (últimos 8 accesos y cambios, filtro Todo/Accesos/Cambios, enlaces Ver todo) entre las tarjetas y las pestañas."
+    }
+  ]
+}

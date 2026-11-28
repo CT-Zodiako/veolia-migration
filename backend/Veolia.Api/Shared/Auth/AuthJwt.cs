@@ -85,13 +85,13 @@ public static class AuthJwt
         return EncodeBase64Url(hmac.ComputeHash(Encoding.UTF8.GetBytes(message)));
     }
 
-    private static string EncodeBase64Url(byte[] input)
+    internal static string EncodeBase64Url(byte[] input)
         => Convert.ToBase64String(input)
             .TrimEnd('=')
             .Replace('+', '-')
             .Replace('/', '_');
 
-    private static byte[] DecodeBase64Url(string input)
+    internal static byte[] DecodeBase64Url(string input)
     {
         var normalized = input.Replace('-', '+').Replace('_', '/');
         var padding = normalized.Length % 4;

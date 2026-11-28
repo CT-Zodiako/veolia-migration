@@ -12,12 +12,13 @@ export class ErrorUxService {
       return 'No se pudo conectar con el servidor. Verificá tu conexión e intentá nuevamente.';
     }
 
-    const backendMessage =
-      error.error?.message ??
-      error.error?.data ??
-      (typeof error.error === 'string' ? error.error : null);
+    // `msg`/`response`: legacy contract of setChangePass ({ status, response, msg }, no `message`); `msg`
+    // is the user-facing text, `response` the fallback (odd/tasks/seguridad.md T4b follow-up).
+    const cuerpo = error.error;
+    const backendMessage = [cuerpo?.message, cuerpo?.msg, cuerpo?.data, typeof cuerpo === 'string' ? cuerpo : null, cuerpo?.response]
+      .find((texto) => typeof texto === 'string' && texto);
 
-    if (backendMessage && typeof backendMessage === 'string') {
+    if (backendMessage) {
       return backendMessage;
     }
 

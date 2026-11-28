@@ -273,6 +273,7 @@ public sealed class GlobalErrorHandlingT4Tests
             builder.ConfigureLogging(logging => logging.AddProvider(Logs));
             builder.ConfigureServices(services =>
             {
+                services.SinSuperAdmins(); // T8: no caller of this host is a superadmin (TestSuperAdmins).
                 services.RemoveAll<IOracleConnectionFactory>();
                 services.AddSingleton<IOracleConnectionFactory>(new SqliteOracleConnectionFactory());
                 Failing<IReliqCargueRepository>(services);

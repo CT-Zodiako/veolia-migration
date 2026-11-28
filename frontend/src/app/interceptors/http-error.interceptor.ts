@@ -54,7 +54,10 @@ export const httpErrorInterceptor: HttpInterceptorFn = (req, next) => {
         });
       }
 
-      return throwError(() => (req.context.get(KEEP_ERROR_BODY) ? error : new Error(message)));
+      // T4b (L16/L17): an authorization 403 (not a session end) keeps its status and body for the screen,
+      // which shows the server message (e.g. "Solo un superadministrador puede…") or its access denial.
+      const conservarCuerpo = req.context.get(KEEP_ERROR_BODY) || error.status === 403;
+      return throwError(() => (conservarCuerpo ? error : new Error(message)));
     })
   );
 };
@@ -69,14 +72,22 @@ function conCodigoDeSoporte(message: string, error: { status?: number; error?: {
   return `${message} Código de soporte: ${traceId}`;
 }
 
-// 401 = token inválido/muerto; 403 = token ausente (middleware parity).
+// Mensaje del middleware de token (AuthJwtParityMiddleware) cuando la petición no trae token.
+const TOKEN_AUSENTE = 'No existe token de verificacion';
+
+// 401 = token inválido/muerto; 403 solo cuando es el middleware avisando que falta el token.
+// Cualquier otro 403 es una regla de autorización (administrador, superadministrador, L17 en
+// odd/tasks/seguridad.md T4b): la sesión sigue y el error llega a la pantalla con su mensaje.
 // Se excluyen los endpoints públicos de auth (login, sistemas por correo):
 // un 401 ahí es "credenciales inválidas", no sesión expirada.
-function esErrorDeAutenticacion(error: { status?: number }, url: string): boolean {
-  if (error.status !== 401 && error.status !== 403) {
+// Tampoco los pasos del doble factor (odd/tasks/doble-factor.md T6): su 401 es PASO_VENCIDO, el paso
+// pendiente del login venció; no hay sesión que cerrar y la pantalla de login muestra el mensaje.
+function esErrorDeAutenticacion(error: { status?: number; error?: { message?: unknown } }, url: string): boolean {
+  const sesionInvalida = error.status === 401 || (error.status === 403 && error.error?.message === TOKEN_AUSENTE);
+  if (!sesionInvalida) {
     return false;
   }
-  return !url.includes('/auth/login') && !url.includes('/auth/getSistemasByCorreo');
+  return !url.includes('/auth/login') && !url.includes('/auth/getSistemasByCorreo') && !url.includes('/auth/segundoFactor/');
 }
 
 // Solo claves de sesión: no borrar tema oscuro, presets de tablas ni

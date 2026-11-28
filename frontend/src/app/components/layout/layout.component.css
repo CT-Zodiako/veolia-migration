@@ -75,6 +75,12 @@
   height: auto;
 }
 
+/* T8 (S6): superadmin logo link back to the Panel; same box as the plain logo. */
+.sidebar-home-link {
+  display: block;
+  width: fit-content;
+}
+
 .sidebar-header p {
   font-size: 13px;
   font-weight: 700;

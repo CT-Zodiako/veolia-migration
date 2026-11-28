@@ -63,14 +63,129 @@
   border-radius: 12px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
   overflow: hidden;
+  --fade-izquierda: 0px;
+  --fade-derecha: 0px;
 }
 
-.filter-row th {
-  padding: 4px 8px;
+/* ---------- T10 (odd/tasks/seguridad.md): users table that fits the card ---------- */
+
+/* Compact cells; every cell of a row shares the row height and is centred vertically. */
+:host ::ng-deep .tabla-usuarios .p-datatable-thead > tr > th,
+:host ::ng-deep .tabla-usuarios .p-datatable-tbody > tr > td {
+  padding: 0.5rem 0.625rem;
+  vertical-align: middle;
 }
 
-.actions-cell {
+:host ::ng-deep .tabla-usuarios .p-datatable-thead > tr.filter-row > th {
+  padding: 4px 6px 8px;
+}
+
+/* Fixed column widths (border-box); the unsized text columns (Apellido, Nombre, Correo) share the rest. */
+.col-id { width: 3.25rem; }
+.col-estado { width: 6.25rem; }
+.col-fechas { width: 10rem; }
+.col-roles { width: 10.5rem; }
+.col-dfa { width: 7.5rem; }
+.col-acciones { width: 8rem; }
+
+.celda-id {
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Long addresses wrap at the "@" (<wbr>), and only break inside a part that alone is too long. */
+.correo {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+:host ::ng-deep .p-button.estado-btn {
+  padding: 0.25rem 0.75rem;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.fechas {
   display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.3;
+  cursor: default;
+}
+
+.fecha-principal {
+  color: var(--color-text-body);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.fecha-secundaria {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.fecha-principal.no-disponible {
+  color: var(--color-text-muted);
+  font-style: italic;
+}
+
+/* Overflow below ~60rem of card width: a visible scrollbar and a fade on the edge that hides columns. */
+:host ::ng-deep .tabla-usuarios .p-datatable-table-container::-webkit-scrollbar {
+  height: 12px;
+}
+
+:host ::ng-deep .tabla-usuarios .p-datatable-table-container::-webkit-scrollbar-track {
+  background: var(--color-scrollbar-track);
+  border-top: 1px solid var(--color-border);
+}
+
+:host ::ng-deep .tabla-usuarios .p-datatable-table-container::-webkit-scrollbar-thumb {
+  background: var(--color-scrollbar-thumb-hover);
+  border: 2px solid var(--color-scrollbar-track);
+  border-radius: 6px;
+}
+
+:host ::ng-deep .tabla-usuarios .p-datatable-table-container::-webkit-scrollbar-thumb:hover {
+  background: var(--color-text-secondary);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  :host ::ng-deep .tabla-usuarios .p-datatable-table-container {
+    scrollbar-width: auto;
+    scrollbar-color: var(--color-scrollbar-thumb-hover) var(--color-scrollbar-track);
+  }
+}
+
+.table-container.desborda-izquierda {
+  --fade-izquierda: 48px;
+}
+
+.table-container.desborda-derecha {
+  --fade-derecha: 48px;
+}
+
+/* The mask only sets opacity (the card shows through, light or dark); the bottom 12px keep the scrollbar solid. */
+:host ::ng-deep .table-container.desborda-izquierda .p-datatable-table-container,
+:host ::ng-deep .table-container.desborda-derecha .p-datatable-table-container {
+  -webkit-mask-image:
+    linear-gradient(to right, transparent 0, #000 var(--fade-izquierda), #000 calc(100% - var(--fade-derecha)), transparent 100%),
+    linear-gradient(#000, #000);
+  mask-image:
+    linear-gradient(to right, transparent 0, #000 var(--fade-izquierda), #000 calc(100% - var(--fade-derecha)), transparent 100%),
+    linear-gradient(#000, #000);
+  -webkit-mask-size: 100% calc(100% - 12px), 100% 12px;
+  mask-size: 100% calc(100% - 12px), 100% 12px;
+  -webkit-mask-position: top left, bottom left;
+  mask-position: top left, bottom left;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+/* The flex row lives in a div: a flex <td> is no longer a table cell and misaligns its row. */
+.acciones {
+  display: flex;
+  align-items: center;
   gap: 4px;
   flex-wrap: nowrap;
 }
@@ -162,4 +277,81 @@
   font-size: 28px;
   font-weight: 700;
   color: var(--color-text-primary);
+}
+
+/* T4b (L17): row only a superadmin may change. */
+.protegido {
+  color: var(--color-text-muted);
+  padding: 6px;
+}
+
+/* F1 (odd/tasks/roles.md T4): roles column chips; T10: at most two, then a "+N" chip. */
+.rol-tag,
+.rol-mas {
+  display: inline-block;
+  margin: 2px 4px 2px 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-soft);
+  color: var(--color-text-body);
+  font-size: 12px;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+
+.rol-mas {
+  color: var(--color-text-secondary);
+  font-weight: 600;
+  cursor: default;
+}
+
+.rol-tag.inactivo {
+  border-style: dashed;
+  color: var(--color-text-secondary);
+  text-decoration: line-through;
+}
+
+.sin-roles {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+/* odd/tasks/doble-factor.md T5/T6 (artboard 03 section d): "Doble factor" column; T10: compact badge. */
+.segundo-factor-cell {
+  white-space: nowrap;
+}
+
+.dfa {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: default;
+}
+
+.dfa-activo {
+  background: var(--color-bg-success-soft);
+  border-color: var(--color-border-success-soft);
+  color: var(--color-text-success);
+}
+
+.dfa-pendiente {
+  background: var(--color-bg-soft);
+  color: var(--color-text-secondary);
+}
+
+.dfa-sin-activar {
+  border-style: dashed;
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+.accion-segundo-factor {
+  display: inline-flex;
 }

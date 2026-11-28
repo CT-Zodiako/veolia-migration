@@ -1,11 +1,19 @@
 using Dapper;
 using System.Data.Common;
 using Veolia.Api.Infrastructure.Data;
+using Microsoft.Extensions.Logging.Abstractions;
+using Veolia.Api.Modules.Auth.Auditoria;
+using Veolia.Api.Modules.Auth.SuperAdmin;
 
 namespace Veolia.Api.Modules.Auth.Asignaciones;
 
-public class AsignacionesRepository(IOracleConnectionFactory connectionFactory) : IAsignacionesRepository
+public class AsignacionesRepository(IOracleConnectionFactory connectionFactory, ILogger<AsignacionesRepository> logger) : IAsignacionesRepository
 {
+    public AsignacionesRepository(IOracleConnectionFactory connectionFactory)
+        : this(connectionFactory, NullLogger<AsignacionesRepository>.Instance)
+    {
+    }
+
     public async Task<(IReadOnlyList<object> Asignadas, IReadOnlyList<object> SinAsignar)> GetApsAsignadasAsync(long id, CancellationToken cancellationToken)
     {
         const string asignadasSql = @"
@@ -43,7 +51,13 @@ ORDER BY a.APSA_NOMAPS";
             sinAsignar.Select(ToDictionaryObject).ToList());
     }
 
-    public async Task<object?> SetApsxUsuarioAsync(long id, IReadOnlyList<long> outAps, IReadOnlyList<long> inAps, CancellationToken cancellationToken)
+    // F5: active APS of the user, read before and after the change for the audit row.
+    private const string ApsActivasSql = "SELECT APSA_ID FROM AUCO_APSUSUARIOS WHERE SISU_ID = :id AND APSI_ESTADO = 1 ORDER BY APSA_ID";
+
+    // F5: active systems of the user, read before and after the change for the audit row.
+    private const string SistemasActivosSql = "SELECT SIST_ID FROM AUGE_USUASISTEMA WHERE USUA_ID = :sisuId AND USSI_ESTADO = 1 ORDER BY SIST_ID";
+
+    public async Task<object?> SetApsxUsuarioAsync(long id, IReadOnlyList<long> outAps, IReadOnlyList<long> inAps, long actorSisuId, CancellationToken cancellationToken)
     {
         const string updateInactiveSql = @"
 UPDATE AUCO_APSUSUARIOS
@@ -65,18 +79,25 @@ WHEN NOT MATCHED THEN
     VALUES (src.APSA_ID, src.SISU_ID, 1, SYSDATE)";
 
         using var connection = await OpenConnectionAsync(cancellationToken);
+        using var transaction = connection.BeginTransaction();
+        await SuperAdminProteccion.ExigirPermisoSobreObjetivoAsync(connection, transaction, id, actorSisuId, cancellationToken);
+        var antes = await AuditoriaEscritura.LeerIdsAsync(connection, transaction, ApsActivasSql, new { id }, cancellationToken);
 
         foreach (var apsaId in outAps.Distinct())
         {
             await connection.ExecuteAsync(
-                new CommandDefinition(updateInactiveSql, new { id, apsaId }, cancellationToken: cancellationToken));
+                new CommandDefinition(updateInactiveSql, new { id, apsaId }, transaction, cancellationToken: cancellationToken));
         }
 
         foreach (var apsaId in inAps.Distinct())
         {
             await connection.ExecuteAsync(
-                new CommandDefinition(mergeActiveSql, new { id, apsaId }, cancellationToken: cancellationToken));
+                new CommandDefinition(mergeActiveSql, new { id, apsaId }, transaction, cancellationToken: cancellationToken));
         }
+
+        var despues = await AuditoriaEscritura.LeerIdsAsync(connection, transaction, ApsActivasSql, new { id }, cancellationToken);
+        await AuditoriaEscritura.AuditarAsignacionAsync(connection, transaction, AuditoriaTipos.AsignacionAps, actorSisuId, id, "APS", antes, despues, logger, cancellationToken);
+        transaction.Commit();
 
         // Legacy quirk: route may return empty body on success.
         return null;
@@ -133,7 +154,7 @@ ORDER BY s.SIST_NOMBRE";
             sinAsignar.Select(ToDictionaryObject).ToList());
     }
 
-    public async Task<string> AsignarSistemaAsync(long sisuId, IReadOnlyList<long> asignados, IReadOnlyList<long> noAsignados, CancellationToken cancellationToken)
+    public async Task<string> AsignarSistemaAsync(long sisuId, IReadOnlyList<long> asignados, IReadOnlyList<long> noAsignados, long actorSisuId, CancellationToken cancellationToken)
     {
         const string mergeAssignedSql = @"
 MERGE INTO AUGE_USUASISTEMA t
@@ -156,18 +177,25 @@ WHERE USUA_ID = :sisuId
   AND SIST_ID = :sistemaId";
 
         using var connection = await OpenConnectionAsync(cancellationToken);
+        using var transaction = connection.BeginTransaction();
+        await SuperAdminProteccion.ExigirPermisoSobreObjetivoAsync(connection, transaction, sisuId, actorSisuId, cancellationToken);
+        var antes = await AuditoriaEscritura.LeerIdsAsync(connection, transaction, SistemasActivosSql, new { sisuId }, cancellationToken);
 
         foreach (var sistemaId in asignados.Distinct())
         {
             await connection.ExecuteAsync(
-                new CommandDefinition(mergeAssignedSql, new { sisuId, sistemaId }, cancellationToken: cancellationToken));
+                new CommandDefinition(mergeAssignedSql, new { sisuId, sistemaId }, transaction, cancellationToken: cancellationToken));
         }
 
         foreach (var sistemaId in noAsignados.Distinct())
         {
             await connection.ExecuteAsync(
-                new CommandDefinition(setUnassignedSql, new { sisuId, sistemaId }, cancellationToken: cancellationToken));
+                new CommandDefinition(setUnassignedSql, new { sisuId, sistemaId }, transaction, cancellationToken: cancellationToken));
         }
+
+        var despues = await AuditoriaEscritura.LeerIdsAsync(connection, transaction, SistemasActivosSql, new { sisuId }, cancellationToken);
+        await AuditoriaEscritura.AuditarAsignacionAsync(connection, transaction, AuditoriaTipos.AsignacionSistemas, actorSisuId, sisuId, "Sistemas", antes, despues, logger, cancellationToken);
+        transaction.Commit();
 
         return "Sistemas asignados correctamente";
     }

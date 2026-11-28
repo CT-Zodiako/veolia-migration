@@ -1,0 +1,229 @@
+import { HttpErrorResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
+import { environment } from '../../environments/environment';
+import { AuthState } from '../state';
+import { AuthService } from './auth.service';
+import { httpErrorInterceptor } from '../interceptors/http-error.interceptor';
+import { NotificationService } from './notification.service';
+
+// F6 Perfil Superadmin (odd/tasks/seguridad.md T1, S1): the login response carries the additive
+// usuario.esSuperAdmin flag so later screens can show superadmin-only menus. It only drives the UI;
+// the server checks the flag on every superadmin endpoint.
+describe('AuthService superadmin flag', () => {
+  const loginUrl = `${environment.apiBaseUrl}/api/v1/auth/login`;
+
+  function setup() {
+    localStorage.clear();
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()]
+    });
+    return {
+      service: TestBed.inject(AuthService),
+      backend: TestBed.inject(HttpTestingController),
+      state: TestBed.inject(AuthState)
+    };
+  }
+
+  afterEach(() => localStorage.clear());
+
+  function login(usuario: object) {
+    const ctx = setup();
+    ctx.service.login({ correo: 'ana@veolia.com', pass: 'x', idSistema: 1 }).subscribe();
+    ctx.backend.expectOne(loginUrl).flush({
+      status: 200,
+      message: 'OK',
+      usuario,
+      auth_token: 'token',
+      sistema: { SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }
+    });
+    return ctx;
+  }
+
+  it('reports a superadmin when the login response says so', () => {
+    const { service } = login({ SISU_ID: 9, SISU_CORREO: 'ana@veolia.com', esSoporte: false, esSuperAdmin: true });
+
+    expect(service.isSuperAdmin()).toBe(true);
+  });
+
+  it('keeps the existing usuario fields in the session', () => {
+    const { state } = login({ SISU_ID: 9, SISU_NOMBRE: 'Ana', SISU_CORREO: 'ana@veolia.com', esSoporte: true, esSuperAdmin: false });
+
+    expect(state.user()).toEqual({ SISU_ID: 9, SISU_NOMBRE: 'Ana', SISU_CORREO: 'ana@veolia.com', esSoporte: true, esSuperAdmin: false });
+  });
+
+  it('is not superadmin when the flag is false or missing (sessions from before F6)', () => {
+    expect(login({ SISU_ID: 9, esSuperAdmin: false }).service.isSuperAdmin()).toBe(false);
+    TestBed.resetTestingModule();
+    expect(login({ SISU_ID: 9 }).service.isSuperAdmin()).toBe(false);
+  });
+
+  // T4b (L16): after revoking their own profile the session drops the flag (state and storage) and tells
+  // the layout, so the superadmin menu disappears and SuperAdminGuard redirects.
+  it('drops the superadmin flag from the session and notifies the change', () => {
+    const { service, state } = login({ SISU_ID: 9, SISU_CORREO: 'ana@veolia.com', esSuperAdmin: true });
+    const avisos: unknown[] = [];
+    service.perfilSesionCambiado$.subscribe((v) => avisos.push(v));
+
+    service.quitarSuperAdminDeSesion();
+
+    expect(service.isSuperAdmin()).toBe(false);
+    expect((state.user() as { esSuperAdmin?: boolean }).esSuperAdmin).toBe(false);
+    expect(JSON.parse(localStorage.getItem('usuario')!)).toEqual({ SISU_ID: 9, SISU_CORREO: 'ana@veolia.com', esSuperAdmin: false });
+    expect(service.sisuIdSesion()).toBe(9);
+    expect(avisos).toHaveLength(1);
+  });
+
+  it('reads the flag from the stored session after a reload', () => {
+    localStorage.setItem('usuario', JSON.stringify({ SISU_ID: 9, esSuperAdmin: true }));
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+
+    expect(TestBed.inject(AuthService).isSuperAdmin()).toBe(true);
+  });
+
+  it('is not superadmin without a session or with a corrupt stored session', () => {
+    expect(setup().service.isSuperAdmin()).toBe(false);
+    TestBed.resetTestingModule();
+    localStorage.setItem('usuario', '{not json');
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+
+    expect(TestBed.inject(AuthService).isSuperAdmin()).toBe(false);
+  });
+});
+
+// odd/tasks/doble-factor.md T6 over the T4 contract (L14): validate-credentials answers {sistemas, segundoFactor}
+// and POST login carries the second-factor proof; its 401 SEGUNDO_FACTOR_REQUERIDO reaches the login screen with
+// the body (no toast, no session end) so the screen shows the server message.
+describe('AuthService second-factor login contract', () => {
+  const base = `${environment.apiBaseUrl}/api/v1/auth`;
+
+  function setupConInterceptor() {
+    localStorage.clear();
+    const notification = { error: vi.fn(), success: vi.fn(), warn: vi.fn() };
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        provideHttpClient(withInterceptors([httpErrorInterceptor])),
+        provideHttpClientTesting(),
+        { provide: NotificationService, useValue: notification }
+      ]
+    });
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    return { service: TestBed.inject(AuthService), backend: TestBed.inject(HttpTestingController), notification, navigate };
+  }
+
+  afterEach(() => localStorage.clear());
+
+  it('returns the systems and the pending second-factor step from validate-credentials', () => {
+    const { service, backend } = setupConInterceptor();
+    let r: unknown;
+    service.validateCredentials('ana@veolia.com', 'x').subscribe(v => (r = v));
+    const req = backend.expectOne(`${base}/validate-credentials`);
+    expect(req.request.body).toEqual({ correo: 'ana@veolia.com', pass: 'x' });
+    req.flush({
+      sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }],
+      segundoFactor: { token: 'paso', estado: 'ACTIVO', requiereEnrolamiento: false, expiraEnSegundos: 300 }
+    });
+    expect(r).toEqual({
+      sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }],
+      segundoFactor: { token: 'paso', estado: 'ACTIVO', requiereEnrolamiento: false, expiraEnSegundos: 300 }
+    });
+  });
+
+  it('reports a missing second-factor step as null (the login screen then refuses to continue)', () => {
+    const { service, backend } = setupConInterceptor();
+    let r: unknown;
+    service.validateCredentials('ana@veolia.com', 'x').subscribe(v => (r = v));
+    backend.expectOne(`${base}/validate-credentials`).flush([{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }]);
+    expect(r).toEqual({ sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }], segundoFactor: null });
+  });
+
+  it('sends the proof in POST login', () => {
+    const { service, backend } = setupConInterceptor();
+    service.login({ correo: 'ana@veolia.com', pass: 'x', idSistema: 1, segundoFactorToken: 'prueba' }).subscribe();
+    const req = backend.expectOne(`${base}/login`);
+    expect(req.request.body).toEqual({ correo: 'ana@veolia.com', pass: 'x', idSistema: 1, segundoFactorToken: 'prueba' });
+    req.flush({ status: 200, message: 'OK', usuario: { SISU_ID: 9 }, auth_token: 't', sistema: { SIST_ID: 1 } });
+  });
+
+  it('hands a login 404 (inactive user) to the screen with its status, without toast', () => {
+    const { service, backend, notification } = setupConInterceptor();
+    let recibido: unknown;
+    service.login({ correo: 'ana@veolia.com', pass: 'x', idSistema: 1, segundoFactorToken: 'p' }).subscribe({ error: e => (recibido = e) });
+    backend.expectOne(`${base}/login`).flush({ status: 404, message: 'Usuario no existe o inactivo' }, { status: 404, statusText: 'x' });
+
+    expect((recibido as HttpErrorResponse).status).toBe(404);
+    expect(notification.error).not.toHaveBeenCalled();
+  });
+
+  it('still toasts a login server error (500) like every other request', () => {
+    const { service, backend, notification } = setupConInterceptor();
+    service.login({ correo: 'ana@veolia.com', pass: 'x', idSistema: 1, segundoFactorToken: 'p' }).subscribe({ error: () => undefined });
+    backend.expectOne(`${base}/login`).flush({ status: 500, message: 'Error de autenticación' }, { status: 500, statusText: 'x' });
+
+    expect(notification.error).toHaveBeenCalledWith('Error de autenticación');
+  });
+
+  it('hands the 401 SEGUNDO_FACTOR_REQUERIDO body to the screen without toast or session end', () => {
+    const { service, backend, notification, navigate } = setupConInterceptor();
+    localStorage.setItem('jwtOken', 'otra-sesion');
+    let recibido: unknown;
+    service.login({ correo: 'ana@veolia.com', pass: 'x', idSistema: 1, segundoFactorToken: 'vencida' }).subscribe({ error: e => (recibido = e) });
+    const body = { status: 401, message: 'Complete la verificación en dos pasos para iniciar sesión.', codigo: 'SEGUNDO_FACTOR_REQUERIDO' };
+    backend.expectOne(`${base}/login`).flush(body, { status: 401, statusText: 'x' });
+
+    expect(recibido).toBeInstanceOf(HttpErrorResponse);
+    expect((recibido as HttpErrorResponse).error).toEqual(body);
+    expect(notification.error).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(localStorage.getItem('jwtOken')).toBe('otra-sesion');
+  });
+});
+
+// odd/tasks/conectados.md T3 (S7): the presence heartbeat reads the session token from AuthService and stops
+// as soon as logout starts, before the logout request, so no heartbeat re-adds the user after logout.
+describe('AuthService session hooks for the presence heartbeat', () => {
+  const base = `${environment.apiBaseUrl}/api/v1/auth`;
+
+  function setup() {
+    localStorage.clear();
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    return { service: TestBed.inject(AuthService), backend: TestBed.inject(HttpTestingController), state: TestBed.inject(AuthState) };
+  }
+
+  afterEach(() => localStorage.clear());
+
+  it('exposes the stored session token, or null without a session', () => {
+    const { service } = setup();
+    expect(service.tokenSesion()).toBeNull();
+    localStorage.setItem('jwtOken', 'tok-ana');
+    expect(service.tokenSesion()).toBe('tok-ana');
+    localStorage.setItem('jwtOken', '');
+    expect(service.tokenSesion()).toBeNull();
+  });
+
+  it('announces the session end when logout is called, before the logout request answers', () => {
+    const { service, backend } = setup();
+    let avisos = 0;
+    service.sesionCerrada$.subscribe(() => avisos++);
+    service.logout('tok').subscribe();
+    expect(avisos).toBe(1);
+    backend.expectOne(`${base}/logout`).flush({});
+    expect(avisos).toBe(1);
+    backend.verify();
+  });
+
+  it('keeps logout posting with the given token and clearing the session state', () => {
+    const { service, backend, state } = setup();
+    state.setToken('tok');
+    state.setUser({ SISU_ID: 9, SISU_NOMBRE: 'Ana', SISU_APELLIDO: 'P', SISU_CORREO: 'ana@veolia.com', SISU_ESTADO: 1 });
+    service.logout('tok').subscribe();
+    const req = backend.expectOne(`${base}/logout`);
+    expect(req.request.method).toBe('POST');
+    expect(req.request.headers.get('x-access-token')).toBe('tok');
+    req.flush({});
+    expect(state.isAuthenticated()).toBe(false);
+    backend.verify();
+  });
+});

@@ -81,6 +81,88 @@
           <div class="success-message">{{ success }}</div>
         }
 
+        <!-- T4b (odd/tasks/roles.md L20): roles of the user; the direct permissions below are edited as before. -->
+        <section class="roles-seccion" aria-labelledby="roles-seccion-titulo">
+          <header class="roles-header">
+            <h4 id="roles-seccion-titulo">Roles</h4>
+            <span class="cnt">{{ rolesCantidadTexto }}</span>
+            @if (!loading && !rolesCargando) {
+              <span class="efectivo-cnt" title="Unión de los roles activos y los permisos directos guardados">{{ efectivoTexto }}</span>
+            }
+          </header>
+
+          @if (rolesError) {
+            <div class="error-message" role="alert">{{ rolesError }}</div>
+          }
+          @if (rolesExito) {
+            <div class="success-message" role="status">{{ rolesExito }}</div>
+          }
+
+          @if (rolesCargando) {
+            <p class="roles-hint" aria-busy="true"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Cargando roles...</p>
+          } @else if (rolesCargados) {
+            @if (rolesUsuario.length) {
+              <ul class="rol-chips">
+                @for (rol of rolesUsuario; track rol.id) {
+                  <li class="rol-chip" [class.inactivo]="!rol.activo">
+                    <span class="rol-chip-texto"><b>{{ rol.nombre }}</b><small>{{ itemsRolTexto(rol) }}</small></span>
+                    <p-button
+                      label="Retirar"
+                      icon="pi pi-times"
+                      [text]="true"
+                      severity="danger"
+                      size="small"
+                      [ariaLabel]="'Retirar rol ' + rol.nombre"
+                      [disabled]="rolesProcesando"
+                      (onClick)="retirarRol(rol)"
+                    ></p-button>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <p class="sin-roles">Sin roles asignados. Sus permisos directos siguen funcionando igual.</p>
+            }
+
+            @if (roles.length) {
+              <div class="asignar">
+                <p-select
+                  [options]="rolesAsignables"
+                  [(ngModel)]="rolSeleccionado"
+                  optionLabel="nombre"
+                  optionValue="id"
+                  placeholder="Seleccione un rol activo"
+                  emptyMessage="No hay más roles activos para asignar"
+                  ariaLabel="Rol para asignar"
+                  [style]="{ minWidth: '240px' }"
+                ></p-select>
+                <p-button
+                  label="Asignar"
+                  icon="pi pi-plus"
+                  [disabled]="rolSeleccionado === null || rolesProcesando"
+                  [loading]="rolesProcesando"
+                  (onClick)="asignarRol()"
+                ></p-button>
+              </div>
+            } @else {
+              <div class="info-message">
+                <i class="pi pi-info-circle" aria-hidden="true"></i>
+                <span>Todavía no hay roles. Se crean en Configuración › Roles; los permisos directos funcionan igual.</span>
+              </div>
+            }
+
+            <p class="roles-hint">
+              Cada opción indica su origen: <b>Rol</b>, <b>Directo</b> o <b>Ambos</b>. Los interruptores son solo los permisos directos;
+              lo que otorga un rol no se guarda como directo. Retirar un rol nunca quita los permisos directos.
+            </p>
+            @if (efectivo.ocultos.cantidad) {
+              <div class="info-message">
+                <i class="pi pi-info-circle" aria-hidden="true"></i>
+                <span class="ocultos">{{ ocultosTexto }}</span>
+              </div>
+            }
+          }
+        </section>
+
         @if (loading) {
           <div class="loading-message"><i class="pi pi-spin pi-spinner"></i> Cargando permisos...</div>
         } @else if (sistemasPermisos.length === 0) {
@@ -148,6 +230,15 @@
     <div class="opcion">
       <label class="opcion-row">
         <span class="opcion-label">{{ nodo.label }}</span>
+        @if (origenDe(nodo); as o) {
+          <span
+            class="origen-label"
+            [class.rol]="o.origen === 'Rol'"
+            [class.directo]="o.origen === 'Directo'"
+            [class.ambos]="o.origen === 'Ambos'"
+            [title]="o.titulo"
+          >{{ o.etiqueta }}</span>
+        }
         <span class="switch">
           <input
             type="checkbox"

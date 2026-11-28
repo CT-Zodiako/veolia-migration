@@ -6,6 +6,10 @@ public sealed record AuthTokenContext(long SisuId, int IdSistema);
 
 public static class AuthTokenContextAccessor
 {
+    /// <summary>Caller of the request (x-access-token), e.g. the acting user recorded by the F5 audit.</summary>
+    public static bool TryReadCaller(HttpRequest request, out AuthTokenContext context)
+        => TryRead(request.Headers["x-access-token"].FirstOrDefault(), out context);
+
     public static bool TryRead(string? jwtToken, out AuthTokenContext context)
     {
         context = default!;

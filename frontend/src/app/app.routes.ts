@@ -1,5 +1,7 @@
 import { Routes } from '@angular/router';
 import { AuthGuard } from './guards/auth.guard';
+import { SuperAdminGuard } from './guards/super-admin.guard';
+import { SuperAdminExclusivoGuard } from './guards/super-admin-exclusivo.guard';
 import { LoginComponent } from './components/auth/login/login.component';
 import { ChangePassComponent } from './components/auth/change-pass/change-pass.component';
 import { LayoutComponent } from './components/layout/layout.component';
@@ -67,6 +69,9 @@ export const routes: Routes = [
     path: '',
     component: LayoutComponent,
     canActivate: [AuthGuard],
+    // odd/tasks/seguridad.md T8 (S6): a superadmin only opens the Superadministrador section (and the own
+    // password change); any other child URL redirects to /panel.
+    canActivateChild: [SuperAdminExclusivoGuard],
     children: [
       { path: '', component: DashboardComponent },
       { path: 'cambiar-clave', component: ChangePassComponent },
@@ -75,6 +80,20 @@ export const routes: Routes = [
       { path: 'aps-usuario', component: ApsxUsuarioComponent },
       { path: 'asignacion-sistema', component: AsignacionSistemaComponent },
       { path: 'menu-usuario', component: MenuxUsuarioComponent },
+      // F2 Módulo de Seguridad (odd/tasks/seguridad.md T9, S2/S6): Superadministrador section, superadmin only; the API
+      // also answers 403 to anyone else (admins included).
+      { path: 'seguridad', canActivate: [SuperAdminGuard], loadComponent: () => import('./components/seguridad/modulo-seguridad.component').then(m => m.ModuloSeguridadComponent) },
+      // F1 Roles (odd/tasks/roles.md T4): protected like /usuarios; the API only answers admins (menu 204, 403 otherwise).
+      { path: 'roles', loadComponent: () => import('./components/roles/roles.component').then(m => m.RolesComponent) },
+      // superadmin-panel (S1, S5): usage dashboard, landing page of Superadministrador; superadmin only, also checked by the API (403).
+      { path: 'panel', canActivate: [SuperAdminGuard], loadComponent: () => import('./components/superadmin-panel/superadmin-panel.component').then(m => m.SuperadminPanelComponent) },
+      // F4 Logs de acceso: superadmin only (session flag, not AUGE_MENU); the API also answers 403 to anyone else.
+      { path: 'logs-acceso', canActivate: [SuperAdminGuard], loadComponent: () => import('./components/logs-acceso/logs-acceso.component').then(m => m.LogsAccesoComponent) },
+      // F5 Auditoría and F6 grant/revoke screen (RF-F6-3): superadmin only, also checked by the API (403).
+      { path: 'auditoria', canActivate: [SuperAdminGuard], loadComponent: () => import('./components/auditoria/auditoria.component').then(m => m.AuditoriaComponent) },
+      { path: 'superadministradores', canActivate: [SuperAdminGuard], loadComponent: () => import('./components/superadmin-perfil/superadmin-perfil.component').then(m => m.SuperAdminPerfilComponent) },
+      // odd/tasks/apikeys.md T4 (S1, S9): API keys of APItarifasOCI; superadmin only, also checked by the API (403).
+      { path: 'llaves-api', canActivate: [SuperAdminGuard], loadComponent: () => import('./components/llaves-api/llaves-api.component').then(m => m.LlavesApiComponent) },
       { path: 'aps', component: ApsConfigComponent },
       { path: 'empresas', component: EmpresasConfigComponent },
       { path: 'formularios', loadComponent: () => import('./components/sui853-configuracion/formularios.component').then(m => m.FormulariosComponent) },

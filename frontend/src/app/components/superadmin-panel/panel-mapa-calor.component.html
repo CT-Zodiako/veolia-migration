@@ -1,0 +1,45 @@
+<div class="hm-wrap">
+  <div class="hm" role="group" aria-label="Ingresos por día, últimos 12 meses" [attr.aria-describedby]="ayudaId || null" (mouseleave)="salir()">
+    @for (m of mapa.meses; track m.semana) {
+      <span class="hm-mes" aria-hidden="true" [style.grid-row]="1" [style.grid-column]="m.semana + 2 + ' / span 3'">{{ m.etiqueta }}</span>
+    }
+    @for (d of dias; track $index) {
+      <span class="hm-dia" aria-hidden="true" [class.act]="activa?.dia === $index" [style.grid-column]="1" [style.grid-row]="$index + 2">{{ d }}</span>
+    }
+    @for (c of mapa.celdas; track c.indice) {
+      <button
+        type="button"
+        class="hm-cell"
+        [class.fuera]="oculta(c)"
+        [class.sel]="c.fecha === seleccion"
+        [attr.data-fecha]="c.fecha"
+        [attr.data-l]="c.nivel"
+        [disabled]="oculta(c)"
+        [attr.aria-hidden]="oculta(c) ? 'true' : null"
+        [attr.aria-label]="oculta(c) ? null : etiqueta(c)"
+        [attr.aria-pressed]="c.fecha === seleccion ? 'true' : null"
+        [tabIndex]="c.fecha === seleccion ? 0 : -1"
+        [style.grid-column]="c.semana + 2"
+        [style.grid-row]="c.dia + 2"
+        (click)="click(c)"
+        (keydown)="tecla($event, c)"
+        (mouseenter)="entrar(c, $event)"
+        (focus)="entrar(c, $event)"
+        (blur)="hover = null"
+      ></button>
+    }
+  </div>
+  @if (hover; as a) {
+    <div class="hm-tip" aria-hidden="true" [style.left.px]="tipLeft" [style.top.px]="tipTop" [style.--ax]="tipFlecha + 'px'">{{ tooltip(a) }}</div>
+  }
+</div>
+<div class="hm-foot">
+  <p class="meta" [id]="ayudaId"><ng-content></ng-content> · Clic o flechas para elegir un día</p>
+  <div class="hm-legend" aria-label="Escala: menos a más ingresos por día">
+    <span>Menos</span>
+    @for (n of niveles; track n) {
+      <i [attr.data-nivel]="n" [title]="tituloNivel(n)"></i>
+    }
+    <span>Más</span>
+  </div>
+</div>

@@ -1,29 +1,50 @@
-import { Component } from '@angular/core';
+import { Component, OnInit } from '@angular/core';
 import { Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { CommonPrimeNgModules } from '../../../shared/primeng-imports';
 import { AuthService } from '../../../services/auth.service';
+import { POLITICA_CLAVE_POR_DEFECTO, PoliticaClave, PoliticaClaveService, mensajeRechazoClave } from '../../../services/politica-clave.service';
+import { PasswordStrengthComponent } from '../../shared/password-strength.component';
 
 @Component({
   selector: 'app-change-pass',
   standalone: true,
-  imports: [CommonModule, FormsModule, ...CommonPrimeNgModules],
+  imports: [CommonModule, FormsModule, ...CommonPrimeNgModules, PasswordStrengthComponent],
   templateUrl: './change-pass.component.html',
   styleUrls: ['./change-pass.component.css']
 })
-export class ChangePassComponent {
+export class ChangePassComponent implements OnInit {
   oldPass = '';
   newPass = '';
   confirmPass = '';
   error = '';
   success = '';
   loading = false;
+  // F2 (RF-F2-6): active policy; the doc defaults stay as a visual hint if it cannot be read.
+  politica: PoliticaClave = POLITICA_CLAVE_POR_DEFECTO;
+  // T2b (L9 R4-002/R3-003): the form only blocks client-side with a policy the server actually sent;
+  // without it the request goes out and the server's 400 message is shown (the server is the authority).
+  politicaCargada = false;
 
   constructor(
     private authService: AuthService,
-    private router: Router
+    private router: Router,
+    private politicaClaveService: PoliticaClaveService
   ) {}
+
+  ngOnInit(): void {
+    this.politicaClaveService.obtenerVigente().subscribe({
+      next: (politica) => {
+        this.politica = politica;
+        this.politicaCargada = true;
+      },
+      error: () => {
+        this.politica = POLITICA_CLAVE_POR_DEFECTO;
+        this.politicaCargada = false;
+      }
+    });
+  }
 
   changePassword(): void {
     this.oldPass = this.oldPass?.trim() ?? '';
@@ -37,6 +58,13 @@ export class ChangePassComponent {
 
     if (this.newPass !== this.confirmPass) {
       this.error = 'El campo de "Nueva Clave" y "Confirmar Nueva Clave" no son iguales';
+      return;
+    }
+
+    // F2 (RF-F2-6/8): same rules and message as the server, before sending (only with the loaded policy).
+    const rechazo = this.politicaCargada ? mensajeRechazoClave(this.newPass, this.politica) : null;
+    if (rechazo) {
+      this.error = rechazo;
       return;
     }
 
@@ -65,7 +93,7 @@ export class ChangePassComponent {
       error: (err) => {
         this.loading = false;
 
-        // El backend devuelve { status, response, msg } con HTTP 403/500.
+        // El backend devuelve { status, response, msg } con HTTP 400 (política F2), 403 o 500.
         if (err.status === 403) {
           this.error = err.error?.msg || 'Clave Actual Erronea';
           this.oldPass = '';

@@ -6,7 +6,7 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
   {
     categoria: 'Primeros pasos',
     titulo: 'Ingresar y elegir el sistema',
-    contenido: 'Entrá con tu correo y contraseña, y después elegí el sistema con el que querés trabajar: VEO-Regulator, Reliquidaciones o SUI 853, según los que tengas asignados.',
+    contenido: 'Entrá con tu correo, tu contraseña y el código de 6 dígitos de tu app autenticadora, y después elegí el sistema con el que querés trabajar: VEO-Regulator, Reliquidaciones o SUI 853, según los que tengas asignados.',
     secciones: [
       {
         titulo: 'Para qué sirve',
@@ -17,14 +17,15 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
       {
         titulo: 'Qué muestra la pantalla',
         parrafos: [
-          'Los campos "Correo electrónico" y "Contraseña" y el botón "Ingresar". Cuando las credenciales son correctas se abre la ventana "Seleccioná el sistema" con un botón por cada sistema disponible.'
+          'El ingreso va paso a paso en una misma tarjeta: primero tu correo, después tu contraseña, después el código de verificación y al final los sistemas disponibles, cada uno con un número.'
         ]
       }
     ],
     pasos: [
-      'Escribí tu correo electrónico y tu contraseña.',
-      'Tocá "Ingresar" y esperá el mensaje "Validando credenciales...".',
-      'En la ventana "Seleccioná el sistema", elegí el sistema al que querés entrar.',
+      'Escribí tu correo y tocá "Continuar" (o presioná Enter).',
+      'Escribí tu contraseña y tocá "Validar".',
+      'Escribí el código de 6 dígitos de la entrada Veolia de tu app autenticadora. La primera vez, la aplicación te guía para activar la verificación en dos pasos (ver "Activar la verificación en dos pasos").',
+      'Elegí el sistema al que querés entrar, o presioná su número.',
       'Vas a llegar a Inicio, con el menú lateral del sistema elegido.'
     ],
     notas: [
@@ -32,7 +33,8 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
       'Si tu usuario está inactivo, vas a ver "Usuario no existe o inactivo"; pedile a un administrador que lo active.',
       'Si no tenés ningún sistema asignado, vas a ver "No tiene sistemas activos asignados"; un administrador te lo asigna desde Configuración > Usuarios, pestaña Sistemas.',
       'Para salir, tocá tu nombre arriba a la derecha y elegí "Salir".',
-      'Si tu sesión vence mientras trabajás, la aplicación te devuelve a esta pantalla para que vuelvas a ingresar.'
+      'Si tu sesión vence mientras trabajás, la aplicación te devuelve a esta pantalla para que vuelvas a ingresar.',
+      'Si tu cuenta es de superadministrador, llegás al Panel de la sección Superadministrador en lugar de Inicio.'
     ]
   },
   {
@@ -211,6 +213,7 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
     ],
     notas: [
       'Los tres campos son obligatorios, y la nueva contraseña y su confirmación tienen que ser iguales.',
+      'La nueva contraseña tiene que cumplir la política de seguridad vigente (por defecto, al menos 10 caracteres, un número y un carácter especial); mientras escribís ves qué requisito falta. Ver "Crear una contraseña segura".',
       'Si la contraseña actual no es correcta, vas a ver "Clave Actual Erronea" y tenés que escribirla de nuevo.'
     ]
   },
@@ -232,8 +235,8 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
       {
         titulo: 'Qué muestra la pestaña Usuarios',
         parrafos: [
-          'Una tabla con ID, Apellido, Nombre, Correo y Estado, ordenada por apellido. Podés buscar por apellido, nombre o correo en los campos "Buscar" de cada columna.',
-          'En Acciones, el lápiz abre la edición y la llave reinicia la contraseña.'
+          'Una tabla con ID, Apellido, Nombre, Correo, Estado, las fechas de creación, último cambio y desactivación, Roles y Doble factor, ordenada por apellido. Podés buscar por apellido, nombre o correo en los campos "Buscar" de cada columna.',
+          'En Acciones, el lápiz abre la edición, la llave reinicia la contraseña y el celular restablece el doble factor (ver "Restablecer el doble factor de un usuario").'
         ]
       }
     ],
@@ -249,7 +252,9 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
       'No se puede repetir un correo: si ya existe vas a ver "El correo ya se encuentra registrado".',
       'El cambio de estado se aplica apenas tocás el botón, sin pedir confirmación. Un usuario inactivo no puede ingresar.',
       'La contraseña reiniciada se muestra una sola vez; al cerrar la ventana ya no se puede volver a ver. Recomendale al usuario cambiarla desde "Cambiar Clave".',
-      'Un usuario nuevo no ve nada hasta que le asignes sistemas, permisos y APS en las otras pestañas.'
+      'Un usuario nuevo no ve nada hasta que le asignes sistemas, permisos (o roles) y APS en las otras pestañas.',
+      'La contraseña de un usuario nuevo tiene que cumplir la política de seguridad vigente.',
+      'Las cuentas de superadministrador no se modifican desde acá: solo otro superadministrador puede hacerlo, desde su sección.'
     ]
   },
   {
@@ -330,6 +335,7 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
     notas: [
       'Si el usuario no tiene sistemas asignados, primero asignáselos en la pestaña "Sistemas".',
       'Al guardar se graban los permisos de todos los sistemas del usuario, no solo del que estás viendo.',
+      'En la misma pestaña está la sección "Roles", y cada opción muestra su origen (Rol, Directo o Ambos). Los interruptores son solo los permisos directos. Ver "Asignar roles a un usuario".',
       'El usuario ve el menú actualizado la próxima vez que ingresa, recarga la página o cambia de sistema.',
       'Al terminar vas a ver "Opciones Asignadas Correctamente".'
     ]
@@ -481,6 +487,7 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
     contenido: 'El menú y los APS dependen de los permisos de tu usuario en el sistema en el que ingresaste. Un administrador los habilita desde Configuración > Usuarios, en las pestañas Permisos y APS.',
     notas: [
       'Revisá primero estar en el sistema correcto: cada sistema tiene su propio menú.',
+      'Las opciones también pueden llegarte por un rol: si el rol se desactiva o te lo retiran, dejás de verlas, salvo que también las tengas como permiso directo.',
       'Los cambios de permisos se ven la próxima vez que ingresás, recargás la página o cambiás de sistema.'
     ]
   },

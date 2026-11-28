@@ -1,0 +1,503 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Veolia.Api.Infrastructure.Auth;
+using Veolia.Api.Modules.Auth.SuperAdmin;
+
+namespace Veolia.Api.Tests;
+
+/// <summary>
+/// odd/tasks/seguridad.md T8, S6 (supersedes the S5/D14 default): the superadmin profile is exclusive.
+/// A caller whose AUGE_SISUSUARIO row carries SISU_SUPERADMIN = 1 only reaches the endpoints marked
+/// [PermitirSuperAdmin] (session, own password, policy read, own menu, the superadmin section); every other
+/// endpoint answers 403 before the controller runs, even when the user also holds menus or roles. Callers
+/// that are not superadmin are unaffected, and the superadmin endpoints keep their own guard. A failed
+/// superadmin lookup never lets the request through (503, logged).
+/// </summary>
+public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory) : IClassFixture<AuthApiSmokeFactory>
+{
+    private const string ExclusivoMessage = "El perfil superadministrador solo puede acceder a la sección de superadministración.";
+    private const string VerificacionMessage = "No se pudo verificar el perfil del usuario. Intente de nuevo en unos minutos.";
+    private const string NotSuperAdminMessage = "Acceso denegado: esta opción es exclusiva del superadministrador";
+
+    private readonly HttpClient client = factory.CreateClient();
+
+    // ---------- Allowlist (deny by default) ----------
+
+    // The allowlist lives on the endpoints themselves ([PermitirSuperAdmin]); any endpoint added later
+    // without the attribute is denied to a superadmin. This pins the exact set.
+    [Fact]
+    public void Allowlist_IsExactlyTheSessionOwnAccountAndSuperAdminRoutes()
+    {
+        var permitidas = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Where(endpoint => endpoint.Metadata.GetMetadata<PermitirSuperAdminAttribute>() is not null)
+            .SelectMany(endpoint => (endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["*"])
+                .Select(method => $"{method} {endpoint.RoutePattern.RawText}"))
+            .OrderBy(route => route, StringComparer.Ordinal)
+            .ToArray();
+
+        string[] esperadas =
+        [
+            "GET api/v1/auth/allSistemas",
+            // odd/tasks/apikeys.md T3 (S1, S9): API keys of APItarifasOCI, superadmin section.
+            "GET api/v1/auth/apikeys",
+            "POST api/v1/auth/apikeys",
+            "POST api/v1/auth/apikeys/{id}/revocar",
+            "GET api/v1/auth/auditoria",
+            "GET api/v1/auth/auditoria/exportar",
+            "GET api/v1/auth/auditoria/tipos",
+            "GET api/v1/auth/getSistemasByCorreo",
+            "GET api/v1/auth/logsAcceso",
+            "GET api/v1/auth/logsAcceso/exportar",
+            "GET api/v1/auth/panel/actividad",
+            "GET api/v1/auth/panel/calendario",
+            // odd/tasks/conectados.md T2 (S7): connected users right now, superadmin section.
+            "GET api/v1/auth/panel/conectados",
+            "GET api/v1/auth/panel/dia",
+            "GET api/v1/auth/panel/motivos",
+            "GET api/v1/auth/panel/resumen",
+            "GET api/v1/auth/panel/sistemas",
+            "GET api/v1/auth/panel/usuarios",
+            "GET api/v1/auth/politicaClave",
+            // T9 (S2, S6): the Módulo de Seguridad moved to the superadmin section.
+            "GET api/v1/auth/seguridad/politicaClave",
+            "GET api/v1/auth/superadmin/usuarios",
+            "POST api/v1/auth/getGeneralMenuTree",
+            "POST api/v1/auth/getUserMenu",
+            "POST api/v1/auth/login",
+            // odd/tasks/doble-factor.md T4 (S3): superadmins go through the second-factor login steps too.
+            "GET api/v1/auth/segundoFactor/estado",
+            "POST api/v1/auth/segundoFactor/enrolamiento/confirmar",
+            "POST api/v1/auth/segundoFactor/enrolamiento/iniciar",
+            "POST api/v1/auth/segundoFactor/recuperacion",
+            "POST api/v1/auth/segundoFactor/verificar",
+            "POST api/v1/auth/logout",
+            // odd/tasks/conectados.md T2 (S7): presence heartbeat of any session, superadmins included.
+            "POST api/v1/auth/presencia",
+            "POST api/v1/auth/setChangePass",
+            "POST api/v1/auth/superadmin/desactivar",
+            "POST api/v1/auth/superadmin/otorgar",
+            "POST api/v1/auth/superadmin/reactivar",
+            "POST api/v1/auth/superadmin/restablecerClave",
+            // odd/tasks/doble-factor.md T5 (S7): second-factor reset of another superadmin account.
+            "POST api/v1/auth/superadmin/restablecerSegundoFactor",
+            "POST api/v1/auth/superadmin/retirar",
+            "POST api/v1/auth/switchSistema",
+            "POST api/v1/auth/validate-credentials",
+            "PUT api/v1/auth/seguridad/politicaClave"
+        ];
+
+        Assert.Equal(esperadas.OrderBy(route => route, StringComparer.Ordinal).ToArray(), permitidas);
+    }
+
+    // ---------- Superadmin denied on normal endpoints ----------
+
+    public static TheoryData<string, string> EndpointsNormales => new()
+    {
+        { "GET", "/api/v1/auth/getAllUsers" },
+        { "POST", "/api/v1/auth/getUserbyId" },
+        { "POST", "/api/v1/auth/resetPass" },
+        { "POST", "/api/v1/auth/getMenuCatalog" },
+        { "POST", "/api/v1/auth/getMenuByUser" },
+        { "POST", "/api/v1/auth/getApsAsignadas" },
+        { "GET", "/api/v1/auth/roles" },
+        { "GET", "/api/v1/empresas" },
+        { "GET", "/api/v1/aps" }
+    };
+
+    [Theory]
+    [MemberData(nameof(EndpointsNormales))]
+    public async Task SuperAdmin_NormalEndpoint_Returns403WithMessage_AndNothingRuns(string method, string url)
+    {
+        var antes = RepositoryCalls();
+
+        var response = await SendAsync(method, url, new { id = TestJwt.SuperAdminSisuId, sisuId = TestJwt.SuperAdminSisuId, idSistema = 1 },
+            TestJwt.Build(TestJwt.SuperAdminSisuId, idSistema: 1));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(ExclusivoMessage, (await ReadJsonAsync(response)).GetProperty("message").GetString());
+        Assert.Equal(antes, RepositoryCalls());
+    }
+
+    // S6: "aunque tenga menús o roles" — a superadmin who also holds menu 204 (user admin) is denied too.
+    [Theory]
+    [InlineData("GET", "/api/v1/auth/getAllUsers")]
+    [InlineData("GET", "/api/v1/auth/roles")]
+    [InlineData("POST", "/api/v1/auth/updateUsuario")]
+    public async Task SuperAdminWhoIsAlsoAdmin_NormalEndpoint_Returns403(string method, string url)
+    {
+        var antes = RepositoryCalls();
+
+        var response = await SendAsync(method, url, new { id = 44, nombre = "Ada", apellido = "Lovelace", correo = "ada@veolia.com", estado = 1 },
+            TestJwt.Build(TestJwt.AdminSuperAdminSisuId, idSistema: 1));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(ExclusivoMessage, (await ReadJsonAsync(response)).GetProperty("message").GetString());
+        Assert.Equal(antes, RepositoryCalls());
+    }
+
+    // ---------- Deactivated superadmin with a live token (T8d, T8b verifier blocker) ----------
+
+    // After superadmin/desactivar the account is still SISU_SUPERADMIN = 1 but SISU_ESTADO = 0, and its token stays
+    // valid for up to 12 h. The exclusive profile follows the account, not its estado: normal endpoints stay closed
+    // (exclusive 403) even though the account also holds menu 204, so it cannot reach the users admin.
+    [Theory]
+    [InlineData("POST", "/api/v1/auth/resetPass")]
+    [InlineData("POST", "/api/v1/auth/updateUsuario")]
+    [InlineData("GET", "/api/v1/auth/getAllUsers")]
+    [InlineData("GET", "/api/v1/empresas")]
+    public async Task InactiveSuperAdmin_NormalEndpoint_Returns403Exclusive_AndNothingRuns(string method, string url)
+    {
+        var antes = RepositoryCalls();
+
+        var response = await SendAsync(method, url, new { id = 44, nombre = "Ada", apellido = "Lovelace", correo = "ada@veolia.com", estado = 1 },
+            TestJwt.Build(TestJwt.InactiveSuperAdminSisuId, idSistema: 1));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(ExclusivoMessage, (await ReadJsonAsync(response)).GetProperty("message").GetString());
+        Assert.Equal(antes, RepositoryCalls());
+    }
+
+    // The superadmin section still requires an ACTIVE superadmin: the deactivated account gets the guard's
+    // NotSuperAdmin 403 there (the exclusive filter does not run on allowlisted routes), so it reaches nothing.
+    [Theory]
+    [InlineData("GET", "/api/v1/auth/logsAcceso")]
+    [InlineData("GET", "/api/v1/auth/superadmin/usuarios")]
+    [InlineData("GET", "/api/v1/auth/seguridad/politicaClave")]
+    public async Task InactiveSuperAdmin_SuperAdminSection_Returns403NotSuperAdmin(string method, string url)
+    {
+        var response = await SendAsync(method, url, null, TestJwt.Build(TestJwt.InactiveSuperAdminSisuId, idSistema: 1));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(NotSuperAdminMessage, (await ReadJsonAsync(response)).GetProperty("message").GetString());
+    }
+
+    // Unchanged around it: an active superadmin keeps the exclusive 403 and reaches its section; an admin keeps
+    // the users admin and stays out of the superadmin section.
+    [Fact]
+    public async Task ActiveSuperAdminAndAdmin_ResetPassAndLogs_Unchanged()
+    {
+        var body = new { id = 44 };
+
+        var superReset = await SendAsync("POST", "/api/v1/auth/resetPass", body, TestJwt.Build(TestJwt.SuperAdminSisuId, idSistema: 1));
+        var superLogs = await SendAsync("GET", "/api/v1/auth/logsAcceso", null, TestJwt.Build(TestJwt.SuperAdminSisuId, idSistema: 1));
+        var adminReset = await SendAsync("POST", "/api/v1/auth/resetPass", body, TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1));
+        var adminLogs = await SendAsync("GET", "/api/v1/auth/logsAcceso", null, TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1));
+
+        Assert.Equal(HttpStatusCode.Forbidden, superReset.StatusCode);
+        Assert.Equal(ExclusivoMessage, (await ReadJsonAsync(superReset)).GetProperty("message").GetString());
+        Assert.Equal(HttpStatusCode.OK, superLogs.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, adminReset.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, adminLogs.StatusCode);
+        Assert.Equal(NotSuperAdminMessage, (await ReadJsonAsync(adminLogs)).GetProperty("message").GetString());
+    }
+
+    // ---------- Superadmin allowed on the allowlist ----------
+
+    [Fact]
+    public async Task SuperAdmin_LoginFlow_Works()
+    {
+        var validate = await client.PostAsJsonAsync("/api/v1/auth/validate-credentials",
+            new { correo = AuthApiSmokeFactory.SuperAdminCorreo, pass = "secret" });
+        // T4 (doble-factor): the superadmin gets the pending second-factor step too; the session needs the proof.
+        var login = await client.PostAsJsonAsync("/api/v1/auth/login",
+            new { correo = AuthApiSmokeFactory.SuperAdminCorreo, pass = "secret", idSistema = 10,
+                segundoFactorToken = SegundoFactorPrueba.Comprobante(factory.Services, TestJwt.SuperAdminSisuId) });
+
+        Assert.Equal(HttpStatusCode.OK, validate.StatusCode);
+        Assert.True((await ReadJsonAsync(validate)).GetProperty("segundoFactor").GetProperty("requiereEnrolamiento").GetBoolean());
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        Assert.True((await ReadJsonAsync(login)).GetProperty("usuario").GetProperty("esSuperAdmin").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData("POST", "/api/v1/auth/switchSistema")]
+    [InlineData("GET", "/api/v1/auth/allSistemas")]
+    [InlineData("GET", "/api/v1/auth/getSistemasByCorreo?correo=superadmin%40veolia.com")]
+    [InlineData("GET", "/api/v1/auth/politicaClave")]
+    [InlineData("GET", "/api/v1/auth/logsAcceso")]
+    [InlineData("GET", "/api/v1/auth/auditoria/tipos")]
+    [InlineData("GET", "/api/v1/auth/seguridad/politicaClave")]
+    [InlineData("POST", "/api/v1/auth/logout")]
+    public async Task SuperAdmin_AllowlistedSessionAndSuperAdminRoutes_Return200(string method, string url)
+    {
+        var response = await SendAsync(method, url, new { idSistema = 10 }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task SuperAdmin_ChangesOwnPassword()
+    {
+        var nueva = TestPasswords.Compliant();
+
+        var response = await SendAsync("POST", "/api/v1/auth/setChangePass",
+            new { oldPass = "anterior", newPass = nueva, confirmPass = nueva }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains($"SetChangePass:{TestJwt.SuperAdminSisuId}", factory.UsuariosRepository.Calls);
+    }
+
+    // The frontend shows only its static superadmin section: no normal menu items, no normal menu tree,
+    // even for a superadmin who also holds menus (515 holds 100 and 204 of system 1).
+    // T9 (L67): a deactivated superadmin account (616, also holds 100 and 204) gets the empty menu too, like the
+    // exclusive filter, instead of a normal menu whose every endpoint answers 403.
+    [Theory]
+    [InlineData(TestJwt.SuperAdminSisuId)]
+    [InlineData(TestJwt.AdminSuperAdminSisuId)]
+    [InlineData(TestJwt.InactiveSuperAdminSisuId)]
+    public async Task SuperAdmin_UserMenuAndMenuTree_AreEmpty_WithoutReadingMenus(long sisuId)
+    {
+        var antes = factory.MenuRepository.Calls.Count;
+
+        var menu = await SendAsync("POST", "/api/v1/auth/getUserMenu", new { }, TestJwt.Build(sisuId, idSistema: 1));
+        var arbol = await SendAsync("POST", "/api/v1/auth/getGeneralMenuTree", new { idSistema = 1 }, TestJwt.Build(sisuId, idSistema: 1));
+
+        Assert.Equal(HttpStatusCode.OK, menu.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, arbol.StatusCode);
+        Assert.Equal(0, (await ReadJsonAsync(menu)).GetArrayLength());
+        Assert.Equal(0, (await ReadJsonAsync(arbol)).GetArrayLength());
+        Assert.Equal(antes, factory.MenuRepository.Calls.Count);
+    }
+
+    // ---------- Normal users unaffected ----------
+
+    [Theory]
+    [InlineData("GET", "/api/v1/auth/getAllUsers")]
+    [InlineData("GET", "/api/v1/auth/roles")]
+    [InlineData("GET", "/api/v1/empresas")]
+    public async Task Admin_NormalEndpoints_StillReturn200(string method, string url)
+    {
+        var response = await SendAsync(method, url, null, TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Admin_UserMenuAndTree_Unchanged()
+    {
+        var menu = await ReadJsonAsync(await SendAsync("POST", "/api/v1/auth/getUserMenu", new { }, TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1)));
+        var arbol = await ReadJsonAsync(await SendAsync("POST", "/api/v1/auth/getGeneralMenuTree", new { idSistema = 1 }, TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1)));
+
+        Assert.Equal([100L, 204L], menu.EnumerateArray().Select(item => item.GetProperty("MENU_ID").GetInt64()).ToArray());
+        Assert.Equal(100, Assert.Single(arbol.EnumerateArray()).GetProperty("id").GetInt32());
+    }
+
+    [Fact]
+    public async Task PlainUser_NormalEndpoint_KeepsItsOwnAnswer()
+    {
+        var empresas = await SendAsync("GET", "/api/v1/empresas", null, TestJwt.Build(TestJwt.NonAdminSisuId));
+        var usuarios = await SendAsync("GET", "/api/v1/auth/getAllUsers", null, TestJwt.Build(TestJwt.NonAdminSisuId));
+
+        Assert.Equal(HttpStatusCode.OK, empresas.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, usuarios.StatusCode);
+        Assert.Equal("No tiene permisos para administrar usuarios", (await ReadJsonAsync(usuarios)).GetProperty("message").GetString());
+    }
+
+    // The superadmin section keeps its own guard: an admin is still denied there (T9: Módulo de Seguridad included).
+    [Theory]
+    [InlineData("/api/v1/auth/logsAcceso")]
+    [InlineData("/api/v1/auth/seguridad/politicaClave")]
+    public async Task Admin_SuperAdminEndpoint_StillReturns403NotSuperAdmin(string url)
+    {
+        var response = await SendAsync("GET", url, null, TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(NotSuperAdminMessage, (await ReadJsonAsync(response)).GetProperty("message").GetString());
+    }
+
+    // Requests without a token are still answered by the token middleware, not by this check.
+    [Fact]
+    public async Task NoToken_NormalEndpoint_KeepsMiddlewareAnswer()
+    {
+        var response = await client.GetAsync("/api/v1/empresas");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("No existe token de verificacion", (await ReadJsonAsync(response)).GetProperty("message").GetString());
+    }
+
+    // ---------- Only requests whose token the middleware validated (T8c, verifier blocker B1) ----------
+
+    // Outside /api/v1 the token middleware does not run, so the token is unverified: the check stays out of
+    // the way exactly as before it existed (no lookup, no 403/503), even for a genuine superadmin token
+    // (the frontend sends it to /api/health) or a forged unsigned one (no superadmin enumeration oracle).
+    [Theory]
+    [InlineData("signed")]
+    [InlineData("unsigned")]
+    public async Task OutsideApiV1_SuperAdminToken_IsNotChecked_NoLookup(string kind)
+    {
+        var token = kind == "signed" ? TestJwt.Build(TestJwt.SuperAdminSisuId, idSistema: 1) : TestJwt.BuildUnsigned(TestJwt.SuperAdminSisuId, idSistema: 1);
+        var antes = factory.SuperAdminRepository.Calls.Count;
+
+        var response = await SendAsync("GET", "/api/health", null, token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("ok", (await ReadJsonAsync(response)).GetProperty("status").GetString());
+        Assert.Equal(antes, factory.SuperAdminRepository.Calls.Count);
+    }
+
+    // A validated token whose caller cannot be read (signed, live, but no idSistema) fails closed with the
+    // middleware's own 401 answer: the caller might be a superadmin, so the endpoint never runs (empresas does not
+    // read the caller itself, so before T8c it answered 200 here).
+    [Fact]
+    public async Task ValidatedToken_UnreadableCaller_NormalEndpoint_Returns401_AndNothingRuns()
+    {
+        var antes = RepositoryCalls();
+        var lookupsAntes = factory.SuperAdminRepository.Calls.Count;
+
+        var response = await SendAsync("GET", "/api/v1/empresas", null, SignedTokenWithoutSistema(TestJwt.SuperAdminSisuId));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("No Autorizado!", (await ReadJsonAsync(response)).GetProperty("message").GetString());
+        Assert.Equal(antes, RepositoryCalls());
+        Assert.Equal(lookupsAntes, factory.SuperAdminRepository.Calls.Count);
+    }
+
+    // Allowlisted endpoints are not affected by the unreadable-caller rule (they skip the check entirely).
+    [Fact]
+    public async Task ValidatedToken_UnreadableCaller_AllowlistedPolicyRead_StillWorks()
+    {
+        var response = await SendAsync("GET", "/api/v1/auth/politicaClave", null, SignedTokenWithoutSistema(TestJwt.SuperAdminSisuId));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    // HS256 token signed with the test secret, live, carrying SISU_ID but no idSistema (unreadable caller).
+    private static string SignedTokenWithoutSistema(long sisuId)
+    {
+        static string B64(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var header = B64(System.Text.Encoding.UTF8.GetBytes("{\"alg\":\"HS256\",\"typ\":\"JWT\"}"));
+        var payload = B64(System.Text.Encoding.UTF8.GetBytes(
+            $"{{\"SISU_ID\":{sisuId},\"jti\":\"{Guid.NewGuid():N}\",\"exp\":{DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds()}}}"));
+        using var hmac = new System.Security.Cryptography.HMACSHA256(System.Text.Encoding.UTF8.GetBytes(TestJwt.Secret));
+        return $"{header}.{payload}.{B64(hmac.ComputeHash(System.Text.Encoding.UTF8.GetBytes($"{header}.{payload}")))}";
+    }
+
+    // ---------- Cost: one superadmin lookup per request ----------
+
+    // getAllUsers also needs the caller's flag (T4b SISU_PROTEGIDO): the per-request result is reused.
+    [Fact]
+    public async Task Admin_NormalEndpoint_ReadsTheFlagOncePerRequest()
+    {
+        var token = TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1);
+        var antes = LookupsOf(TestJwt.AdminSisuId);
+
+        var response = await SendAsync("GET", "/api/v1/auth/getAllUsers", null, token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(antes + 1, LookupsOf(TestJwt.AdminSisuId));
+    }
+
+    [Fact]
+    public async Task SuperAdmin_SuperAdminEndpoint_ReadsTheFlagOncePerRequest()
+    {
+        var antes = LookupsOf(TestJwt.SuperAdminSisuId);
+
+        var response = await SendAsync("GET", "/api/v1/auth/logsAcceso", null, TestJwt.Build(TestJwt.SuperAdminSisuId));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(antes + 1, LookupsOf(TestJwt.SuperAdminSisuId));
+    }
+
+    // ---------- Fail closed ----------
+
+    // If the flag cannot be read, nobody gets a normal endpoint (the caller might be a superadmin):
+    // 503 with a clear message, logged, and the controller never runs.
+    [Theory]
+    [InlineData(TestJwt.AdminSisuId)]
+    [InlineData(TestJwt.SuperAdminSisuId)]
+    public async Task LookupFails_NormalEndpoint_Returns503_AndNothingRuns(long sisuId)
+    {
+        var (fallando, usuarios) = BuildWithFailingLookup();
+        var antes = usuarios.Calls.Count;
+
+        var response = await SendAsync(fallando, "GET", "/api/v1/auth/getAllUsers", null, TestJwt.Build(sisuId, idSistema: 1));
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal(VerificacionMessage, (await ReadJsonAsync(response)).GetProperty("message").GetString());
+        Assert.Equal(antes, usuarios.Calls.Count);
+    }
+
+    // The allowlisted session routes do not depend on the lookup (login already degrades the UI flag).
+    [Fact]
+    public async Task LookupFails_AllowlistedPolicyRead_StillWorks()
+    {
+        var (fallando, _) = BuildWithFailingLookup();
+
+        var response = await SendAsync(fallando, "GET", "/api/v1/auth/politicaClave", null, TestJwt.Build(TestJwt.AdminSisuId));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    // getUserMenu needs the flag to decide between the empty menu and the normal menu: fail closed too.
+    [Fact]
+    public async Task LookupFails_GetUserMenu_Returns503()
+    {
+        var (fallando, _) = BuildWithFailingLookup();
+
+        var response = await SendAsync(fallando, "POST", "/api/v1/auth/getUserMenu", new { }, TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1));
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal(VerificacionMessage, (await ReadJsonAsync(response)).GetProperty("message").GetString());
+    }
+
+    private (HttpClient Client, StubUsuariosRepository Usuarios) BuildWithFailingLookup()
+    {
+        var usuarios = new StubUsuariosRepository();
+        var fallando = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.RemoveAll<ISuperAdminRepository>();
+            services.AddSingleton<ISuperAdminRepository>(new FailingSuperAdminRepository());
+            services.RemoveAll<Veolia.Api.Modules.Auth.Usuarios.IUsuariosRepository>();
+            services.AddSingleton<Veolia.Api.Modules.Auth.Usuarios.IUsuariosRepository>(usuarios);
+        })).CreateClient();
+        return (fallando, usuarios);
+    }
+
+    // T8d: the filter reads the flag regardless of estado, the controllers the active flag; both count as a lookup.
+    private int LookupsOf(long sisuId)
+        => factory.SuperAdminRepository.Calls.Count(call => call == $"IsSuperAdmin:{sisuId}" || call == $"EsCuentaSuperAdmin:{sisuId}");
+
+    private int RepositoryCalls()
+        => factory.UsuariosRepository.Calls.Count + factory.MenuRepository.Calls.Count + factory.AsignacionesRepository.Calls.Count
+            + factory.RolesRepository.Calls.Count + factory.PoliticaClaveRepository.Calls.Count;
+
+    private Task<HttpResponseMessage> SendAsync(string method, string url, object? body, string token)
+        => SendAsync(client, method, url, body, token);
+
+    private static async Task<HttpResponseMessage> SendAsync(HttpClient http, string method, string url, object? body, string token)
+    {
+        using var request = new HttpRequestMessage(new HttpMethod(method), url);
+        request.Headers.Add("x-access-token", token);
+        if (body is not null && method != "GET")
+        {
+            request.Content = JsonContent.Create(body);
+        }
+
+        return await http.SendAsync(request);
+    }
+
+    private static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage response)
+    {
+        var text = await response.Content.ReadAsStringAsync();
+        return JsonDocument.Parse(string.IsNullOrWhiteSpace(text) ? "{}" : text).RootElement.Clone();
+    }
+
+    private sealed class FailingSuperAdminRepository : ISuperAdminRepository
+    {
+        internal ConcurrentQueue<long> Calls { get; } = new();
+
+        public Task<bool> IsSuperAdminAsync(long sisuId, CancellationToken cancellationToken)
+        {
+            Calls.Enqueue(sisuId);
+            throw new InvalidOperationException("ORA-03113: end-of-file on communication channel (simulated)");
+        }
+
+        public Task<bool> EsCuentaSuperAdminAsync(long sisuId, CancellationToken cancellationToken) => IsSuperAdminAsync(sisuId, cancellationToken);
+    }
+}

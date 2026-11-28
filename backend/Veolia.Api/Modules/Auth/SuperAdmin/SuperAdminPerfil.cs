@@ -1,0 +1,105 @@
+using System.Data;
+using Dapper;
+
+namespace Veolia.Api.Modules.Auth.SuperAdmin;
+
+/// <summary>F6 grant/revoke outcome (RF-F6-3, RF-F6-5), decided on locked rows.</summary>
+public enum CambioPerfilResultado
+{
+    Aplicado,
+    SinCambio,
+    UsuarioNoEncontrado,
+    UsuarioInactivo,
+    UltimoSuperAdmin,
+    ActorNoSuperAdmin
+}
+
+/// <summary>
+/// T8b (odd/tasks/seguridad.md S1, S4, S6; L57): outcome of a password reset or a deactivation/reactivation of a
+/// superadmin account from the Superadministradores screen, decided on locked rows.
+/// </summary>
+public enum CuentaSuperAdminResultado
+{
+    Aplicado,
+    SinCambio,
+    UsuarioNoEncontrado,
+    /// <summary>The target is a normal account: it stays with the admins in Usuarios.</summary>
+    ObjetivoNoSuperAdmin,
+    /// <summary>Password reset of the caller's own account: Cambiar contraseña (current password) applies.</summary>
+    MismaCuenta,
+    UltimoSuperAdmin,
+    ActorNoSuperAdmin
+}
+
+/// <summary>
+/// A row of the Superadministradores list. odd/tasks/doble-factor.md T5: <see cref="SegundoFactor"/> (ACTIVO | PENDIENTE |
+/// SIN_ENROLAR) and its activation date are filled by the controller from the second-factor store.
+/// </summary>
+public sealed record UsuarioPerfil(long SisuId, string Nombre, string Apellido, string Correo, bool Activo, bool SuperAdmin,
+    string? SegundoFactor = null, DateTime? SegundoFactorActivoDesde = null);
+
+/// <summary>
+/// F6 superadmin screen store (docs/requerimientos-seguridad-accesos.md §8 RF-F6-3, -5, -6): lists the
+/// users with their flag and grants or revokes it, auditing the change in the same transaction.
+/// </summary>
+public interface ISuperAdminPerfilRepository
+{
+    Task<IReadOnlyList<UsuarioPerfil>> ListarUsuariosAsync(CancellationToken cancellationToken);
+
+    Task<CambioPerfilResultado> CambiarPerfilAsync(long objetivoSisuId, bool superAdmin, long actorSisuId, CancellationToken cancellationToken);
+
+    /// <summary>T8b: stores the bcrypt hash of <paramref name="nuevaClave"/> (already checked against the F2 policy) on another superadmin account; audited without values.</summary>
+    Task<CuentaSuperAdminResultado> RestablecerClaveAsync(long objetivoSisuId, string nuevaClave, long actorSisuId, CancellationToken cancellationToken);
+
+    /// <summary>T8b: deactivates (<paramref name="activo"/> false) or reactivates a superadmin account; RF-F6-5 keeps one active superadmin.</summary>
+    Task<CuentaSuperAdminResultado> CambiarEstadoAsync(long objetivoSisuId, bool activo, long actorSisuId, CancellationToken cancellationToken);
+}
+
+public static class SuperAdminMensajes
+{
+    public const string Otorgado = "Perfil de superadministrador otorgado";
+    public const string Retirado = "Perfil de superadministrador retirado";
+    public const string YaEraSuperAdmin = "El usuario ya es superadministrador";
+    public const string NoEraSuperAdmin = "El usuario no es superadministrador";
+    public const string UsuarioNoEncontrado = "Usuario no encontrado";
+    public const string UsuarioInactivo = "No se puede otorgar el perfil a un usuario inactivo";
+    public const string UsuarioObligatorio = "Debe indicar el usuario (sisuId)";
+
+    // odd/tasks/apikeys.md L13 A1: malformed body (broken JSON, wrong types, not JSON) of a superadmin POST.
+    public const string SolicitudInvalida = "La solicitud no tiene un formato válido";
+
+    // T4b, L17: an admin's write on a superadmin account.
+    public const string ObjetivoProtegido = "Solo un superadministrador puede modificar, restablecer la contraseña o cambiar las asignaciones de otro superadministrador.";
+
+    // RF-F6-5: "siempre debe existir al menos un superadministrador activo ... con un mensaje claro".
+    public const string UltimoRetiro = "No se puede retirar el perfil al último superadministrador activo: otorgue el perfil a otro usuario antes de retirarlo.";
+    public const string UltimaDesactivacion = "No se puede desactivar al último superadministrador activo: otorgue el perfil a otro usuario antes de desactivarlo.";
+
+    // T8b (L57): superadmin accounts managed from the Superadministradores screen.
+    public const string ClaveRestablecida = "Contraseña restablecida";
+    public const string Desactivado = "Superadministrador desactivado";
+    public const string Reactivado = "Superadministrador reactivado";
+    public const string YaInactivo = "El superadministrador ya estaba inactivo";
+    public const string YaActivo = "El superadministrador ya estaba activo";
+    public const string ObjetivoNoSuperAdmin = "El usuario no es superadministrador: su cuenta se administra desde Usuarios.";
+    public const string MismaCuentaClave = "Para su propia cuenta use Cambiar contraseña, que pide la contraseña actual.";
+}
+
+/// <summary>
+/// RF-F6-5 atomic check: every change that can leave the system without an active superadmin (revoking
+/// the flag, deactivating a user) first locks the rows of all active superadmins with this statement,
+/// in the same transaction and before touching any other row. Concurrent revocations/deactivations
+/// therefore run one after the other, and the waiting one re-reads the committed set, so two of them
+/// can never each see "another superadmin remains" and both proceed. Locking the set first in every
+/// path also keeps one lock order (no deadlock between the two paths).
+/// </summary>
+public static class SuperAdminBloqueo
+{
+    public const string BloquearActivosSql = "SELECT SISU_ID FROM AUGE_SISUSUARIO WHERE SISU_SUPERADMIN = 1 AND SISU_ESTADO = 1 FOR UPDATE";
+
+    public static async Task<IReadOnlyList<long>> BloquearActivosAsync(IDbConnection connection, IDbTransaction transaction, CancellationToken cancellationToken)
+        => (await connection.QueryAsync<long>(new CommandDefinition(BloquearActivosSql, transaction: transaction, cancellationToken: cancellationToken))).ToList();
+
+    /// <summary>True when <paramref name="sisuId"/> is the only active superadmin of the locked set.</summary>
+    public static bool EsUltimoActivo(IReadOnlyList<long> activos, long sisuId) => activos.Count == 1 && activos[0] == sisuId;
+}

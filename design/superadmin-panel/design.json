@@ -1,0 +1,10 @@
+{
+  "title": "Panel de Superadministrador",
+  "brief": "Página \"Panel\" en Superadministrador: 4 tarjetas (Ingresos, Intentos fallidos, Usuarios activos únicos, Cambios auditados) y mapa de calor anual por días (53 semanas × 7 días). Revisado sobre la segunda referencia del usuario (\"Control de accesos\" v2): consulta con filtros y rangos rápidos, comparación con el período anterior, pestañas, lista con chips y paginador, estados vacío y error; solo datos que existen en AUGE_LOGACCESO y AUGE_AUDITORIA",
+  "feature": "odd/tasks/superadmin-panel.md",
+  "artboards": [
+    { "file": "01-compacto.html", "title": "01 · Compacto", "tradeoff": "Todo en una pantalla: período, Sistema y Tipo de usuario en la misma tarjeta que las 4 cifras, mapa debajo con enlace al día en Logs de Acceso; sin listas ni tablas propias", "width": 1440, "height": 900 },
+    { "file": "02-mapa-protagonista.html", "title": "02 · Mapa protagonista con detalle del día", "tradeoff": "El uso anual manda: tarjeta de consulta, mapa con ingresos por mes y tabla de sistemas, panel del día con eventos; las 4 tarjetas quedan al final y hay que hacer scroll", "width": 1440, "height": 1460 },
+    { "file": "03-tablero-referencia.html", "title": "03 · Tablero con pestañas (sigue la referencia v2 \"Control de accesos\")", "tradeoff": "El más completo y fiel a la referencia: consulta con fechas, horas y rangos rápidos Hoy / 7 días / 30 días / Este mes (se quitó el botón Horario laboral), sección Actividad reciente siempre visible que mezcla accesos y cambios auditados, pestañas Uso por día / Sistemas / Usuarios / Lista de accesos / Cambios auditados, chips y paginador; página larga, más trabajo de implementación y repite parte de Logs de Acceso y Auditoría", "width": 1440, "height": 1660 }
+  ]
+}

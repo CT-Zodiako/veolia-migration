@@ -1,7 +1,16 @@
 import { Routes } from '@angular/router';
 import { routes } from '../../app.routes';
 import { SidebarMenuService, SidebarMenuItem } from '../sidebar-menu.service';
-import { ArticuloDocumentacion, CATEGORIAS_DOCUMENTACION, DOCUMENTACION, slugDocumentacion } from './index';
+import { RUTAS_SUPERADMIN } from '../../guards/super-admin-exclusivo.guard';
+import { BUSQUEDAS_POPULARES_SUPERADMIN } from '../../components/documentacion/documentacion-page.component';
+import {
+  ArticuloDocumentacion,
+  CATEGORIA_FAQ,
+  CATEGORIAS_DOCUMENTACION,
+  DOCUMENTACION,
+  slugDocumentacion,
+  visibleParaPerfil
+} from './index';
 
 // Integrity of the REAL Centro de documentación content (odd/tasks/documentacion-sistema.md S1-S4).
 // The page itself is tested with fixtures in documentacion-page.component.spec.ts.
@@ -71,5 +80,141 @@ describe('Contenido del Centro de documentación', () => {
 
   it('no longer contains simulated content', () => {
     expect(DOCUMENTACION.filter(a => /simulad/i.test(textoDe(a))).map(a => a.titulo)).toEqual([]);
+  });
+});
+
+// Ayuda de las funciones de seguridad (odd/tasks/seguridad.md RT-5; roles.md, doble-factor.md, superadmin-panel.md).
+describe('Contenido del Centro de documentación: seguridad', () => {
+  const PARA_TODOS = [
+    'Activar la verificación en dos pasos',
+    'Ingresar con el código de tu app autenticadora',
+    'Guardar y usar los códigos de recuperación',
+    'Si perdiste o cambiaste el celular',
+    'Crear una contraseña segura'
+  ];
+  const PARA_ADMINISTRADORES = [
+    'Crear y administrar roles',
+    'Editar roles con la matriz de menús',
+    'Asignar roles a un usuario',
+    'Restablecer el doble factor de un usuario'
+  ];
+  const PARA_SUPERADMINISTRADORES = [
+    'Qué ve y qué hace un superadministrador',
+    'Consultar el Panel de uso',
+    'Consultar los logs de acceso',
+    'Consultar la auditoría de cambios',
+    'Gestionar los superadministradores',
+    'Configurar la política de contraseñas',
+    'Emitir y administrar las llaves de API'
+  ];
+  const TODOS = [...PARA_TODOS, ...PARA_ADMINISTRADORES, ...PARA_SUPERADMINISTRADORES];
+
+  const articulo = (titulo: string) => DOCUMENTACION.find(a => a.titulo === titulo);
+  const articulos = () => TODOS.map(articulo).filter((a): a is ArticuloDocumentacion => !!a);
+
+  it('publishes the Seguridad and Superadministrador sections with their articles', () => {
+    expect(CATEGORIAS_DOCUMENTACION).toContain('Seguridad');
+    expect(CATEGORIAS_DOCUMENTACION).toContain('Superadministrador');
+    expect(PARA_TODOS.filter(t => articulo(t)?.categoria !== 'Seguridad')).toEqual([]);
+    expect(PARA_SUPERADMINISTRADORES.filter(t => articulo(t)?.categoria !== 'Superadministrador')).toEqual([]);
+  });
+
+  it('puts the administrator articles in Configuración, next to Usuarios', () => {
+    expect(PARA_ADMINISTRADORES.filter(t => articulo(t)?.categoria !== 'Configuración')).toEqual([]);
+  });
+
+  it('gives every security article a summary and a step-by-step guide', () => {
+    expect(TODOS.filter(t => !articulo(t))).toEqual([]);
+    const incompletos = articulos().filter(a => !a.contenido.trim() || !a.pasos?.length || a.pasos.some(p => !p.trim()));
+    expect(incompletos.map(a => a.titulo)).toEqual([]);
+  });
+
+  it('links the administrator and password articles to their real screens', () => {
+    expect(articulo('Crear y administrar roles')?.ruta).toBe('/roles');
+    expect(articulo('Editar roles con la matriz de menús')?.ruta).toBe('/roles');
+    expect(articulo('Asignar roles a un usuario')?.ruta).toBe('/usuarios');
+    expect(articulo('Restablecer el doble factor de un usuario')?.ruta).toBe('/usuarios');
+    expect(articulo('Crear una contraseña segura')?.ruta).toBe('/cambiar-clave');
+  });
+
+  // Solo los ve un superadministrador (audiencia 'superadmin'), que sí puede abrir esas pantallas.
+  it('links the superadmin articles to their screens', () => {
+    expect(Object.fromEntries(PARA_SUPERADMINISTRADORES.map(t => [t, articulo(t)?.ruta]))).toEqual({
+      'Qué ve y qué hace un superadministrador': '/panel',
+      'Consultar el Panel de uso': '/panel',
+      'Consultar los logs de acceso': '/logs-acceso',
+      'Consultar la auditoría de cambios': '/auditoria',
+      'Gestionar los superadministradores': '/superadministradores',
+      'Configurar la política de contraseñas': '/seguridad',
+      'Emitir y administrar las llaves de API': '/llaves-api'
+    });
+  });
+
+  it('states the rules users and administrators rely on', () => {
+    const texto = (titulo: string) => (articulo(titulo) ? textoDe(articulo(titulo)!) : '');
+    expect(texto('Activar la verificación en dos pasos')).toMatch(/Google Authenticator/);
+    expect(texto('Activar la verificación en dos pasos')).toMatch(/Microsoft Authenticator/);
+    expect(texto('Ingresar con el código de tu app autenticadora')).toMatch(/5 códigos incorrectos.*5 minutos/);
+    expect(texto('Si perdiste o cambiaste el celular')).toMatch(/administrador.*restablezca/);
+    expect(texto('Asignar roles a un usuario')).toMatch(/Retirar un rol nunca quita los permisos directos/);
+    expect(texto('Restablecer el doble factor de un usuario')).toMatch(/tu propia cuenta/);
+    expect(texto('Gestionar los superadministradores')).toMatch(/al menos dos superadministradores/);
+    // odd/tasks/apikeys.md T4 (S3, S5, S8): shown once, expiry options, revocation delay, last use.
+    expect(texto('Emitir y administrar las llaves de API')).toMatch(/una sola vez/);
+    expect(texto('Emitir y administrar las llaves de API')).toMatch(/Sin vencimiento.*90 días.*1 año/);
+    expect(texto('Emitir y administrar las llaves de API')).toMatch(/hasta 1 minuto/);
+    expect(texto('Emitir y administrar las llaves de API')).toMatch(/Sin uso todavía/);
+    expect(texto('Qué ve y qué hace un superadministrador')).toMatch(/Llaves de API/);
+    // odd/tasks/conectados.md T4 (S2-S5): what "Conectados ahora" counts, the 5-minute window, Activo vs Inactivo, restart.
+    expect(texto('Consultar el Panel de uso')).toMatch(/Conectados ahora/);
+    expect(texto('Consultar el Panel de uso')).toMatch(/no depende del período ni de los filtros/);
+    expect(texto('Consultar el Panel de uso')).toMatch(/Activo.*últimos 5 minutos/);
+    expect(texto('Consultar el Panel de uso')).toMatch(/Inactivo.*más de 5 minutos/);
+    expect(texto('Consultar el Panel de uso')).toMatch(/reinicia.*1 minuto/);
+  });
+
+  it('contains no e-mail addresses', () => {
+    const conCorreo = articulos().filter(a => /[\w.+-]+@[\w-]+\.[\w.]+/.test(textoDe(a)));
+    expect(conCorreo.map(a => a.titulo)).toEqual([]);
+  });
+});
+
+// Visibilidad por perfil (seguridad.md S6, perfil exclusivo): un superadministrador solo ve Seguridad, su sección y
+// la pregunta del doble factor; los demás usuarios nunca ven la sección Superadministrador.
+describe('Contenido del Centro de documentación: audiencia', () => {
+  const visibles = (esSuperAdmin: boolean) => DOCUMENTACION.filter(a => visibleParaPerfil(a, esSuperAdmin));
+  const categorias = (lista: ArticuloDocumentacion[]) => [...new Set(lista.map(a => a.categoria))];
+  const SOLO_SUPERADMIN = new Set([...RUTAS_SUPERADMIN].filter(r => r !== 'cambiar-clave' && r !== 'documentacion').map(r => '/' + r));
+
+  it('shows a superadmin only Seguridad, Superadministrador and the two-step FAQ', () => {
+    const lista = visibles(true);
+    expect(categorias(lista).sort()).toEqual(['Preguntas frecuentes', 'Seguridad', 'Superadministrador']);
+    expect(lista.filter(a => a.categoria === CATEGORIA_FAQ).map(a => a.titulo)).toEqual([
+      '¿Qué hago si perdí el celular con la app autenticadora?'
+    ]);
+    expect(lista.filter(a => a.categoria === 'Seguridad').length).toBe(DOCUMENTACION.filter(a => a.categoria === 'Seguridad').length);
+    expect(lista.filter(a => a.categoria === 'Superadministrador').length).toBe(7);
+  });
+
+  it('hides the Superadministrador section from everyone else and keeps the rest', () => {
+    const lista = visibles(false);
+    expect(categorias(lista)).not.toContain('Superadministrador');
+    expect(lista.length).toBe(DOCUMENTACION.filter(a => a.categoria !== 'Superadministrador').length);
+  });
+
+  it('only links each profile to screens it can open', () => {
+    const permitidasSuperAdmin = new Set([...RUTAS_SUPERADMIN].map(r => '/' + r));
+    expect(visibles(true).filter(a => a.ruta && !permitidasSuperAdmin.has(a.ruta)).map(a => `${a.titulo}: ${a.ruta}`)).toEqual([]);
+    expect(visibles(false).filter(a => a.ruta && SOLO_SUPERADMIN.has(a.ruta)).map(a => `${a.titulo}: ${a.ruta}`)).toEqual([]);
+  });
+
+  it('offers a superadmin popular searches that find something', () => {
+    const texto = (a: ArticuloDocumentacion) => textoDe(a).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    const sinResultados = BUSQUEDAS_POPULARES_SUPERADMIN.filter(b => {
+      const termino = b.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+      return !visibles(true).some(a => texto(a).includes(termino));
+    });
+    expect(BUSQUEDAS_POPULARES_SUPERADMIN.length).toBeGreaterThan(0);
+    expect(sinResultados).toEqual([]);
   });
 });

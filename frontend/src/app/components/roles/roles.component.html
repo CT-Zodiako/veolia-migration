@@ -1,0 +1,341 @@
+<div class="roles-page">
+  <div class="card-section roles-toolbar">
+    <span class="buscador">
+      <i class="pi pi-search" aria-hidden="true"></i>
+      <input
+        pInputText
+        type="search"
+        [(ngModel)]="busqueda"
+        placeholder="Buscar rol o ítem de menú"
+        aria-label="Buscar rol o ítem de menú" />
+    </span>
+    <div class="seg" role="radiogroup" aria-label="Filtrar por estado">
+      @for (f of filtrosEstado; track f.valor) {
+        <button type="button" role="radio" [attr.aria-checked]="filtroEstado === f.valor" (click)="filtroEstado = f.valor">
+          {{ f.etiqueta }} <span class="num">{{ conteos[f.valor] }}</span>
+        </button>
+      }
+    </div>
+    <span class="sp"></span>
+    <span class="solo-admin"><i class="pi pi-lock" aria-hidden="true"></i> Solo administradores</span>
+    <div class="seg" role="radiogroup" aria-label="Vista: tarjetas o matriz roles × menús">
+      <button type="button" role="radio" [attr.aria-checked]="vista === 'tarjetas'" (click)="cambiarVista('tarjetas')">
+        <i class="pi pi-th-large" aria-hidden="true"></i> Tarjetas
+      </button>
+      <button type="button" role="radio" [attr.aria-checked]="vista === 'matriz'" (click)="cambiarVista('matriz')">
+        <i class="pi pi-table" aria-hidden="true"></i> Matriz
+      </button>
+    </div>
+    <p-button icon="pi pi-plus" label="Nuevo rol" [disabled]="accesoDenegado || cargando" (onClick)="nuevoRol()"></p-button>
+  </div>
+
+  @if (exito) {
+    <div class="success-message" role="status">{{ exito }}</div>
+  }
+
+  @if (accesoDenegado) {
+    <div class="card-section acceso-denegado">
+      <i class="pi pi-lock" aria-hidden="true"></i>
+      <h4>Acceso denegado</h4>
+      <p>Solo los administradores gestionan roles. {{ error }}</p>
+    </div>
+  } @else {
+    @if (error) {
+      <div class="error-message" role="alert">{{ error }}</div>
+    }
+
+    @if (cargando && !roles.length) {
+      <div class="card-section cargando" aria-busy="true">
+        <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Cargando roles…
+      </div>
+    } @else if (error && !roles.length) {
+      <div class="card-section estado-error">
+        <p>No se pudieron mostrar los roles.</p>
+        <p-button label="Reintentar" icon="pi pi-refresh" severity="secondary" [outlined]="true" (onClick)="cargar()"></p-button>
+      </div>
+    } @else if (!roles.length) {
+      <div class="card-section estado-vacio">
+        <i class="pi pi-shield" aria-hidden="true"></i>
+        <h4>Todavía no hay roles</h4>
+        <p>Un rol agrupa ítems del menú para asignarlos a varios usuarios de una vez. Los permisos directos de cada usuario siguen funcionando igual.</p>
+        <button type="button" class="p-button p-component" (click)="nuevoRol()">Crear el primer rol</button>
+      </div>
+    } @else if (vista === 'tarjetas') {
+      @if (!rolesVisibles.length) {
+        <div class="card-section estado-vacio">
+          <i class="pi pi-search" aria-hidden="true"></i>
+          <h4>Ningún rol coincide</h4>
+          <p>No hay roles {{ filtroEstado === 'todos' ? '' : filtroEstado + ' ' }}con «{{ busqueda }}» en el nombre, la descripción o sus ítems de menú.</p>
+          <button type="button" class="p-button p-component p-button-secondary p-button-outlined" (click)="limpiarFiltros()">Limpiar búsqueda y filtros</button>
+        </div>
+      } @else {
+        <div class="rol-cards">
+          @for (r of rolesVisibles; track r.rol.id) {
+            <article class="rol-card" [class.inactivo]="!r.rol.activo" [attr.aria-label]="'Rol ' + r.rol.nombre">
+              <header class="rol-card-header">
+                <h3>{{ r.rol.nombre }}</h3>
+                <span class="pill" [class.activo]="r.rol.activo">{{ r.rol.activo ? 'Activo' : 'Inactivo' }}</span>
+              </header>
+              <p class="rol-desc" [class.sin-desc]="!r.rol.descripcion">{{ r.rol.descripcion || 'Sin descripción' }}</p>
+              <div class="rol-stats">
+                <div class="rol-stat"><span class="big">{{ r.rol.usuariosAsignados }}</span><small>&#32;{{ r.rol.usuariosAsignados === 1 ? 'usuario' : 'usuarios' }}</small></div>
+                <div class="rol-stat"><span class="big">{{ r.hojas.size }}</span><small>&#32;{{ r.hojas.size === 1 ? 'ítem de menú' : 'ítems de menú' }}</small></div>
+              </div>
+              <div class="cobertura" aria-label="Cobertura por sistema">
+                @for (c of r.cobertura; track c.sistemaId) {
+                  <div class="cobertura-fila">
+                    <span class="cobertura-nombre">{{ c.nombre }}</span>
+                    <span class="barra" role="img" [attr.aria-label]="c.marcados + ' de ' + c.total"><i [style.width.%]="c.porcentaje"></i></span>
+                    <span class="num">{{ c.marcados }}/{{ c.total }}</span>
+                  </div>
+                }
+              </div>
+              <footer class="rol-card-footer">
+                <p-button label="Editar" icon="pi pi-pencil" severity="secondary" [outlined]="true" size="small" (onClick)="editarRol(r)"></p-button>
+                @if (r.rol.activo) {
+                  <p-button icon="pi pi-ban" severity="warn" [text]="true" size="small" pTooltip="Desactivar" [ariaLabel]="'Desactivar ' + r.rol.nombre" [disabled]="procesando" (onClick)="desactivar(r)"></p-button>
+                } @else {
+                  <p-button icon="pi pi-replay" severity="success" [text]="true" size="small" pTooltip="Reactivar" [ariaLabel]="'Reactivar ' + r.rol.nombre" [disabled]="procesando" (onClick)="reactivar(r)"></p-button>
+                }
+                <p-button
+                  icon="pi pi-trash"
+                  severity="danger"
+                  [text]="true"
+                  size="small"
+                  [pTooltip]="r.rol.usuariosAsignados ? 'Tiene usuarios: solo se puede desactivar' : 'Eliminar'"
+                  [ariaLabel]="'Eliminar ' + r.rol.nombre"
+                  [disabled]="procesando"
+                  (onClick)="eliminar(r)"></p-button>
+                <span class="rol-nota">{{ r.rol.usuariosAsignados ? 'Con usuarios: no se elimina, se desactiva' : 'Sin usuarios: se puede eliminar' }}</span>
+              </footer>
+            </article>
+          }
+          <button type="button" class="rol-card-nuevo" (click)="nuevoRol()"><i class="pi pi-plus" aria-hidden="true"></i> Nuevo rol</button>
+        </div>
+      }
+    } @else {
+      <div class="card-section matriz-card">
+        @if (!columnasMatriz.length) {
+          <div class="estado-vacio compacto">
+            <h4>No hay roles {{ filtroEstado }}</h4>
+            <button type="button" class="p-button p-component p-button-secondary p-button-outlined" (click)="limpiarFiltros()">Limpiar búsqueda y filtros</button>
+          </div>
+        } @else {
+          <div class="matriz-wrap">
+            <table class="matriz">
+              <caption class="sr-only">Matriz de roles por ítems de menú</caption>
+              <thead>
+                <tr>
+                  <th scope="col" class="col-item">Ítem de menú <span class="hint">(fila de grupo = marcar todo)</span></th>
+                  @for (r of columnasMatriz; track r.rol.id) {
+                    <th scope="col" class="col-rol" [class.inactivo]="!r.rol.activo">
+                      <b>{{ r.rol.nombre }}</b>
+                      <span class="pill" [class.activo]="r.rol.activo">{{ r.rol.activo ? 'Activo' : 'Inactivo' }}</span>
+                      <small>{{ usuariosTexto(r) }} · {{ tamanoMatriz(r.rol.id) }} ítems</small>
+                      @if (cambiosDe(r)) {
+                        <p-button
+                          icon="pi pi-save"
+                          label="Guardar"
+                          size="small"
+                          [text]="true"
+                          [ariaLabel]="'Guardar ' + r.rol.nombre"
+                          [disabled]="guardandoMatriz"
+                          (onClick)="guardarRolMatriz(r)"></p-button>
+                      }
+                    </th>
+                  }
+                </tr>
+              </thead>
+              <tbody>
+                @for (s of catalogo.sistemas; track s.id) {
+                  @let grupos = gruposFiltrados(s, busqueda);
+                  @if (grupos.length) {
+                    <tr class="fila-sistema">
+                      <th scope="rowgroup">
+                        <button type="button" class="toggle-sistema" [attr.aria-expanded]="sistemaMatrizAbierto(s)" (click)="alternarSistemaMatriz(s.id)">
+                          <i class="pi" [class.pi-chevron-down]="sistemaMatrizAbierto(s)" [class.pi-chevron-right]="!sistemaMatrizAbierto(s)" aria-hidden="true"></i>{{ s.nombre }}
+                        </button>
+                      </th>
+                      @for (r of columnasMatriz; track r.rol.id) {
+                        <td [class.inactivo]="!r.rol.activo">{{ conteoMatriz(r.rol.id, s.hojas) }} de {{ s.hojas.length }}</td>
+                      }
+                    </tr>
+                    @if (sistemaMatrizAbierto(s)) {
+                      @for (x of grupos; track x.grupo.key) {
+                        <tr class="fila-grupo">
+                          <th scope="row">{{ x.grupo.label }}</th>
+                          @for (r of columnasMatriz; track r.rol.id) {
+                            @let estado = estadoGrupoMatriz(r.rol.id, x.grupo);
+                            <td [class.inactivo]="!r.rol.activo">
+                              <input
+                                type="checkbox"
+                                [attr.data-celda-grupo]="r.rol.id + ':' + x.grupo.key"
+                                [checked]="estado === 'todos'"
+                                [indeterminate]="estado === 'parcial'"
+                                [attr.aria-label]="r.rol.nombre + ': todo ' + x.grupo.label"
+                                (change)="alternarGrupoMatriz(r.rol.id, x.grupo)" />
+                              <span class="cnt">{{ conteoMatriz(r.rol.id, x.grupo.ids) }}/{{ x.grupo.ids.length }}</span>
+                            </td>
+                          }
+                        </tr>
+                        @for (h of x.hojas; track h.id) {
+                          <tr class="fila-item">
+                            <th scope="row">{{ h.label }}</th>
+                            @for (r of columnasMatriz; track r.rol.id) {
+                              <td [class.inactivo]="!r.rol.activo" [class.cambiada]="celdaCambiada(r, h.id)">
+                                <input
+                                  type="checkbox"
+                                  [attr.data-celda]="r.rol.id + ':' + h.id"
+                                  [checked]="celdaMarcada(r.rol.id, h.id)"
+                                  [attr.aria-label]="r.rol.nombre + ': ' + h.label"
+                                  (change)="alternarCelda(r.rol.id, h.id)" />
+                              </td>
+                            }
+                          </tr>
+                        }
+                      }
+                    }
+                  }
+                } @empty {
+                  <tr><td [attr.colspan]="columnasMatriz.length + 1" class="matriz-vacia">El catálogo de menú está vacío.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <div class="matriz-barra">
+            <span class="cambios">{{ textoCambiosMatriz }}</span>
+            <span class="hint">Los cambios se aplican a los usuarios del rol en su próximo inicio de sesión o consulta de menú.</span>
+            <span class="sp"></span>
+            <p-button label="Descartar" severity="secondary" [text]="true" [disabled]="!rolesConCambios.length || guardandoMatriz" (onClick)="descartarMatriz()"></p-button>
+            <p-button label="Guardar matriz" icon="pi pi-check" [loading]="guardandoMatriz" [disabled]="!rolesConCambios.length" (onClick)="guardarMatriz()"></p-button>
+          </div>
+        }
+      </div>
+    }
+  }
+
+  @if (formularioAbierto) {
+    <div class="drawer-overlay" (click)="cerrarFormulario()">
+      <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="rol-form-titulo" (click)="$event.stopPropagation()">
+        <form class="drawer-form" (ngSubmit)="guardarFormulario()" novalidate>
+          <header class="drawer-header">
+            <h3 id="rol-form-titulo">{{ formRol ? 'Editar rol' : 'Nuevo rol' }}</h3>
+            @if (formRol) {
+              <span class="pill" [class.activo]="formRol.rol.activo">{{ formRol.rol.activo ? 'Activo' : 'Inactivo' }}</span>
+            }
+            <span class="sp"></span>
+            <p-button icon="pi pi-times" [rounded]="true" [text]="true" severity="secondary" ariaLabel="Cerrar" (onClick)="cerrarFormulario()"></p-button>
+          </header>
+
+          <div class="drawer-body">
+            @if (formRol && formRol.rol.usuariosAsignados > 0) {
+              <div class="info-message">
+                <i class="pi pi-users" aria-hidden="true"></i>
+                <span>Asignado a <b>{{ usuariosTexto(formRol) }}</b>. Los cambios se aplican en su próximo inicio de sesión o consulta de menú.</span>
+              </div>
+            }
+            @if (formError) {
+              <div class="error-message" role="alert">{{ formError }}</div>
+            }
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="rol-nombre">Nombre <span class="req" aria-hidden="true">*</span></label>
+                <input
+                  pInputText
+                  id="rol-nombre"
+                  name="nombre"
+                  autocomplete="off"
+                  maxlength="100"
+                  [(ngModel)]="formNombre"
+                  (blur)="formTocado = true"
+                  [attr.aria-invalid]="!!errorNombre"
+                  aria-describedby="rol-nombre-msg" />
+                <div id="rol-nombre-msg">
+                  @if (errorNombre) {
+                    <span class="field-error" role="alert"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> {{ errorNombre }}</span>
+                  } @else {
+                    <span class="hint">Único; no distingue mayúsculas de minúsculas.</span>
+                  }
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="rol-descripcion">Descripción <span class="hint">(opcional)</span></label>
+                <input pInputText id="rol-descripcion" name="descripcion" maxlength="250" [(ngModel)]="formDescripcion" />
+              </div>
+            </div>
+
+            <div class="arbol">
+              <div class="arbol-tools">
+                <span class="buscador">
+                  <i class="pi pi-search" aria-hidden="true"></i>
+                  <input
+                    pInputText
+                    type="search"
+                    name="formBusqueda"
+                    [(ngModel)]="formBusqueda"
+                    placeholder="Buscar ítem de menú"
+                    aria-label="Buscar ítem de menú" />
+                </span>
+              </div>
+              @for (s of catalogo.sistemas; track s.id) {
+                @let estadoSistema = estadoFormulario(s.hojas);
+                <section class="arbol-sistema">
+                  <header class="arbol-sistema-header">
+                    <input
+                      type="checkbox"
+                      [checked]="estadoSistema === 'todos'"
+                      [indeterminate]="estadoSistema === 'parcial'"
+                      [attr.aria-label]="'Todo ' + s.nombre"
+                      (change)="alternarGrupoFormulario(s.hojas)" />
+                    <button type="button" class="toggle-sistema" [attr.aria-expanded]="sistemaFormularioAbierto(s)" (click)="alternarSistemaFormulario(s.id)">
+                      <i class="pi" [class.pi-chevron-down]="sistemaFormularioAbierto(s)" [class.pi-chevron-right]="!sistemaFormularioAbierto(s)" aria-hidden="true"></i>
+                      <b>{{ s.nombre }}</b>
+                    </button>
+                    <span class="cnt">{{ conteoFormulario(s.hojas) }}</span>
+                  </header>
+                  @if (sistemaFormularioAbierto(s)) {
+                    <div class="arbol-grupos">
+                      @for (x of gruposFiltrados(s, formBusqueda); track x.grupo.key) {
+                        @let estadoG = estadoFormulario(x.grupo.ids);
+                        <div class="arbol-grupo">
+                          <label class="arbol-grupo-header">
+                            <input
+                              type="checkbox"
+                              [checked]="estadoG === 'todos'"
+                              [indeterminate]="estadoG === 'parcial'"
+                              [attr.aria-label]="'Todo ' + x.grupo.label"
+                              (change)="alternarGrupoFormulario(x.grupo.ids)" />
+                            <span>{{ x.grupo.label }}</span>
+                            <span class="cnt">{{ conteoFormulario(x.grupo.ids) }}</span>
+                          </label>
+                          <div class="arbol-items">
+                            @for (h of x.hojas; track h.id) {
+                              <label class="arbol-item" [for]="'rol-item-' + h.id">
+                                <input type="checkbox" [id]="'rol-item-' + h.id" [checked]="formHojas.has(h.id)" (change)="alternarHoja(h.id)" />
+                                <span>{{ h.label }}</span>
+                              </label>
+                            }
+                          </div>
+                        </div>
+                      } @empty {
+                        <p class="hint arbol-vacio">Ningún ítem de {{ s.nombre }} coincide con «{{ formBusqueda }}».</p>
+                      }
+                    </div>
+                  }
+                </section>
+              }
+            </div>
+          </div>
+
+          <footer class="drawer-footer">
+            <span class="drawer-resumen">{{ resumenFormulario }}</span>
+            <span class="sp"></span>
+            <p-button label="Cancelar" severity="secondary" [text]="true" [disabled]="guardandoFormulario" (onClick)="cerrarFormulario()"></p-button>
+            <p-button type="submit" [label]="formRol ? 'Guardar cambios' : 'Crear rol'" [loading]="guardandoFormulario"></p-button>
+          </footer>
+        </form>
+      </aside>
+    </div>
+  }
+</div>

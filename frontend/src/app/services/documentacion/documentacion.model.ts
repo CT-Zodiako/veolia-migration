@@ -18,6 +18,19 @@ export interface ArticuloDocumentacion {
   pasos?: string[];
   /** "Tené en cuenta": validaciones, permisos, efectos irreversibles. */
   notas?: string[];
+  /** Quién lo ve (ver visibleParaPerfil). Sin valor: 'usuarios'. */
+  audiencia?: AudienciaDocumentacion;
+}
+
+/** 'usuarios': sesiones del sistema normal (no superadministrador); 'superadmin': solo superadministradores;
+ *  'todos': cualquier sesión. */
+export type AudienciaDocumentacion = 'usuarios' | 'superadmin' | 'todos';
+
+/** odd/tasks/seguridad.md S6 (perfil exclusivo) + RT-5: un superadministrador solo ve lo de 'superadmin' y 'todos';
+ *  cualquier otra sesión, lo de 'usuarios' y 'todos'. */
+export function visibleParaPerfil(articulo: ArticuloDocumentacion, esSuperAdmin: boolean): boolean {
+  const audiencia = articulo.audiencia ?? 'usuarios';
+  return audiencia === 'todos' || (audiencia === 'superadmin') === esSuperAdmin;
 }
 
 export interface SeccionDocumentacion {
@@ -36,6 +49,7 @@ export const CATEGORIA_FAQ = 'Preguntas frecuentes';
 /** Orden en que la página muestra los módulos. */
 export const CATEGORIAS_DOCUMENTACION = [
   'Primeros pasos',
+  'Seguridad',
   'Configuración',
   'Cálculo de Tarifas',
   'Suministros',
@@ -45,6 +59,7 @@ export const CATEGORIAS_DOCUMENTACION = [
   'Reliquidaciones',
   'SUI 853',
   'PGIRS',
+  'Superadministrador',
   CATEGORIA_FAQ
 ] as const;
 

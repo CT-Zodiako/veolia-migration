@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "chosen": "03-tarjetas-matriz.html",
+  "handoffs": {
+    "03-tarjetas-matriz.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-11-27T05:23:31.145Z",
+      "startedAt": null,
+      "implementedAt": "2026-11-27T16:27:17.143Z",
+      "feature": "odd/tasks/roles.md",
+      "note": "Roles (tarjetas + matriz) implementado; la asignación quedó en Usuarios › Permisos por pedido del usuario",
+      "previewUrl": "http://localhost:4200/roles"
+    }
+  }
+}

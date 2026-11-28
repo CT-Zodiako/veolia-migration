@@ -1,0 +1,236 @@
+<ng-template #vivo>
+  @if (error()) {
+    <span class="vivo off"><i aria-hidden="true"></i>Sin conexión</span>
+  } @else if (!datos()) {
+    <span class="vivo wait"><i aria-hidden="true"></i>Conectando…</span>
+  } @else {
+    <span class="vivo"><i aria-hidden="true"></i>En vivo</span>
+  }
+</ng-template>
+
+<ng-template #leyenda let-d>
+  <span class="leg"><span class="dot a" aria-hidden="true"></span><b>{{ d.activos }}</b> {{ d.activos === 1 ? 'activo' : 'activos' }}</span>
+  <span class="leg"><span class="dot i" aria-hidden="true"></span><b>{{ d.inactivos }}</b> {{ d.inactivos === 1 ? 'inactivo' : 'inactivos' }}</span>
+</ng-template>
+
+<ng-template #split let-d>
+  <div class="split" aria-hidden="true">
+    @if (d.activos) { <span class="a" [style.width.%]="pctActivos()"></span> }
+    @if (d.inactivos) { <span class="i" [style.width.%]="100 - pctActivos()"></span> }
+  </div>
+</ng-template>
+
+@let d = datos();
+
+<!-- Card (2 columns of the KPI row) -->
+<section class="card-section kpi-con" aria-labelledby="l-con">
+  <div class="kc-head">
+    <div class="kpi-label"><span class="kpi-icon"><i class="pi pi-wave-pulse" aria-hidden="true"></i></span><span id="l-con">Conectados ahora</span></div>
+    <ng-container [ngTemplateOutlet]="vivo" />
+  </div>
+
+  @if (!d) {
+    @if (error()) {
+      <div class="kc-grid">
+        <div><div class="kpi-value">—</div></div>
+        <p class="kpi-foot">No se pudo consultar quién está conectado. Reintentamos cada 30 s.</p>
+      </div>
+    } @else {
+      <div class="kc-grid" aria-hidden="true">
+        <div><div class="kpi-value">—</div><span class="skel"></span></div>
+        <div class="skel-col"><span class="skel"></span><span class="skel"></span></div>
+      </div>
+    }
+  } @else if (!d.total) {
+    <div class="kc-grid" [class.stale]="error()">
+      <div><div class="kpi-value">0</div></div>
+      <p class="kpi-foot">Nadie conectado en este momento. Quien abra Veolia aparece acá en menos de 1 minuto.</p>
+    </div>
+  } @else {
+    <div class="kc-grid" [class.stale]="error()">
+      <div>
+        <div class="kpi-value">{{ d.total }}</div>
+        <div class="leyenda"><ng-container [ngTemplateOutlet]="leyenda" [ngTemplateOutletContext]="{ $implicit: d }" /></div>
+        <ng-container [ngTemplateOutlet]="split" [ngTemplateOutletContext]="{ $implicit: d }" />
+      </div>
+      <ul class="por-sis" aria-label="Conectados por sistema">
+        @for (s of sistemas(); track s.sistema) {
+          <li>
+            <span [class]="'sdot s' + s.color" aria-hidden="true"></span>
+            <span class="sis-nombre">{{ s.sistema }}</span>
+            <span class="sis-det">{{ detalle(s.activos, s.inactivos) }}</span>
+            <b>{{ s.cantidad }}</b>
+            <span [class]="'pbar s' + s.color" aria-hidden="true"><span [style.width.%]="s.ancho"></span></span>
+          </li>
+        }
+      </ul>
+    </div>
+  }
+
+  <p class="meta" data-actualizado>{{ textoActualizado() }}</p>
+  <p class="meta nota">Ahora mismo, en todos los sistemas: no depende del período ni de los filtros de la consulta.</p>
+
+  <div class="kc-pie">
+    <div class="avs" [attr.role]="recientes().length ? 'img' : null" [attr.aria-label]="recientes().length ? textoAvatares() : null">
+      @for (u of recientes(); track u.sisuId) {
+        <span class="av" [title]="nombreDe(u)">{{ iniciales(u) }}</span>
+      }
+      @if (recientes().length && restoAvatares()) {
+        <span class="mas">y {{ restoAvatares() }} más</span>
+      }
+    </div>
+    <div class="kc-acciones">
+      @if (error()) {
+        <button type="button" class="btn-sec" (click)="reintentar()"><i class="pi pi-refresh" aria-hidden="true"></i>Reintentar</button>
+      }
+      <button #botonVer type="button" class="btn-sec" [attr.aria-expanded]="abierto()" aria-controls="conectados-panel" (click)="alternar()">
+        <i class="pi pi-users" aria-hidden="true"></i>{{ textoVer() }}
+      </button>
+    </div>
+  </div>
+  <p class="sr-only" aria-live="polite">{{ anuncio() }}</p>
+</section>
+
+<!-- Side panel: non-modal, the page stays usable behind it -->
+@if (abierto()) {
+  <aside id="conectados-panel" class="drawer" aria-labelledby="d-title" (keydown.escape)="cerrar()">
+    <div class="d-head">
+      <div class="d-tit">
+        <h2 #tituloPanel id="d-title" tabindex="-1">Conectados ahora</h2>
+        <ng-container [ngTemplateOutlet]="vivo" />
+      </div>
+      <p-button icon="pi pi-times" [rounded]="true" [text]="true" severity="secondary" ariaLabel="Cerrar la lista de conectados"
+        (onClick)="cerrar()"></p-button>
+    </div>
+
+    @if (d && d.total) {
+      <div class="d-resumen" [class.stale]="error()">
+        <div class="leyenda">
+          <span class="leg"><b>{{ d.total }}</b> {{ d.total === 1 ? 'conectado' : 'conectados' }}</span>
+          <ng-container [ngTemplateOutlet]="leyenda" [ngTemplateOutletContext]="{ $implicit: d }" />
+        </div>
+        <ng-container [ngTemplateOutlet]="split" [ngTemplateOutletContext]="{ $implicit: d }" />
+      </div>
+    }
+
+    @if (error()) {
+      <div class="error-banner" role="alert">
+        <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+        <div>
+          <b>No se pudo consultar quién está conectado.</b> El servidor no respondió.
+          @if (d) { Te mostramos la última lectura correcta, de las {{ horaUltimaLectura() }}: puede haber cambiado. }
+          Reintentamos solos cada 30 s; el resto del Panel no se ve afectado.
+        </div>
+        <button type="button" class="btn-sec" (click)="reintentar()">Reintentar</button>
+      </div>
+    }
+
+    @if (d && d.total) {
+      <div class="d-ctrl">
+        <span class="buscar">
+          <label for="conectados-buscar" class="sr-only">Buscar entre los conectados</label>
+          <i class="pi pi-search" aria-hidden="true"></i>
+          <input #campoBusqueda pInputText id="conectados-buscar" type="search" placeholder="Buscá por nombre o correo" autocomplete="off"
+            [value]="busqueda()" (input)="buscar($any($event.target).value)" />
+        </span>
+        <div class="d-fil">
+          <div class="seg" role="group" aria-label="Filtrar por estado">
+            @for (e of estados; track e.clave) {
+              <button type="button" [attr.aria-pressed]="estadoFiltro() === e.clave" (click)="filtrarEstado(e.clave)">{{ e.etiqueta }} <b>{{ conteos()[e.clave] }}</b></button>
+            }
+          </div>
+          <div class="sel">
+            <label for="conectados-sistema">Sistema</label>
+            <p-select inputId="conectados-sistema" [options]="opcionesSistema()" optionLabel="label" optionValue="value"
+              [ngModel]="sistemaFiltro()" (ngModelChange)="filtrarSistema($event)" appendTo="body" styleClass="sel-sistema"></p-select>
+          </div>
+        </div>
+      </div>
+    }
+
+    <div class="d-list" tabindex="0" role="region" aria-label="Lista de conectados">
+      @if (!d) {
+        @if (error()) {
+          <div class="empty"><b>Sin datos para mostrar</b>Cuando el servidor responda, la lista aparece sola.</div>
+        } @else {
+          <div class="skel-lista" aria-hidden="true">
+            @for (n of [1, 2, 3, 4, 5, 6]; track n) { <span class="skel"></span> }
+          </div>
+        }
+      } @else if (!d.total) {
+        <div class="empty">
+          <span class="big-ic" aria-hidden="true"><i class="pi pi-users"></i></span>
+          <b>Nadie conectado en este momento</b>
+          Quien abra Veolia aparece acá en menos de 1 minuto. Si la API se reinició hace poco, la lista se completa sola en alrededor de 1 minuto.
+        </div>
+        <ng-container [ngTemplateOutlet]="ayuda" />
+      } @else if (!listaActivos().length && !listaInactivos().length) {
+        <div class="empty">
+          <b>{{ sinCoincidencias() }}</b>
+          Probá con otro nombre o quitá los filtros.<br />
+          <button type="button" class="btn-sec" (click)="limpiarFiltros()"><i class="pi pi-times" aria-hidden="true"></i>Limpiar búsqueda y filtros</button>
+        </div>
+      } @else {
+        @if (listaActivos().length) {
+          <section aria-label="Activos">
+            <h3 class="d-gh"><span class="dot a" aria-hidden="true"></span><span class="d-gh-t">Activos · {{ listaActivos().length }}</span>
+              <span class="meta">usaron Veolia en los últimos 5 min</span></h3>
+            <ul class="d-ul" [class.stale]="error()">
+              @for (u of listaActivos(); track u.sisuId) { <ng-container [ngTemplateOutlet]="fila" [ngTemplateOutletContext]="{ $implicit: u }" /> }
+            </ul>
+          </section>
+        }
+        @if (listaInactivos().length) {
+          <section aria-label="Inactivos">
+            <h3 class="d-gh"><span class="dot i" aria-hidden="true"></span><span class="d-gh-t">Inactivos · {{ listaInactivos().length }}</span>
+              <span class="meta">Veolia abierto, sin uso hace más de 5 min</span></h3>
+            <ul class="d-ul" [class.stale]="error()">
+              @for (u of listaInactivos(); track u.sisuId) { <ng-container [ngTemplateOutlet]="fila" [ngTemplateOutletContext]="{ $implicit: u }" /> }
+            </ul>
+          </section>
+        }
+        <ng-container [ngTemplateOutlet]="ayuda" />
+      }
+    </div>
+
+    <div class="d-foot">
+      <span class="meta">{{ textoActualizado() }}</span>
+      <button type="button" class="btn-sec" (click)="reintentar()"><i class="pi pi-refresh" aria-hidden="true"></i>Actualizar ahora</button>
+    </div>
+  </aside>
+}
+
+<ng-template #fila let-u>
+  <li class="d-row">
+    <div class="u">
+      <span class="av" aria-hidden="true">{{ iniciales(u) }}<span class="st" [class.a]="u.estado === 'ACTIVO'" [class.i]="u.estado !== 'ACTIVO'"></span></span>
+      <span class="grow">
+        <span class="name"><span class="nombre">{{ nombreDe(u) }}</span>
+          <span class="marcas">
+            @if (u.esSuperAdmin) { <span class="badge">Superadmin</span> }
+            @if (esPropio(u)) { <span class="badge vos">Vos</span> }
+          </span>
+        </span>
+        <span class="meta correo">{{ u.correo }}</span>
+      </span>
+      @if (u.estado === 'ACTIVO') {
+        <span class="tag estado st-a"><i aria-hidden="true"></i>Activo</span>
+      } @else {
+        <span class="tag estado st-i"><i aria-hidden="true"></i>Inactivo</span>
+      }
+    </div>
+    <dl class="d-dl">
+      <div><dt>Sistema</dt><dd data-campo="sistema"><span class="sis"><span [class]="'sdot s' + colorDe(u.sistema)" aria-hidden="true"></span>{{ u.sistema }}</span></dd></div>
+      <div><dt>Desde</dt><dd data-campo="desde"><time [attr.datetime]="u.desde" [title]="exacta(u.desde)">{{ desde(u.desde) }}</time><span class="meta">{{ hace(u.desde) }}</span></dd></div>
+      <div><dt>Última actividad</dt><dd data-campo="actividad"><time [attr.datetime]="u.ultimaActividad" [title]="exacta(u.ultimaActividad)">{{ hace(u.ultimaActividad) }}</time></dd></div>
+    </dl>
+  </li>
+</ng-template>
+
+<ng-template #ayuda>
+  <p class="ayuda">
+    <i class="pi pi-info-circle" aria-hidden="true"></i>
+    <span><b>Activo</b>: usó Veolia en los últimos 5 minutos. <b>Inactivo</b>: tiene Veolia abierto pero no lo usa hace más de 5 minutos.
+      Quien cierra la pestaña sale de la lista en hasta 5 minutos; quien cierra sesión, al instante.</span>
+  </p>
+</ng-template>

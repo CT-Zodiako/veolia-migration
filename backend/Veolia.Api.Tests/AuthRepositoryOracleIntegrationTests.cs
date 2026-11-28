@@ -45,13 +45,13 @@ public sealed class AuthRepositoryOracleIntegrationTests
         var userId = await GetAnyUserWithApsAsync();
         var before = await GetActiveAssignmentCountAsync(userId);
 
-        await repository.SetApsxUsuarioAsync(userId, Array.Empty<long>(), Array.Empty<long>(), CancellationToken.None);
+        await repository.SetApsxUsuarioAsync(userId, Array.Empty<long>(), Array.Empty<long>(), userId, CancellationToken.None);
 
         var after = await GetActiveAssignmentCountAsync(userId);
         Assert.Equal(before, after);
     }
 
-    [OracleFact]
+    [OracleAuditoriaDesechableFact]
     public async Task R_AUTH_06_Repository_SetApsxUsuario_ReactivatesWithoutDuplicates()
     {
         await AssertOracleReadyAsync();
@@ -69,6 +69,7 @@ public sealed class AuthRepositoryOracleIntegrationTests
                 assignment.SisuId,
                 Array.Empty<long>(),
                 [assignment.ApsaId, assignment.ApsaId],
+                assignment.SisuId,
                 CancellationToken.None);
 
             var rowCount = await ExecuteScalarAsync<int>(
@@ -91,7 +92,7 @@ public sealed class AuthRepositoryOracleIntegrationTests
         }
     }
 
-    [OracleFact]
+    [OracleAuditoriaDesechableFact]
     public async Task R_AUTH_06_Repository_SetApsxUsuario_MixedOutAndIn_UpdatesFinalState()
     {
         await AssertOracleReadyAsync();
@@ -118,6 +119,7 @@ public sealed class AuthRepositoryOracleIntegrationTests
                 assignment.SisuId,
                 [outApsId],
                 [inApsId],
+                assignment.SisuId,
                 CancellationToken.None);
 
             var finalOutState = await GetAssignmentStateAsync(assignment.SisuId, outApsId);

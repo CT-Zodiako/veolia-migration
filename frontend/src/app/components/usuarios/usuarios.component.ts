@@ -1,6 +1,6 @@
-import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, HostListener, OnDestroy, OnInit, ChangeDetectorRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { CommonModule } from '@angular/common';
+import { CommonModule, formatDate } from '@angular/common';
 import { ConfirmationService } from 'primeng/api';
 import { DialogModule } from 'primeng/dialog';
 import { CommonPrimeNgModules } from '../../shared/primeng-imports';
@@ -8,15 +8,42 @@ import { AuthService, Usuario } from '../../services/auth.service';
 import { PermisosComponent } from './permisos/permisos.component';
 import { AsignacionSistemaComponent } from './asignacion-sistema/asignacion-sistema.component';
 import { ApsxUsuarioComponent } from './apsx-usuario/apsx-usuario.component';
+import { POLITICA_CLAVE_POR_DEFECTO, PoliticaClave, PoliticaClaveService, mensajeRechazoClave } from '../../services/politica-clave.service';
+import { PasswordStrengthComponent } from '../shared/password-strength.component';
+import { RolChip, RolesService } from '../../services/roles.service';
+import {
+  EstadoSegundoFactor, EtiquetaSegundoFactor, MOTIVO_SIN_SEGUNDO_FACTOR, SegundoFactorUsuario, UsuariosService, etiquetaSegundoFactor, fechaCorta
+} from '../../services/usuarios.service';
+
+// odd/tasks/doble-factor.md T5/T6 (S7): reasons of a disabled "Restablecer doble factor".
+const MOTIVO_PROPIA_CUENTA = 'No puede restablecer su propio doble factor: pídaselo a otro administrador.';
+const MOTIVO_NO_DISPONIBLE = 'Estado del doble factor no disponible';
+
+// odd/tasks/seguridad.md T10 (S4): role chips shown before the "+N" overflow chip.
+const ROLES_VISIBLES = 2;
+
+/** T10: the merged "Fechas" cell; no lines means nothing was recorded ("No disponible" shown once). */
+export interface FechasUsuario {
+  principal: string | null;
+  secundaria: string | null;
+  /** Every date in full (Creación, Último cambio, Desactivación), shown on hover. */
+  detalle: string;
+}
+
+/** T10: compact "Doble factor" badge; `detalle` keeps the full label on hover. */
+export interface EtiquetaCompactaSegundoFactor extends EtiquetaSegundoFactor {
+  detalle: string;
+}
 
 @Component({
   selector: 'app-usuarios',
   standalone: true,
-  imports: [CommonModule, FormsModule, ...CommonPrimeNgModules, DialogModule, PermisosComponent, AsignacionSistemaComponent, ApsxUsuarioComponent],
+  imports: [CommonModule, FormsModule, ...CommonPrimeNgModules, DialogModule, PermisosComponent, AsignacionSistemaComponent, ApsxUsuarioComponent, PasswordStrengthComponent],
   templateUrl: './usuarios.component.html',
   styleUrls: ['./usuarios.component.css']
 })
-export class UsuariosComponent implements OnInit {
+export class UsuariosComponent implements OnInit, AfterViewInit, OnDestroy {
+  readonly rolesVisibles = ROLES_VISIBLES;
   readonly estadoOptions = [
     { label: 'Activo', value: 1 },
     { label: 'Inactivo', value: 0 }
@@ -43,6 +70,21 @@ export class UsuariosComponent implements OnInit {
   readonly rowsPerPageOptions = [15, 30, 50, 100];
   showResetDialog = false;
   nuevaClave = '';
+  // F2 (RF-F2-6): active policy; the doc defaults stay as a visual hint if it cannot be read.
+  politica: PoliticaClave = POLITICA_CLAVE_POR_DEFECTO;
+  // T2b (L9 R4-002/R3-003): the form only blocks client-side with a policy the server actually sent;
+  // without it the request goes out and the server's 400 message is shown (the server is the authority).
+  politicaCargada = false;
+
+  // F1 (odd/tasks/roles.md T4, S1 RF-F1-7, S5): read-only roles column; T4b (L20): roles are assigned in the Permisos tab.
+  /** Roles per SISU_ID; a user missing from the map is still loading (or unavailable when rolesNoDisponibles). */
+  rolesPorUsuario = new Map<number, RolChip[]>();
+  rolesNoDisponibles = false;
+
+  // odd/tasks/doble-factor.md T5/T6 (S7, S8 artboard 03 section d): "Doble factor" column and reset action.
+  /** Enrolled users by SISU_ID; null while loading or when the states could not be read. */
+  segundoFactorPorUsuario: Map<number, SegundoFactorUsuario> | null = null;
+  segundoFactorNoDisponible = false;
 
   // Legacy GestionUsuarios.vue: "Contiene" filters on apellidos, nombres and correo.
   get filteredUsuarios(): Usuario[] {
@@ -63,11 +105,62 @@ export class UsuariosComponent implements OnInit {
   constructor(
     private authService: AuthService,
     private confirmationService: ConfirmationService,
-    private cdr: ChangeDetectorRef
+    private cdr: ChangeDetectorRef,
+    private politicaClaveService: PoliticaClaveService,
+    private rolesService: RolesService,
+    private usuariosService: UsuariosService,
+    private host: ElementRef<HTMLElement>
   ) {}
+
+  // ---------- T10: overflow cue of the users table (presentation only) ----------
+
+  private observadorTamano?: ResizeObserver;
+  private readonly alDesplazar = (evento: Event) => {
+    if ((evento.target as Element | null)?.classList?.contains('p-datatable-table-container')) this.actualizarIndicadorScroll();
+  };
+
+  ngAfterViewInit(): void {
+    // scroll does not bubble: listen in the capture phase so a re-rendered table container is still covered.
+    this.host.nativeElement.addEventListener('scroll', this.alDesplazar, true);
+    const tarjeta = this.host.nativeElement.querySelector('.table-container');
+    if (tarjeta && typeof ResizeObserver !== 'undefined') {
+      this.observadorTamano = new ResizeObserver(() => this.actualizarIndicadorScroll());
+      this.observadorTamano.observe(tarjeta);
+    }
+    this.actualizarIndicadorScroll();
+  }
+
+  ngOnDestroy(): void {
+    this.host.nativeElement.removeEventListener('scroll', this.alDesplazar, true);
+    this.observadorTamano?.disconnect();
+  }
+
+  /**
+   * Marks the table card with `desborda-derecha` / `desborda-izquierda` while columns are hidden on that side, so the
+   * CSS fades that edge. Only touches classes (no change detection): the table fits at normal desktop widths.
+   */
+  @HostListener('window:resize')
+  actualizarIndicadorScroll(): void {
+    const tarjeta = this.host.nativeElement.querySelector('.table-container');
+    const contenedor = tarjeta?.querySelector('.p-datatable-table-container');
+    if (!tarjeta || !contenedor) return;
+    const maximo = contenedor.scrollWidth - contenedor.clientWidth;
+    tarjeta.classList.toggle('desborda-izquierda', maximo > 1 && contenedor.scrollLeft > 1);
+    tarjeta.classList.toggle('desborda-derecha', maximo > 1 && contenedor.scrollLeft < maximo - 1);
+  }
 
   ngOnInit(): void {
     this.loadUsuarios();
+    this.politicaClaveService.obtenerVigente().subscribe({
+      next: (politica) => {
+        this.politica = politica;
+        this.politicaCargada = true;
+      },
+      error: () => {
+        this.politica = POLITICA_CLAVE_POR_DEFECTO;
+        this.politicaCargada = false;
+      }
+    });
   }
 
   loadUsuarios(): void {
@@ -76,7 +169,10 @@ export class UsuariosComponent implements OnInit {
       next: (usuarios: Usuario[]) => {
         this.usuarios = usuarios;
         this.loading = false;
+        this.cargarRolesUsuarios();
+        this.cargarSegundoFactor();
         this.cdr.detectChanges();
+        this.actualizarIndicadorScroll();
       },
       error: (err: any) => {
         this.error = err.error?.message || 'Error al cargar usuarios';
@@ -84,6 +180,136 @@ export class UsuariosComponent implements OnInit {
         this.cdr.detectChanges();
       }
     });
+  }
+
+  /**
+   * Roles of every listed user for the chips, in one request (T3b: GET roles/usuarios); a listed user missing from
+   * the answer holds no role. A failure leaves the column as "—" and never blocks the list.
+   */
+  cargarRolesUsuarios(): void {
+    const ids = this.usuarios.map((u) => u.SISU_ID).filter((id): id is number => typeof id === 'number');
+    this.rolesNoDisponibles = false;
+    this.rolesPorUsuario = new Map();
+    this.rolesService.rolesPorUsuario().subscribe({
+      next: (usuarios) => {
+        const porId = new Map((usuarios ?? []).map((u) => [u.sisuId, u.roles ?? []] as const));
+        this.rolesPorUsuario = new Map(ids.map((id) => [id, [...(porId.get(id) ?? [])]]));
+        this.cdr.detectChanges();
+      },
+      error: () => {
+        this.rolesNoDisponibles = true;
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  /** Second-factor state of every enrolled user; a failure leaves the column as "—" and never blocks the list. */
+  cargarSegundoFactor(): void {
+    this.usuariosService.estadosSegundoFactor().subscribe({
+      next: (estados) => {
+        this.segundoFactorPorUsuario = new Map((estados ?? []).map((e) => [e.sisuId, e]));
+        this.segundoFactorNoDisponible = false;
+        this.cdr.detectChanges();
+      },
+      error: () => {
+        this.segundoFactorPorUsuario = null;
+        this.segundoFactorNoDisponible = true;
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  /** ACTIVO | PENDIENTE | SIN_ENROLAR; null while loading or unavailable. */
+  estadoSegundoFactor(usuario: Usuario): EstadoSegundoFactor | null {
+    if (!this.segundoFactorPorUsuario || usuario.SISU_ID == null) return null;
+    return this.segundoFactorPorUsuario.get(usuario.SISU_ID)?.estado ?? 'SIN_ENROLAR';
+  }
+
+  etiquetaSegundoFactor(usuario: Usuario): EtiquetaSegundoFactor | null {
+    const estado = this.estadoSegundoFactor(usuario);
+    return estado ? etiquetaSegundoFactor(estado, this.segundoFactorPorUsuario?.get(usuario.SISU_ID!)?.activoDesde) : null;
+  }
+
+  /** T10: "Activo · dd/mm" · "Pendiente" · "Sin activar"; the full label ("Activo desde dd/mm/aaaa") stays on hover. */
+  etiquetaCompactaSegundoFactor(usuario: Usuario): EtiquetaCompactaSegundoFactor | null {
+    const etiqueta = this.etiquetaSegundoFactor(usuario);
+    if (!etiqueta) return null;
+    if (etiqueta.clase !== 'activo') return { ...etiqueta, detalle: etiqueta.texto };
+    const desde = fechaCorta(this.segundoFactorPorUsuario?.get(usuario.SISU_ID!)?.activoDesde);
+    return { texto: desde ? `Activo · ${desde.slice(0, 5)}` : 'Activo', clase: 'activo', detalle: etiqueta.texto };
+  }
+
+  /** Why the reset is not offered (own account, nothing to reset, unknown state); null when it is. */
+  motivoSinRestablecer(usuario: Usuario): string | null {
+    if (usuario.SISU_ID != null && usuario.SISU_ID === this.authService.sisuIdSesion()) return MOTIVO_PROPIA_CUENTA;
+    const estado = this.estadoSegundoFactor(usuario);
+    if (!estado) return MOTIVO_NO_DISPONIBLE;
+    return estado === 'SIN_ENROLAR' ? MOTIVO_SIN_SEGUNDO_FACTOR : null;
+  }
+
+  etiquetaAccionSegundoFactor(usuario: Usuario): string {
+    const motivo = this.motivoSinRestablecer(usuario);
+    return motivo
+      ? `Restablecer doble factor (no disponible: ${motivo})`
+      : `Restablecer doble factor de ${usuario.SISU_NOMBRE} ${usuario.SISU_APELLIDO}`;
+  }
+
+  restablecerSegundoFactor(usuario: Usuario): void {
+    if (!usuario.SISU_ID || this.motivoSinRestablecer(usuario)) return;
+    const sisuId = usuario.SISU_ID;
+
+    this.confirmationService.confirm({
+      header: 'Restablecer doble factor',
+      message: `¿Seguro que desea restablecer el doble factor de ${usuario.SISU_NOMBRE} ${usuario.SISU_APELLIDO} (${usuario.SISU_CORREO})? `
+        + 'Su app autenticadora y sus códigos de recuperación dejarán de servir y deberá activarlo de nuevo en su próximo ingreso. '
+        + 'La acción queda registrada en la auditoría.',
+      icon: 'pi pi-exclamation-triangle',
+      acceptLabel: 'Restablecer',
+      rejectLabel: 'Cancelar',
+      acceptButtonStyleClass: 'p-button-warn',
+      rejectButtonStyleClass: 'p-button-secondary p-button-text',
+      accept: () => this.confirmarRestablecerSegundoFactor(sisuId)
+    });
+  }
+
+  private confirmarRestablecerSegundoFactor(sisuId: number): void {
+    this.error = '';
+    this.success = '';
+    this.usuariosService.restablecerSegundoFactor(sisuId).subscribe({
+      next: (respuesta) => {
+        this.success = respuesta?.message || 'Doble factor restablecido';
+        this.cargarSegundoFactor();
+        this.cdr.detectChanges();
+      },
+      error: (err: any) => {
+        this.error = (typeof err?.error?.message === 'string' && err.error.message) || 'No se pudo restablecer el doble factor';
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  rolesDe(usuario: Usuario): RolChip[] | undefined {
+    return usuario.SISU_ID != null ? this.rolesPorUsuario.get(usuario.SISU_ID) : undefined;
+  }
+
+  /** T10: names of the roles behind the "+N" chip, inactive ones marked. */
+  resumenRoles(roles: RolChip[]): string {
+    return 'Más roles: ' + roles.map((rol) => (rol.activo ? rol.nombre : `${rol.nombre} (inactivo)`)).join(', ');
+  }
+
+  /** T10: the e-mail split before "@" so a long address wraps there instead of widening the table. */
+  partesCorreo(correo: string | null | undefined): [string, string] {
+    const valor = correo ?? '';
+    const arroba = valor.lastIndexOf('@');
+    return arroba > 0 ? [valor.slice(0, arroba), valor.slice(arroba)] : [valor, ''];
+  }
+
+  /** T4b: the Permisos tab assigned or removed a role; refresh that user's chips. */
+  alCambiarRoles(sisuId: number | undefined, roles: RolChip[]): void {
+    if (sisuId == null) return;
+    this.rolesPorUsuario.set(sisuId, roles);
+    this.rolesPorUsuario = new Map(this.rolesPorUsuario);
+    this.cdr.detectChanges();
   }
 
   openNewForm(): void {
@@ -155,6 +381,12 @@ export class UsuariosComponent implements OnInit {
         this.error = 'La clave y la confirmación no son iguales';
         return;
       }
+      // F2 (RF-F2-6/8): same rules and message as the server, before sending (only with the loaded policy).
+      const rechazo = this.politicaCargada ? mensajeRechazoClave(this.password, this.politica) : null;
+      if (rechazo) {
+        this.error = rechazo;
+        return;
+      }
     }
 
     this.loading = true;
@@ -200,6 +432,39 @@ export class UsuariosComponent implements OnInit {
     }
   }
 
+  /** F5 RF-F5-6 / D10: a date the system never recorded is shown as "No disponible". */
+  fecha(valor: string | null | undefined): string {
+    return valor ? formatDate(valor, 'dd/MM/yyyy HH:mm', 'en-US') : 'No disponible';
+  }
+
+  /** An active user has no deactivation date (D11 clears it on reactivation). */
+  fechaDesactivacion(usuario: Usuario): string {
+    return usuario.SISU_FECHA_DESACTIVACION || usuario.SISU_ESTADO !== 1 ? this.fecha(usuario.SISU_FECHA_DESACTIVACION) : '—';
+  }
+
+  /**
+   * T10 (S4, RF-F5-6, D10): the three dates in one compact cell. Main line: last change (or creation when there is
+   * none); second line: deactivation, else creation. Every date, in full, stays available on hover.
+   */
+  fechasDe(usuario: Usuario): FechasUsuario {
+    const dia = (valor: string) => formatDate(valor, 'dd/MM/yyyy', 'en-US');
+    const creacion = usuario.SISU_FECHA_CREACION;
+    const cambio = usuario.SISU_FECHA_MODIFICACION;
+    const desactivacion = usuario.SISU_FECHA_DESACTIVACION;
+    const lineas = [
+      cambio ? `Modificado ${dia(cambio)}` : creacion ? `Creado ${dia(creacion)}` : null,
+      desactivacion ? `Desactivado ${dia(desactivacion)}` : cambio && creacion ? `Creado ${dia(creacion)}` : null
+    ].filter((linea): linea is string => !!linea);
+    const detalle = [`Creación: ${this.fecha(creacion)}`, `Último cambio: ${this.fecha(cambio)}`];
+    if (this.fechaDesactivacion(usuario) !== '—') detalle.push(`Desactivación: ${this.fechaDesactivacion(usuario)}`);
+    return { principal: lineas[0] ?? null, secundaria: lineas[1] ?? null, detalle: detalle.join('\n') };
+  }
+
+  /** T4b (L17): a superadmin row the caller may not change (marked by the server); the server refuses it anyway. */
+  protegido(usuario: Usuario): boolean {
+    return usuario.SISU_PROTEGIDO === 1;
+  }
+
   resetPassword(usuario: Usuario): void {
     if (!usuario.SISU_ID) return;
     
@@ -207,7 +472,7 @@ export class UsuariosComponent implements OnInit {
 
     this.confirmationService.confirm({
       header: 'Reiniciar contraseña',
-      message: `¿Seguro que querés reiniciar la contraseña de ${usuario.SISU_NOMBRE} ${usuario.SISU_APELLIDO}?`,
+      message: `¿Seguro que desea reiniciar la contraseña de ${usuario.SISU_NOMBRE} ${usuario.SISU_APELLIDO}?`,
       icon: 'pi pi-exclamation-triangle',
       acceptLabel: 'Reiniciar',
       rejectLabel: 'Cancelar',
@@ -253,6 +518,8 @@ export class UsuariosComponent implements OnInit {
       next: () => {
         usuario.SISU_ESTADO = nuevoEstado;
         this.cdr.detectChanges();
+        // F5: the server updated the last-change/deactivation dates; reload to show them.
+        this.loadUsuarios();
       },
       error: (err: any) => {
         this.error = err.error?.message || 'Error al cambiar estado';

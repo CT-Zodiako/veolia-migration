@@ -19,6 +19,18 @@ internal static class TestJwt
     /// <summary>User id without menu 204: an authenticated user who cannot manage other users.</summary>
     internal const long NonAdminSisuId = 202;
 
+    /// <summary>User id the stub superadmin repository flags as superadmin (SISU_SUPERADMIN = 1); holds no menu 204.</summary>
+    internal const long SuperAdminSisuId = 303;
+
+    /// <summary>T4b: user who is both user admin (menu 204) and superadmin, the only caller that may change a superadmin from the users screen.</summary>
+    internal const long AdminSuperAdminSisuId = 515;
+
+    /// <summary>
+    /// T8d: superadmin account (SISU_SUPERADMIN = 1) deactivated by another superadmin (SISU_ESTADO = 0) whose token is
+    /// still live; it also holds menu 204 of system 1. Not an active superadmin, but still a superadmin account.
+    /// </summary>
+    internal const long InactiveSuperAdminSisuId = 616;
+
     internal static string Build(long sisuId = AdminSisuId, int idSistema = 10)
         => Sign(BuildPayload(sisuId, idSistema, DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds()));
 
@@ -38,6 +50,9 @@ internal static class TestJwt
             BuildPayload(sisuId, idSistema, DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds())));
         return $"{header}.{payload}.signature";
     }
+
+    /// <summary>Any payload signed with the session key (T4: forged pending / proof tokens).</summary>
+    internal static string SignPayload(string payloadJson) => Sign(payloadJson);
 
     private static string BuildPayload(long sisuId, int idSistema, long? exp)
         => exp is null

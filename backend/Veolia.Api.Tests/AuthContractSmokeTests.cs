@@ -41,7 +41,11 @@ public sealed class AuthContractSmokeTests(AuthApiSmokeFactory factory) : IClass
     [Fact]
     public async Task R_AUTH_01_Login_ReturnsLegacyContractShape()
     {
-        var response = await client.PostAsJsonAsync("/api/v1/auth/login", new { correo = "ada@veolia.com", pass = "secret", idSistema = 10 });
+        // T4 (doble-factor): the session comes only with the second-factor proof.
+        var response = await client.PostAsJsonAsync("/api/v1/auth/login", new
+        {
+            correo = "ada@veolia.com", pass = "secret", idSistema = 10, segundoFactorToken = SegundoFactorPrueba.Comprobante(factory.Services, TestJwt.AdminSisuId)
+        });
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -420,19 +424,19 @@ public sealed class AuthContractSmokeTests(AuthApiSmokeFactory factory) : IClass
         Assert.Equal("No Autorizado!", stalePayload.GetProperty("message").GetString());
     }
 
-    // R1: legacy INSERT (auth/controller.js) and the only DDL (AUGE_SISUSUARIO.sql) have no SISU_FECHA.
+    // R1: legacy INSERT (auth/controller.js) wrote the six legacy columns. F5 RF-F5-2 (odd/tasks/seguridad.md T4,
+    // script F5-T4-SISU_FECHAS.sql) adds the creation, last-change and deactivation dates; the last one only
+    // for a user created inactive (T4 verifier A2, covered by T4VerifierProbeTests).
     [Fact]
-    public void R_AUTH_05_RegistroInsert_WritesOnlyLegacyColumns()
+    public void R_AUTH_05_RegistroInsert_WritesLegacyColumnsPlusF5Dates()
     {
         var sql = Veolia.Api.Modules.Auth.Usuarios.UsuariosRepository.RegistroInsertSql;
         var columnList = sql[(sql.IndexOf('(') + 1)..sql.IndexOf(')')];
         var columns = columnList.Split(',').Select(column => column.Trim()).ToArray();
 
         Assert.Equal(
-            ["SISU_ID", "SISU_NOMBRES", "SISU_APELLIDOS", "SISU_CORREO", "SISU_PASS", "SISU_ESTADO"],
+            ["SISU_ID", "SISU_NOMBRES", "SISU_APELLIDOS", "SISU_CORREO", "SISU_PASS", "SISU_ESTADO", "SISU_FECHA_CREACION", "SISU_FECHA_MODIFICACION", "SISU_FECHA_DESACTIVACION"],
             columns);
-        Assert.DoesNotContain("SISU_FECHA", sql, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("SYSDATE", sql, StringComparison.OrdinalIgnoreCase);
     }
 
     private static byte[] Base64UrlDecode(string input)
@@ -466,8 +470,8 @@ public sealed class AuthContractSmokeTests(AuthApiSmokeFactory factory) : IClass
         var response = await PostWithTokenAsync("/api/v1/auth/setChangePass", new
         {
             oldPass = "old-pass",
-            newPass = "new-pass",
-            confirmPass = "new-pass"
+            newPass = TestPasswords.Compliant(),
+            confirmPass = TestPasswords.Compliant()
         });
         var payload = await ReadJsonAsync(response);
 
@@ -485,7 +489,7 @@ public sealed class AuthContractSmokeTests(AuthApiSmokeFactory factory) : IClass
             nombre = "Ada",
             apellido = "Lovelace",
             correo = "duplicate@veolia.com",
-            password = "secret",
+            password = TestPasswords.Compliant(),
             estado = 1
         });
         var registroPayload = await ReadJsonAsync(registroResponse);

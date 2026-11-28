@@ -1,0 +1,66 @@
+/* Shared layout of the superadmin screens: ../shared/superadmin-pantalla.css */
+.field-help {
+  margin: 0 0 12px;
+}
+
+.perfil {
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.perfil-activo {
+  color: var(--color-text-success);
+}
+
+.actions-cell {
+  display: flex;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+
+/* odd/tasks/doble-factor.md T5/T6 (artboard 03 section d): "Doble factor" column. */
+.segundo-factor-cell {
+  white-space: nowrap;
+}
+
+.dfa {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dfa-activo {
+  color: var(--color-text-success);
+}
+
+.dfa-pendiente {
+  color: var(--color-text-secondary);
+}
+
+.dfa-sin-activar,
+.dfa-usuarios {
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.accion-segundo-factor {
+  display: inline-flex;
+}
+
+/* T8b password reset dialog */
+.dialogo-clave .form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.dialogo-clave-objetivo {
+  margin: 0 0 12px;
+  font-weight: 600;
+}
+
+.dialogo-clave-acciones {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

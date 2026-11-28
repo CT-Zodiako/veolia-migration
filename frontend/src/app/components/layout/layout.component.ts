@@ -1,4 +1,4 @@
-import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectorRef, inject } from '@angular/core';
 import { NavigationEnd, Router, RouterModule } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -11,6 +11,8 @@ import { ThemeService } from '../../services/theme.service';
 import { ProfileComponent } from './profile/profile.component';
 import { SupportErrorLogPanelComponent } from '../shared/support-error-log-panel.component';
 import { AyudaFlotanteComponent } from '../shared/ayuda-flotante.component';
+import { RUTA_INICIO_SUPERADMIN } from '../../guards/super-admin-exclusivo.guard';
+import { PresenciaService } from '../../services/presencia.service';
 
 @Component({
   selector: 'app-layout',
@@ -27,9 +29,14 @@ import { AyudaFlotanteComponent } from '../shared/ayuda-flotante.component';
   templateUrl: './layout.component.html',
   styleUrls: ['./layout.component.css']
 })
-export class LayoutComponent implements OnInit {
+export class LayoutComponent implements OnInit, OnDestroy {
+  // odd/tasks/conectados.md T3 (S7): this shell exists only while a session is open (AuthGuard); it is destroyed
+  // on logout or session end (navigation to /login) and created again after a new login.
+  private readonly presencia = inject(PresenciaService);
   menuGroups: MenuGroup[] = [];
   menuSections: MenuSection[] = [];
+  /** AUGE_MENU groups of the last load; the superadmin group is added on top from the session flag. */
+  private gruposMenu: MenuGroup[] = [];
   usuario: any = null;
   sidebarCollapsed = false;
   sistemasDisponibles: Sistema[] = [];
@@ -56,10 +63,27 @@ export class LayoutComponent implements OnInit {
     this.sistemaSeleccionadoId = this.authState.sistema()?.SIST_ID ?? null;
     this.loadMenu();
     this.loadSistemasDisponibles();
+    this.presencia.iniciar();
     // Navigation from outside the sidebar (dashboard cards, links) also opens the new page's parent.
     this.router.events?.subscribe((event) => {
       if (event instanceof NavigationEnd) this.expandirGrupoActivo();
     });
+    // T4b (L16): own superadmin revocation drops the group without a new login. T8 (S6): the menu is read
+    // again, since the API gives a superadmin no normal items.
+    this.authService.perfilSesionCambiado$.subscribe(() => {
+      this.setMenuGroups(this.gruposMenu);
+      this.loadMenu();
+      this.cdr.detectChanges();
+    });
+  }
+
+  ngOnDestroy(): void {
+    this.presencia.detener();
+  }
+
+  /** T8 (S6): Inicio of a superadmin is its Panel (exclusive profile); everyone else keeps "/". */
+  get rutaInicio(): string {
+    return this.authService.isSuperAdmin() ? RUTA_INICIO_SUPERADMIN : '/';
   }
 
   get usuarioNombre(): string {
@@ -103,7 +127,7 @@ export class LayoutComponent implements OnInit {
       next: () => {
         this.cambiandoSistema = false;
         this.sistemaSeleccionadoId = idSistema;
-        this.router.navigate(['/']).then(() => this.loadMenu());
+        this.router.navigate([this.rutaInicio]).then(() => this.loadMenu());
         this.cdr.detectChanges();
       },
       error: () => {
@@ -144,9 +168,13 @@ export class LayoutComponent implements OnInit {
   }
 
   // Sections are computed once per menu load (not per change detection) and share the group objects.
+  // F6: the superadmin group comes from the session flag, not from AUGE_MENU, so it is shown even when
+  // the menu request fails; the route guard and the server check the flag again.
+  // T8 (S6): a superadmin sees only that group, never AUGE_MENU groups.
   private setMenuGroups(groups: MenuGroup[]): void {
-    this.menuGroups = groups;
-    this.menuSections = this.sidebarMenuService.groupIntoSections(groups);
+    this.gruposMenu = groups;
+    this.menuGroups = this.sidebarMenuService.gruposVisibles(groups, this.authService.isSuperAdmin());
+    this.menuSections = this.sidebarMenuService.groupIntoSections(this.menuGroups);
   }
 
   lineIcon(group: MenuGroup): string {
@@ -198,6 +226,13 @@ export class LayoutComponent implements OnInit {
       case '/empresas': return 'Configuración Empresas';
       case '/asignacion-sistema': return 'Asignación de Sistemas';
       case '/menu-usuario': return 'Asignación de Menú';
+      case '/seguridad': return 'Módulo de Seguridad';
+      case '/roles': return 'Roles';
+      case '/panel': return 'Panel';
+      case '/logs-acceso': return 'Logs de Acceso';
+      case '/auditoria': return 'Auditoría';
+      case '/superadministradores': return 'Superadministradores';
+      case '/llaves-api': return 'Llaves de API';
       case '/cambiar-clave': return 'Cambiar Contraseña';
       case '/documentacion': return 'Documentación';
       case '/sui-reversiones': return 'SUI Reversiones';

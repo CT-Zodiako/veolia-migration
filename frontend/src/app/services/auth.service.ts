@@ -1,13 +1,23 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpHeaders } from '@angular/common/http';
 import { environment } from '../../environments/environment';
-import { Observable, tap, catchError, throwError, map } from 'rxjs';
+import { Observable, Subject, tap, catchError, throwError, map } from 'rxjs';
 import { AuthState } from '../state';
+import { EXPECTED_ERROR_STATUSES } from '../interceptors/http-context.tokens';
+import { PasoSegundoFactor } from './segundo-factor.service';
 
 export interface LoginRequest {
   correo: string;
   pass: string;
   idSistema: number;
+  /** odd/tasks/doble-factor.md T4/T6: single-use proof returned by the second-factor step. */
+  segundoFactorToken?: string;
+}
+
+/** validate-credentials (T4): the systems plus the pending second-factor step; null when the API sent none. */
+export interface ValidacionCredenciales {
+  sistemas: Sistema[];
+  segundoFactor: PasoSegundoFactor | null;
 }
 
 export interface LoginResponse {
@@ -29,6 +39,19 @@ export interface Usuario {
   SISU_APELLIDO?: string;
   SISU_CORREO?: string;
   SISU_ESTADO?: number;
+  // F5 RF-F5-6 (odd/tasks/seguridad.md T4): AAAA-MM-DDTHH:mm:ss; null when never recorded (users created before F5, D10).
+  SISU_FECHA_CREACION?: string | null;
+  SISU_FECHA_MODIFICACION?: string | null;
+  SISU_FECHA_DESACTIVACION?: string | null;
+  // T4b (L17): 1 when the row is a superadmin and the caller is not (only a superadmin may change it).
+  SISU_PROTEGIDO?: number;
+}
+
+// Usuario de sesión devuelto por /login: los campos de Usuario más las banderas que agrega el servidor.
+// esSuperAdmin (F6) solo decide qué menús se muestran; el servidor valida el perfil en cada endpoint.
+export interface UsuarioSesion extends Usuario {
+  esSoporte?: boolean;
+  esSuperAdmin?: boolean;
 }
 
 export interface MenuItem {
@@ -64,6 +87,51 @@ export class AuthService {
   // Acceso al estado (para nuevos componentes)
   get state() { return this.authState; }
 
+  // F6: el usuario en sesión es superadministrador. Como esUsuarioSoporte (http-error.interceptor),
+  // cae a localStorage cuando AuthState aún no tiene usuario. Sesiones previas a F6 no traen la bandera: false.
+  isSuperAdmin(): boolean {
+    const usuario = this.authState.user() as UsuarioSesion | null;
+    if (usuario) {
+      return usuario.esSuperAdmin === true;
+    }
+
+    try {
+      const usuarioStr = localStorage.getItem('usuario');
+      return usuarioStr ? (JSON.parse(usuarioStr) as UsuarioSesion | null)?.esSuperAdmin === true : false;
+    } catch {
+      return false;
+    }
+  }
+
+  /** T4b (L16): emits when the session profile changes without a new login (own superadmin revocation). */
+  readonly perfilSesionCambiado$ = new Subject<void>();
+
+  /** odd/tasks/conectados.md T3 (S7): emits when logout starts, before its request, so the presence heartbeat stops. */
+  readonly sesionCerrada$ = new Subject<void>();
+
+  /** Stored session token (same source as authTokenInterceptor and AuthGuard); null without a session. */
+  tokenSesion(): string | null {
+    return localStorage.getItem('jwtOken') || null;
+  }
+
+  sisuIdSesion(): number | null {
+    return this.authState.user()?.SISU_ID ?? null;
+  }
+
+  /**
+   * T4b (L16): after revoking their own profile the session drops the flag (state and stored usuario), so
+   * the superadmin menu disappears (layout listens to perfilSesionCambiado$) and SuperAdminGuard redirects.
+   */
+  quitarSuperAdminDeSesion(): void {
+    const usuario = this.authState.user();
+    if (usuario) {
+      const actualizado = { ...usuario, esSuperAdmin: false };
+      this.authState.setUser(actualizado);
+      localStorage.setItem('usuario', JSON.stringify(actualizado));
+    }
+    this.perfilSesionCambiado$.next();
+  }
+
   constructor() {
     // Hydrate desde localStorage al iniciar
     this.authState.hydrate();
@@ -82,9 +150,15 @@ export class AuthService {
     return this.http.get<Sistema[]>(`${this.baseUrl}/getSistemasByCorreo?correo=${correo}`);
   }
 
-  validateCredentials(correo: string, pass: string): Observable<Sistema[]> {
-    return this.http.post<Sistema[] | { data?: Sistema[] }>(`${this.baseUrl}/validate-credentials`, { correo, pass }).pipe(
-      map(response => Array.isArray(response) ? response : (Array.isArray(response.data) ? response.data : []))
+  validateCredentials(correo: string, pass: string): Observable<ValidacionCredenciales> {
+    type Respuesta = Sistema[] | { sistemas?: Sistema[]; data?: Sistema[]; segundoFactor?: PasoSegundoFactor | null };
+    return this.http.post<Respuesta>(`${this.baseUrl}/validate-credentials`, { correo, pass }).pipe(
+      map(response => {
+        if (Array.isArray(response)) return { sistemas: response, segundoFactor: null };
+        const sistemas = Array.isArray(response?.sistemas) ? response.sistemas : (Array.isArray(response?.data) ? response.data : []);
+        const paso = response?.segundoFactor;
+        return { sistemas, segundoFactor: paso && typeof paso.token === 'string' && paso.token ? paso : null };
+      })
     );
   }
 
@@ -92,7 +166,10 @@ export class AuthService {
     this.authState.setLoading(true);
     this.authState.setError(null);
 
-    return this.http.post<LoginResponse>(`${this.baseUrl}/login`, request).pipe(
+    // 401 (wrong password or SEGUNDO_FACTOR_REQUERIDO) and 404 (inactive user) are shown inline by the login
+    // screen, which needs the status and body (codigo); the error interceptor must not toast nor replace them.
+    const context = new HttpContext().set(EXPECTED_ERROR_STATUSES, [401, 404]);
+    return this.http.post<LoginResponse>(`${this.baseUrl}/login`, request, { context }).pipe(
       tap(response => {
         this.authState.setLoading(false);
         if (response.auth_token) {
@@ -129,6 +206,7 @@ export class AuthService {
 
   // F-AUTH-02: Logout
   logout(token: string): Observable<any> {
+    this.sesionCerrada$.next();
     return this.http.post(`${this.baseUrl}/logout`, {}, {
       headers: new HttpHeaders({
         'Content-Type': 'application/json',

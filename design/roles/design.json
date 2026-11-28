@@ -1,0 +1,28 @@
+{
+  "title": "Roles (F1)",
+  "brief": "F1 Roles: (a) administración de roles (lista con estado, usuarios asignados e ítems de menú; crear/editar con nombre único y árbol AUGE_MENU por sistema con casillas tri-estado; desactivar/reactivar; un rol con usuarios no se elimina, se desactiva) y (b) asignación de varios roles a un usuario en Configuración › Usuarios, con el menú efectivo como unión de roles activos y permisos directos y el origen de cada ítem (rol / directo / ambos). Cada artboard trae un panel de demo con estado vacío, nombre duplicado y quitar un rol.",
+  "feature": "odd/tasks/roles.md",
+  "artboards": [
+    {
+      "file": "01-pestanas-usuarios.html",
+      "title": "Pestaña Roles en Usuarios + roles dentro de Permisos",
+      "tradeoff": "Lo menos nuevo para aprender: todo queda en Configuración › Usuarios (nueva pestaña Roles con tabla y modal; Permisos suma roles y el origen de cada ítem). No necesita un ítem de menú nuevo en AUGE_MENU; la pantalla de Usuarios queda más cargada y el modal del árbol es alto",
+      "width": 1440,
+      "height": 1000
+    },
+    {
+      "file": "02-maestro-detalle.html",
+      "title": "Página Roles propia, maestro–detalle",
+      "tradeoff": "Editar roles es lo más cómodo: lista a la izquierda y editor siempre visible con el árbol por sistema y la pestaña «Usuarios con este rol». Requiere un ítem de menú nuevo (Configuración › Roles) en AUGE_MENU y separa la asignación (en Usuarios › Permisos) de la definición del rol",
+      "width": 1440,
+      "height": 1000
+    },
+    {
+      "file": "03-tarjetas-matriz.html",
+      "title": "Tarjetas de rol + matriz roles × menús",
+      "tradeoff": "La mejor vista de conjunto: tarjetas con usuarios y cobertura por sistema, y una matriz para comparar y editar varios roles a la vez; en Usuarios, un panel lateral muestra en columnas de dónde sale cada ítem. Es lo más denso, la matriz crece con cada rol nuevo y también requiere el ítem de menú Roles",
+      "width": 1440,
+      "height": 1000
+    }
+  ]
+}

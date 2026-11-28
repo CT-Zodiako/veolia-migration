@@ -1,9 +1,23 @@
-import { Component, ChangeDetectorRef } from '@angular/core';
+import { Component, ChangeDetectorRef, EventEmitter, Output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
-import { forkJoin } from 'rxjs';
+import { ConfirmationService } from 'primeng/api';
+import { Observable, forkJoin } from 'rxjs';
 import { CommonPrimeNgModules } from '../../../shared/primeng-imports';
 import { AuthService, MenuCatalogItem } from '../../../services/auth.service';
+import { Rol, RolDeUsuario, RolRespuesta, RolesService, mensajeErrorRoles } from '../../../services/roles.service';
+import {
+  CatalogoMenu,
+  FilaEfectiva,
+  MenuEfectivo,
+  OrigenItem,
+  construirCatalogo,
+  describirOrigen,
+  etiquetaOrigen,
+  menuEfectivo,
+  origenItem,
+  seleccionDesdeItems
+} from '../../roles/roles-matriz';
 
 interface PermisoMenuNode {
   id: number;
@@ -32,6 +46,19 @@ interface UsuarioItem {
   busqueda: string;
 }
 
+/** Origin badge of a menu item: who grants it (active roles and/or the direct permission). */
+interface OrigenOpcion {
+  origen: OrigenItem;
+  etiqueta: string;
+  titulo: string;
+}
+
+const EFECTIVO_VACIO: MenuEfectivo = { sistemas: [], total: 0, ocultos: { cantidad: 0, sistemas: [] } };
+
+function plural(n: number, singular: string, pluralTexto = `${singular}s`): string {
+  return `${n} ${n === 1 ? singular : pluralTexto}`;
+}
+
 function normalizar(texto: string): string {
   return texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 }
@@ -54,15 +81,36 @@ export class PermisosComponent {
   busqueda = '';
   sistemaActivoId: number | null = null;
 
+  // T4b (odd/tasks/roles.md L20; S1 RF-F1-7/8, S2): roles of the selected user, assigned and removed here through the
+  // roles API. The switches stay the DIRECT permissions (uptUserMenu); role items only add an origin badge.
+  /** The user's roles after an assignment or removal, so the Usuarios table refreshes its chips. */
+  @Output() rolesCambiados = new EventEmitter<{ sisuId: number; roles: RolDeUsuario[] }>();
+  rolesUsuario: RolDeUsuario[] = [];
+  roles: Rol[] = [];
+  rolSeleccionado: number | null = null;
+  rolesCargando = false;
+  /** False until the user's roles were read: on a load error no "Sin roles" nor selector is shown. */
+  rolesCargados = false;
+  rolesProcesando = false;
+  rolesError = '';
+  rolesExito = '';
+  efectivo: MenuEfectivo = EFECTIVO_VACIO;
+
   private catalog: MenuCatalogItem[] = [];
   private nodosPorId = new Map<number, PermisoMenuNode>();
   private selectedIds = new Set<number>();
   private loadedIds = new Set<number>();
   private gruposPorSistema = new Map<number, GrupoPermisos[]>();
+  private catalogoRoles: CatalogoMenu = construirCatalogo([]);
+  private sistemasAsignados: Set<number> | null = null;
+  /** Leaf id -> names of the active roles of the user that grant it (every system). */
+  private rolesPorItem = new Map<number, string[]>();
 
   constructor(
     private authService: AuthService,
-    private readonly cdr: ChangeDetectorRef
+    private readonly cdr: ChangeDetectorRef,
+    private rolesService: RolesService,
+    private confirmationService: ConfirmationService
   ) {
     this.loadUsuarios();
   }
@@ -95,6 +143,7 @@ export class PermisosComponent {
     this.sistemasPermisos = [];
     this.gruposPorSistema.clear();
     this.sistemaActivoId = null;
+    this.cargarRoles(this.selectedUsuarioId);
 
     forkJoin({
       permittedIds: this.authService.getMenuUserOptions(this.selectedUsuarioId),
@@ -109,6 +158,9 @@ export class PermisosComponent {
           .filter(sistema => sistemasAsignados.has(sistema.sistemaId));
         this.loadedIds = new Set(this.selectedIds);
         this.sistemaActivoId = this.sistemasPermisos[0]?.sistemaId ?? null;
+        this.catalogoRoles = construirCatalogo(this.catalog);
+        this.sistemasAsignados = sistemasAsignados;
+        this.recalcularRoles();
         this.loading = false;
         this.cdr.detectChanges();
       },
@@ -289,6 +341,7 @@ export class PermisosComponent {
         // Legacy AuthService.js:306.
         this.success = 'Opciones Asignadas Correctamente';
         this.loadedIds = new Set(this.selectedIds);
+        this.recalcularRoles();
         this.saving = false;
         this.cdr.detectChanges();
       },
@@ -298,6 +351,147 @@ export class PermisosComponent {
         this.cdr.detectChanges();
       }
     });
+  }
+
+  /** Active roles the user does not hold yet (an inactive role cannot be assigned: the server answers 400). */
+  get rolesAsignables(): Rol[] {
+    const asignados = new Set(this.rolesUsuario.map(r => r.id));
+    return this.roles.filter(r => r.activo && !asignados.has(r.id));
+  }
+
+  get rolesCantidadTexto(): string {
+    return `${plural(this.rolesUsuario.length, 'asignado')} · puede tener varios`;
+  }
+
+  get efectivoTexto(): string {
+    return plural(this.efectivo.total, 'ítem efectivo', 'ítems efectivos');
+  }
+
+  get ocultosTexto(): string {
+    const { cantidad, sistemas } = this.efectivo.ocultos;
+    const nombres = sistemas.join(', ');
+    const cola = sistemas.length === 1 ? 'sistema que no tiene asignado' : 'sistemas que no tiene asignados';
+    return cantidad === 1
+      ? `1 ítem de sus roles no se muestra: es de ${nombres}, ${cola}.`
+      : `${cantidad} ítems de sus roles no se muestran: son de ${nombres}, ${cola}.`;
+  }
+
+  itemsRolTexto(rol: RolDeUsuario): string {
+    return rol.activo ? plural(seleccionDesdeItems(this.catalogoRoles, rol.items).hojas.size, 'ítem') : 'Inactivo · no otorga acceso';
+  }
+
+  /** Origin of a leaf: its active roles plus the direct switch as it is now (null when nothing grants it). */
+  origenDe(nodo: PermisoMenuNode): OrigenOpcion | null {
+    if (nodo.children.length > 0) return null;
+    const roles = this.rolesPorItem.get(nodo.id) ?? [];
+    const origen = origenItem(roles.length > 0, this.selectedIds.has(nodo.id));
+    return origen ? { origen, etiqueta: etiquetaOrigen(origen, roles), titulo: describirOrigen(origen, roles) } : null;
+  }
+
+  cargarRoles(sisuId: number): void {
+    this.rolesUsuario = [];
+    this.roles = [];
+    this.rolSeleccionado = null;
+    this.rolesError = '';
+    this.rolesExito = '';
+    this.rolesCargando = true;
+    this.rolesCargados = false;
+    this.recalcularRoles();
+    forkJoin({ rolesUsuario: this.rolesService.rolesDeUsuario(sisuId), roles: this.rolesService.listar() }).subscribe({
+      next: ({ rolesUsuario, roles }) => {
+        if (sisuId !== this.selectedUsuarioId) return;
+        this.rolesUsuario = rolesUsuario ?? [];
+        this.roles = roles ?? [];
+        this.rolesCargando = false;
+        this.rolesCargados = true;
+        this.recalcularRoles();
+        this.cdr.detectChanges();
+      },
+      error: (err: unknown) => {
+        if (sisuId !== this.selectedUsuarioId) return;
+        this.rolesCargando = false;
+        this.rolesError = mensajeErrorRoles(err, 'No se pudieron cargar los roles del usuario');
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  asignarRol(): void {
+    const sisuId = this.selectedUsuarioId;
+    if (!sisuId || this.rolSeleccionado === null) return;
+    this.aplicarCambioRol(sisuId, this.rolesService.asignar(sisuId, this.rolSeleccionado), 'No se pudo asignar el rol');
+  }
+
+  /** S2: removing a role keeps the direct permissions; the dialog says so and counts the items only that role gave. */
+  retirarRol(rol: RolDeUsuario): void {
+    const sisuId = this.selectedUsuarioId;
+    if (!sisuId) return;
+    const exclusivos = rol.activo
+      ? this.filasEfectivas().filter(f => !f.directo && f.rolesActivos.length === 1 && f.rolesActivos[0] === rol.id).length
+      : 0;
+    const perdida = exclusivos
+      ? ` Dejará de ver ${plural(exclusivos, 'ítem')} que solo le daba este rol desde su próximo inicio de sesión o consulta de menú.`
+      : ' Ningún ítem depende solo de este rol.';
+    this.confirmationService.confirm({
+      header: 'Retirar rol',
+      message: `¿Seguro que desea retirar el rol «${rol.nombre}» a ${this.usuarioSeleccionadoNombre}?${perdida} Sus permisos directos se mantienen.`,
+      icon: 'pi pi-exclamation-triangle',
+      acceptLabel: 'Retirar rol',
+      rejectLabel: 'Cancelar',
+      acceptButtonStyleClass: 'p-button-danger',
+      rejectButtonStyleClass: 'p-button-secondary p-button-text',
+      accept: () => this.aplicarCambioRol(sisuId, this.rolesService.retirar(sisuId, rol.id), 'No se pudo retirar el rol')
+    });
+  }
+
+  private aplicarCambioRol(sisuId: number, cambio: Observable<RolRespuesta>, porDefecto: string): void {
+    this.rolesProcesando = true;
+    this.rolesError = '';
+    this.rolesExito = '';
+    cambio.subscribe({
+      next: respuesta => {
+        this.rolesProcesando = false;
+        this.rolesExito = respuesta?.message ?? '';
+        this.rolSeleccionado = null;
+        this.recargarRolesUsuario(sisuId);
+      },
+      error: (err: unknown) => {
+        this.rolesProcesando = false;
+        this.rolesError = mensajeErrorRoles(err, porDefecto);
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  /** After an assignment or removal: the user's roles again, the effective view, and the Usuarios chips. */
+  private recargarRolesUsuario(sisuId: number): void {
+    this.rolesService.rolesDeUsuario(sisuId).subscribe({
+      next: roles => {
+        if (sisuId !== this.selectedUsuarioId) return;
+        this.rolesUsuario = roles ?? [];
+        this.recalcularRoles();
+        this.rolesCambiados.emit({ sisuId, roles: this.rolesUsuario });
+        this.cdr.detectChanges();
+      },
+      error: (err: unknown) => {
+        this.rolesError = mensajeErrorRoles(err, 'No se pudieron recargar los roles del usuario');
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  /** RF-F1-8: effective menu = active roles + SAVED direct permissions (what the server grants right now). */
+  private recalcularRoles(): void {
+    const porRol = menuEfectivo(this.catalogoRoles, this.rolesUsuario, [], null);
+    this.rolesPorItem = new Map(porRol.sistemas.flatMap(s => s.grupos.flatMap(g => g.filas)).map(f => [
+      f.id,
+      this.rolesUsuario.filter(r => f.rolesActivos.includes(r.id)).map(r => r.nombre)
+    ]));
+    this.efectivo = menuEfectivo(this.catalogoRoles, this.rolesUsuario, [...this.loadedIds], this.sistemasAsignados);
+  }
+
+  private filasEfectivas(): FilaEfectiva[] {
+    return this.efectivo.sistemas.flatMap(s => s.grupos.flatMap(g => g.filas));
   }
 
   private toggleNodos(nodos: PermisoMenuNode[]): void {

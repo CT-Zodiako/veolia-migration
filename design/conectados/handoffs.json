@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "chosen": "03-tarjeta-panel-lateral.html",
+  "handoffs": {
+    "03-tarjeta-panel-lateral.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-11-28T14:02:24.851Z",
+      "startedAt": "2026-11-28T14:02:49.986Z",
+      "implementedAt": "2026-11-28T22:47:16.306Z",
+      "feature": "odd/tasks/conectados.md",
+      "note": "Conectados ahora implementado y probado con dos sesiones (superadmin + soporte): tarjeta, panel lateral, Vos, activos/inactivos",
+      "previewUrl": "http://localhost:4200/panel"
+    }
+  }
+}
