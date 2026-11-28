@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { CommonPrimeNgModules } from '../../shared/primeng-imports';
 import { LogAccesoFila, LogsAccesoFiltro, LogsAccesoService } from '../../services/logs-acceso.service';
 import { descargarArchivo, mensajeDeErrorBlob } from '../../services/descarga-archivo';
+import { etiquetaEventoAcceso } from '../superadmin-panel/superadmin-panel.util';
 
 const SIN_FILTROS: LogsAccesoFiltro = { desde: '', hasta: '', usuario: '', resultado: '' };
 
@@ -124,7 +125,8 @@ export class LogsAccesoComponent implements OnInit, OnDestroy {
   }
 
   etiquetaEvento(evento: string): string {
-    return evento === 'LOGIN' ? 'Inicio de sesión' : evento === 'LOGOUT' ? 'Cierre de sesión' : evento;
+    // This screen keeps its own wording for LOGIN / LOGOUT; every other event uses the shared labels.
+    return evento === 'LOGIN' ? 'Inicio de sesión' : evento === 'LOGOUT' ? 'Cierre de sesión' : etiquetaEventoAcceso(evento);
   }
 
   private cargar(pagina: number): void {

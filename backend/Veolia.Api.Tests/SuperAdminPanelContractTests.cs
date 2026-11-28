@@ -515,6 +515,42 @@ public sealed class SuperAdminPanelContractTests(AuthApiSmokeFactory factory) : 
         Assert.Equal(esperado, body.GetProperty("eventos").EnumerateArray().Select(e => e.GetProperty("fuente").GetString()!).ToArray());
     }
 
+    // conectados L11: "Actividad reciente" shows every access event code as a Spanish label, never the raw code;
+    // an unknown code is still readable (words, not the stored code).
+    [Theory]
+    [InlineData("LOGIN", "Ingreso")]
+    [InlineData("LOGOUT", "Salida")]
+    [InlineData("SEGUNDO_FACTOR", "Código de doble factor")]
+    [InlineData("SEGUNDO_FACTOR_ACTIVADO", "Doble factor activado")]
+    [InlineData("SEGUNDO_FACTOR_DESACTIVADO", "Doble factor desactivado")]
+    [InlineData("SEGUNDO_FACTOR_RESTABLECIDO", "Doble factor restablecido")]
+    [InlineData("CODIGOS_REGENERADOS", "Códigos de recuperación regenerados")]
+    [InlineData("CODIGO_RECUPERACION", "Código de recuperación usado")]
+    [InlineData("BLOQUEO_SEGUNDO_FACTOR", "Bloqueo por códigos fallidos")]
+    [InlineData("EVENTO_NUEVO", "Evento nuevo")]
+    public async Task Actividad_LabelsEveryAccessEvent(string evento, string etiqueta)
+    {
+        var (client, panel) = Build();
+        panel.Actividad = new PanelActividadDatos(
+            [new PanelEventoAcceso(1, Ahora.AddMinutes(-1), evento, "EXITOSO", null, 1, "a@b.c", false, 1, null, null)], 1, [], 0);
+
+        var body = await ReadJsonAsync(await GetAsync(client, Base + "/actividad?desde=2026-11-26&hasta=2026-11-26", SuperAdminToken));
+
+        var e = body.GetProperty("eventos")[0];
+        Assert.Equal((evento, etiqueta), (e.GetProperty("tipo").GetString(), e.GetProperty("tipoEtiqueta").GetString()));
+    }
+
+    // One source of labels: every event the log accepts has its own label (none falls back to the generic text).
+    [Fact]
+    public void EveryKnownAccessEvent_HasItsOwnLabel()
+    {
+        Assert.Equal(
+            ["Ingreso", "Salida", "Código de doble factor", "Doble factor activado", "Doble factor desactivado", "Doble factor restablecido",
+             "Códigos de recuperación regenerados", "Código de recuperación usado", "Bloqueo por códigos fallidos"],
+            LogAccesoEventos.Todos.Select(LogAccesoEventos.Etiqueta));
+        Assert.Equal("Evento", LogAccesoEventos.Etiqueta(""));
+    }
+
     // ---------- T2b: degraded flag and stable JSON contract ----------
 
     // A missing security script gives zeros: "degradado" tells them from real zeros on every route.

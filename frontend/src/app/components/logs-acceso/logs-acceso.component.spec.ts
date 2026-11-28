@@ -231,6 +231,28 @@ describe('LogsAccesoComponent', () => {
     expect(component.accesoDenegado).toBe(false);
   });
 
+  // conectados L11: second-factor events show a Spanish label; LOGIN / LOGOUT keep this screen's wording.
+  it('labels every access event in Spanish, never with the raw code', () => {
+    const fila = (id: number, evento: string): LogAccesoFila => ({ ...FILAS[1], id, evento });
+    const { texts } = setup({
+      consultar: vi.fn(() => of({ filas: [fila(3, 'SEGUNDO_FACTOR_ACTIVADO'), fila(2, 'CODIGO_RECUPERACION'), fila(1, 'EVENTO_NUEVO')], total: 3, pagina: 1, tamanoPagina: 10 }))
+    });
+
+    const filas = texts('tbody tr');
+    expect(filas[0]).toContain('Doble factor activado');
+    expect(filas[1]).toContain('Código de recuperación usado');
+    expect(filas[2]).toContain('Evento nuevo');
+    expect(filas.join(' ')).not.toMatch(/SEGUNDO_FACTOR_ACTIVADO|CODIGO_RECUPERACION|EVENTO_NUEVO/);
+  });
+
+  it('keeps "Inicio de sesión" and "Cierre de sesión" for LOGIN and LOGOUT', () => {
+    const { component } = setup();
+
+    expect(component.etiquetaEvento('LOGIN')).toBe('Inicio de sesión');
+    expect(component.etiquetaEvento('LOGOUT')).toBe('Cierre de sesión');
+    expect(component.etiquetaEvento('BLOQUEO_SEGUNDO_FACTOR')).toBe('Bloqueo por códigos fallidos');
+  });
+
   it('labels results from the same options the filter offers', () => {
     const { component } = setup();
 

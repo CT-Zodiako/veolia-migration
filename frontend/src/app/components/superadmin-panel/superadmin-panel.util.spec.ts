@@ -1,6 +1,7 @@
 import {
   construirMapa,
   esValorOculto,
+  etiquetaEventoAcceso,
   etiquetaRango,
   fCorta,
   fLarga,
@@ -164,6 +165,27 @@ describe('texts', () => {
     expect(hace('2026-11-26T09:30:00', ahora)).toBe('hace 1 hora');
     expect(hace('2026-11-25T17:05:00', ahora)).toBe('ayer, 17:05');
     expect(hace('2026-11-16T09:03:00', ahora)).toBe('lun 16 nov, 09:03');
+  });
+
+  // conectados L11: every access event code (LogAccesoEventos) has a Spanish label; unknown codes stay readable.
+  it.each([
+    ['LOGIN', 'Ingreso'],
+    ['LOGOUT', 'Salida'],
+    ['SEGUNDO_FACTOR', 'Código de doble factor'],
+    ['SEGUNDO_FACTOR_ACTIVADO', 'Doble factor activado'],
+    ['SEGUNDO_FACTOR_DESACTIVADO', 'Doble factor desactivado'],
+    ['SEGUNDO_FACTOR_RESTABLECIDO', 'Doble factor restablecido'],
+    ['CODIGOS_REGENERADOS', 'Códigos de recuperación regenerados'],
+    ['CODIGO_RECUPERACION', 'Código de recuperación usado'],
+    ['BLOQUEO_SEGUNDO_FACTOR', 'Bloqueo por códigos fallidos']
+  ])('labels the access event %s as "%s"', (evento, etiqueta) => {
+    expect(etiquetaEventoAcceso(evento)).toBe(etiqueta);
+  });
+
+  it('labels an unknown access event in readable words, never the raw code', () => {
+    expect(etiquetaEventoAcceso('EVENTO_NUEVO')).toBe('Evento nuevo');
+    expect(etiquetaEventoAcceso('')).toBe('Evento');
+    expect(etiquetaEventoAcceso(null)).toBe('Evento');
   });
 
   it('hides password values whatever the stored value', () => {

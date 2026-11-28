@@ -421,10 +421,7 @@ public class PanelController(
 
     private static (OrdenEvento Orden, PanelEventoResponse Respuesta) Evento(PanelEventoAcceso e)
     {
-        var etiqueta = e.Resultado == LogAccesoResultados.Fallido ? "Intento fallido"
-            : e.Evento == LogAccesoEventos.Login ? "Ingreso"
-            : e.Evento == LogAccesoEventos.Logout ? "Salida"
-            : e.Evento;
+        var etiqueta = e.Resultado == LogAccesoResultados.Fallido ? "Intento fallido" : LogAccesoEventos.Etiqueta(e.Evento);
         return (new OrdenEvento(e.Fecha, 0, e.Id), new PanelEventoResponse(
             fuente: "acceso",
             id: e.Id,

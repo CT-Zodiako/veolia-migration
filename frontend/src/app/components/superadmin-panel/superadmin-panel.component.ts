@@ -41,6 +41,7 @@ import {
   diaSemana,
   dos,
   esValorOculto,
+  etiquetaEventoAcceso,
   etiquetaRango,
   fCorta,
   fCortaSinAnio,
@@ -598,7 +599,7 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
   }
 
   etiquetaEventoLista(f: LogAccesoFila): string {
-    return f.evento === 'LOGIN' ? 'Ingreso' : f.evento === 'LOGOUT' ? 'Salida' : f.evento;
+    return etiquetaEventoAcceso(f.evento);
   }
 
   nFallidos(n: number): string {

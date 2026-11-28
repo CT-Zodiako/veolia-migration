@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { SuperadminPanelComponent } from './superadmin-panel.component';
+import { LogAccesoFila } from '../../services/logs-acceso.service';
 import {
   PanelActividad,
   PanelCalendario,
@@ -351,6 +352,17 @@ describe('SuperadminPanelComponent', () => {
     expect(el.querySelectorAll('.kpi-cards article')).toHaveLength(4);
     TestBed.resetTestingModule();
     expect(setup().texto('.aviso-degradado')).toBe('');
+  });
+
+  // conectados L11: the access list labels second-factor events in Spanish, not with the stored code.
+  it('labels every access event of the list in Spanish', () => {
+    const { component } = setup();
+    const fila = (evento: string) => ({ evento } as LogAccesoFila);
+    expect(component.etiquetaEventoLista(fila('LOGIN'))).toBe('Ingreso');
+    expect(component.etiquetaEventoLista(fila('LOGOUT'))).toBe('Salida');
+    expect(component.etiquetaEventoLista(fila('SEGUNDO_FACTOR_ACTIVADO'))).toBe('Doble factor activado');
+    expect(component.etiquetaEventoLista(fila('BLOQUEO_SEGUNDO_FACTOR'))).toBe('Bloqueo por códigos fallidos');
+    expect(component.etiquetaEventoLista(fila('EVENTO_NUEVO'))).toBe('Evento nuevo');
   });
 
   it('shows only the server denial for a non-superadmin (403)', () => {

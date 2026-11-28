@@ -215,6 +215,30 @@ export function esValorOculto(fila: { tipo: string; campo: string | null }): boo
   return fila.tipo === 'CLAVE_CAMBIADA' || fila.tipo === 'CLAVE_RESTABLECIDA' || (fila.campo ?? '').toLowerCase() === 'contraseña';
 }
 
+/**
+ * Spanish labels of the access events (backend LogAccesoEventos.Etiqueta, which labels the panel feed's tipoEtiqueta;
+ * the access-list rows carry only the code). odd/tasks/conectados.md L11.
+ */
+const ETIQUETAS_EVENTO_ACCESO: Readonly<Record<string, string>> = {
+  LOGIN: 'Ingreso',
+  LOGOUT: 'Salida',
+  SEGUNDO_FACTOR: 'Código de doble factor',
+  SEGUNDO_FACTOR_ACTIVADO: 'Doble factor activado',
+  SEGUNDO_FACTOR_DESACTIVADO: 'Doble factor desactivado',
+  SEGUNDO_FACTOR_RESTABLECIDO: 'Doble factor restablecido',
+  CODIGOS_REGENERADOS: 'Códigos de recuperación regenerados',
+  CODIGO_RECUPERACION: 'Código de recuperación usado',
+  BLOQUEO_SEGUNDO_FACTOR: 'Bloqueo por códigos fallidos'
+};
+
+/** Label of an access event; an unknown code is shown in words ("EVENTO_NUEVO" -> "Evento nuevo"), never raw. */
+export function etiquetaEventoAcceso(evento: string | null | undefined): string {
+  const codigo = evento ?? '';
+  if (Object.prototype.hasOwnProperty.call(ETIQUETAS_EVENTO_ACCESO, codigo)) return ETIQUETAS_EVENTO_ACCESO[codigo];
+  const texto = codigo.split(/[_\s]+/).filter(Boolean).join(' ').toLowerCase();
+  return texto ? texto.charAt(0).toUpperCase() + texto.slice(1) : 'Evento';
+}
+
 // ---------- heatmap (S3) ----------
 
 export interface CeldaMapa {

@@ -27,6 +27,30 @@ public static class LogAccesoEventos
 
     /// <summary>Every event the log filter accepts (declared after <see cref="SegundoFactorTodos"/>: static initialization order).</summary>
     public static readonly IReadOnlyList<string> Todos = [Login, Logout, .. SegundoFactorTodos];
+
+    /// <summary>
+    /// Short Spanish label for screens (odd/tasks/conectados.md L11). An unknown code is never shown raw: its words are
+    /// shown in sentence case ("EVENTO_NUEVO" -> "Evento nuevo"); an empty code reads "Evento".
+    /// </summary>
+    public static string Etiqueta(string? evento) => evento switch
+    {
+        Login => "Ingreso",
+        Logout => "Salida",
+        SegundoFactor => "Código de doble factor",
+        SegundoFactorActivado => "Doble factor activado",
+        SegundoFactorDesactivado => "Doble factor desactivado",
+        SegundoFactorRestablecido => "Doble factor restablecido",
+        CodigosRegenerados => "Códigos de recuperación regenerados",
+        CodigoRecuperacion => "Código de recuperación usado",
+        BloqueoSegundoFactor => "Bloqueo por códigos fallidos",
+        _ => Legible(evento)
+    };
+
+    private static string Legible(string? codigo)
+    {
+        var texto = string.Join(' ', (codigo ?? string.Empty).Split(['_', ' '], StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
+        return texto.Length == 0 ? "Evento" : char.ToUpperInvariant(texto[0]) + texto[1..];
+    }
 }
 
 /// <summary>AUGE_LOGACCESO.LOAC_RESULTADO (CHECK constraint EXITOSO | FALLIDO).</summary>
