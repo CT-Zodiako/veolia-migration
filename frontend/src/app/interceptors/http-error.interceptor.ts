@@ -80,12 +80,14 @@ const TOKEN_AUSENTE = 'No existe token de verificacion';
 // odd/tasks/seguridad.md T4b): la sesión sigue y el error llega a la pantalla con su mensaje.
 // Se excluyen los endpoints públicos de auth (login, sistemas por correo):
 // un 401 ahí es "credenciales inválidas", no sesión expirada.
+// Tampoco los pasos del doble factor (odd/tasks/doble-factor.md T6): su 401 es PASO_VENCIDO, el paso
+// pendiente del login venció; no hay sesión que cerrar y la pantalla de login muestra el mensaje.
 function esErrorDeAutenticacion(error: { status?: number; error?: { message?: unknown } }, url: string): boolean {
   const sesionInvalida = error.status === 401 || (error.status === 403 && error.error?.message === TOKEN_AUSENTE);
   if (!sesionInvalida) {
     return false;
   }
-  return !url.includes('/auth/login') && !url.includes('/auth/getSistemasByCorreo');
+  return !url.includes('/auth/login') && !url.includes('/auth/getSistemasByCorreo') && !url.includes('/auth/segundoFactor/');
 }
 
 // Solo claves de sesión: no borrar tema oscuro, presets de tablas ni

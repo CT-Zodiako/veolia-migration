@@ -1,13 +1,23 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpHeaders } from '@angular/common/http';
 import { environment } from '../../environments/environment';
 import { Observable, Subject, tap, catchError, throwError, map } from 'rxjs';
 import { AuthState } from '../state';
+import { EXPECTED_ERROR_STATUSES } from '../interceptors/http-context.tokens';
+import { PasoSegundoFactor } from './segundo-factor.service';
 
 export interface LoginRequest {
   correo: string;
   pass: string;
   idSistema: number;
+  /** odd/tasks/doble-factor.md T4/T6: single-use proof returned by the second-factor step. */
+  segundoFactorToken?: string;
+}
+
+/** validate-credentials (T4): the systems plus the pending second-factor step; null when the API sent none. */
+export interface ValidacionCredenciales {
+  sistemas: Sistema[];
+  segundoFactor: PasoSegundoFactor | null;
 }
 
 export interface LoginResponse {
@@ -132,9 +142,15 @@ export class AuthService {
     return this.http.get<Sistema[]>(`${this.baseUrl}/getSistemasByCorreo?correo=${correo}`);
   }
 
-  validateCredentials(correo: string, pass: string): Observable<Sistema[]> {
-    return this.http.post<Sistema[] | { data?: Sistema[] }>(`${this.baseUrl}/validate-credentials`, { correo, pass }).pipe(
-      map(response => Array.isArray(response) ? response : (Array.isArray(response.data) ? response.data : []))
+  validateCredentials(correo: string, pass: string): Observable<ValidacionCredenciales> {
+    type Respuesta = Sistema[] | { sistemas?: Sistema[]; data?: Sistema[]; segundoFactor?: PasoSegundoFactor | null };
+    return this.http.post<Respuesta>(`${this.baseUrl}/validate-credentials`, { correo, pass }).pipe(
+      map(response => {
+        if (Array.isArray(response)) return { sistemas: response, segundoFactor: null };
+        const sistemas = Array.isArray(response?.sistemas) ? response.sistemas : (Array.isArray(response?.data) ? response.data : []);
+        const paso = response?.segundoFactor;
+        return { sistemas, segundoFactor: paso && typeof paso.token === 'string' && paso.token ? paso : null };
+      })
     );
   }
 
@@ -142,7 +158,10 @@ export class AuthService {
     this.authState.setLoading(true);
     this.authState.setError(null);
 
-    return this.http.post<LoginResponse>(`${this.baseUrl}/login`, request).pipe(
+    // 401 (wrong password or SEGUNDO_FACTOR_REQUERIDO) and 404 (inactive user) are shown inline by the login
+    // screen, which needs the status and body (codigo); the error interceptor must not toast nor replace them.
+    const context = new HttpContext().set(EXPECTED_ERROR_STATUSES, [401, 404]);
+    return this.http.post<LoginResponse>(`${this.baseUrl}/login`, request, { context }).pipe(
       tap(response => {
         this.authState.setLoading(false);
         if (response.auth_token) {

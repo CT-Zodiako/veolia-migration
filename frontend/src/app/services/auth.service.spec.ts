@@ -1,9 +1,12 @@
-import { provideHttpClient } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
 import { environment } from '../../environments/environment';
 import { AuthState } from '../state';
 import { AuthService } from './auth.service';
+import { httpErrorInterceptor } from '../interceptors/http-error.interceptor';
+import { NotificationService } from './notification.service';
 
 // F6 Perfil Superadmin (odd/tasks/seguridad.md T1, S1): the login response carries the additive
 // usuario.esSuperAdmin flag so later screens can show superadmin-only menus. It only drives the UI;
@@ -86,5 +89,94 @@ describe('AuthService superadmin flag', () => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
 
     expect(TestBed.inject(AuthService).isSuperAdmin()).toBe(false);
+  });
+});
+
+// odd/tasks/doble-factor.md T6 over the T4 contract (L14): validate-credentials answers {sistemas, segundoFactor}
+// and POST login carries the second-factor proof; its 401 SEGUNDO_FACTOR_REQUERIDO reaches the login screen with
+// the body (no toast, no session end) so the screen shows the server message.
+describe('AuthService second-factor login contract', () => {
+  const base = `${environment.apiBaseUrl}/api/v1/auth`;
+
+  function setupConInterceptor() {
+    localStorage.clear();
+    const notification = { error: vi.fn(), success: vi.fn(), warn: vi.fn() };
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        provideHttpClient(withInterceptors([httpErrorInterceptor])),
+        provideHttpClientTesting(),
+        { provide: NotificationService, useValue: notification }
+      ]
+    });
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    return { service: TestBed.inject(AuthService), backend: TestBed.inject(HttpTestingController), notification, navigate };
+  }
+
+  afterEach(() => localStorage.clear());
+
+  it('returns the systems and the pending second-factor step from validate-credentials', () => {
+    const { service, backend } = setupConInterceptor();
+    let r: unknown;
+    service.validateCredentials('ana@veolia.com', 'x').subscribe(v => (r = v));
+    const req = backend.expectOne(`${base}/validate-credentials`);
+    expect(req.request.body).toEqual({ correo: 'ana@veolia.com', pass: 'x' });
+    req.flush({
+      sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }],
+      segundoFactor: { token: 'paso', estado: 'ACTIVO', requiereEnrolamiento: false, expiraEnSegundos: 300 }
+    });
+    expect(r).toEqual({
+      sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }],
+      segundoFactor: { token: 'paso', estado: 'ACTIVO', requiereEnrolamiento: false, expiraEnSegundos: 300 }
+    });
+  });
+
+  it('reports a missing second-factor step as null (the login screen then refuses to continue)', () => {
+    const { service, backend } = setupConInterceptor();
+    let r: unknown;
+    service.validateCredentials('ana@veolia.com', 'x').subscribe(v => (r = v));
+    backend.expectOne(`${base}/validate-credentials`).flush([{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }]);
+    expect(r).toEqual({ sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }], segundoFactor: null });
+  });
+
+  it('sends the proof in POST login', () => {
+    const { service, backend } = setupConInterceptor();
+    service.login({ correo: 'ana@veolia.com', pass: 'x', idSistema: 1, segundoFactorToken: 'prueba' }).subscribe();
+    const req = backend.expectOne(`${base}/login`);
+    expect(req.request.body).toEqual({ correo: 'ana@veolia.com', pass: 'x', idSistema: 1, segundoFactorToken: 'prueba' });
+    req.flush({ status: 200, message: 'OK', usuario: { SISU_ID: 9 }, auth_token: 't', sistema: { SIST_ID: 1 } });
+  });
+
+  it('hands a login 404 (inactive user) to the screen with its status, without toast', () => {
+    const { service, backend, notification } = setupConInterceptor();
+    let recibido: unknown;
+    service.login({ correo: 'ana@veolia.com', pass: 'x', idSistema: 1, segundoFactorToken: 'p' }).subscribe({ error: e => (recibido = e) });
+    backend.expectOne(`${base}/login`).flush({ status: 404, message: 'Usuario no existe o inactivo' }, { status: 404, statusText: 'x' });
+
+    expect((recibido as HttpErrorResponse).status).toBe(404);
+    expect(notification.error).not.toHaveBeenCalled();
+  });
+
+  it('still toasts a login server error (500) like every other request', () => {
+    const { service, backend, notification } = setupConInterceptor();
+    service.login({ correo: 'ana@veolia.com', pass: 'x', idSistema: 1, segundoFactorToken: 'p' }).subscribe({ error: () => undefined });
+    backend.expectOne(`${base}/login`).flush({ status: 500, message: 'Error de autenticación' }, { status: 500, statusText: 'x' });
+
+    expect(notification.error).toHaveBeenCalledWith('Error de autenticación');
+  });
+
+  it('hands the 401 SEGUNDO_FACTOR_REQUERIDO body to the screen without toast or session end', () => {
+    const { service, backend, notification, navigate } = setupConInterceptor();
+    localStorage.setItem('jwtOken', 'otra-sesion');
+    let recibido: unknown;
+    service.login({ correo: 'ana@veolia.com', pass: 'x', idSistema: 1, segundoFactorToken: 'vencida' }).subscribe({ error: e => (recibido = e) });
+    const body = { status: 401, message: 'Complete la verificación en dos pasos para iniciar sesión.', codigo: 'SEGUNDO_FACTOR_REQUERIDO' };
+    backend.expectOne(`${base}/login`).flush(body, { status: 401, statusText: 'x' });
+
+    expect(recibido).toBeInstanceOf(HttpErrorResponse);
+    expect((recibido as HttpErrorResponse).error).toEqual(body);
+    expect(notification.error).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(localStorage.getItem('jwtOken')).toBe('otra-sesion');
   });
 });

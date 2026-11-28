@@ -187,6 +187,20 @@ describe('httpErrorInterceptor', () => {
       expect(received).toBeDefined();
     });
 
+    // odd/tasks/doble-factor.md T6 (T4 contract): a 401 of a second-factor step is an expired pending step
+    // (PASO_VENCIDO), never a session end — even when an old session token is still stored.
+    it.each([
+      '/api/v1/auth/segundoFactor/verificar',
+      '/api/v1/auth/segundoFactor/recuperacion',
+      '/api/v1/auth/segundoFactor/enrolamiento/confirmar',
+      '/api/v1/auth/segundoFactor/estado'
+    ])('keeps the session and does not navigate on a 401 from %s', (url) => {
+      const { navigate, sesion } = deny(url, 401, { status: 401, message: 'La verificación venció. Vuelva a ingresar su contraseña.', codigo: 'PASO_VENCIDO' });
+
+      expect(sesion).toBe('tok');
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
     it('keeps /auth/login 401s as invalid credentials, not a session end', () => {
       const { navigate, sesion, notification } = deny('/api/v1/auth/login', 401, { message: 'Correo o contraseña inválida' });
 
