@@ -102,10 +102,21 @@ LEFT JOIN AUGE_ROLMENU rm ON rm.ROL_ID = r.ROL_ID
 WHERE ur.SISU_ID = :sisuId
 ORDER BY UPPER(r.ROL_NOMBRE), r.ROL_ID, rm.MENU_ID";
 
+    // T3b (L16): the chips of the Usuarios "Roles" column for every user in one statement instead of one request per
+    // user. No input, so no literal and no bind: AUGE_USUAROL read in its key order (PK_AUGE_USUAROL, SISU_ID first),
+    // AUGE_ROL by PK_AUGE_ROL (the optimizer may drive from AUGE_ROL through IX_USRO_ROL instead).
+    public const string RolesPorUsuarioSql = @"
+SELECT ur.SISU_ID, r.ROL_ID, r.ROL_NOMBRE, r.ROL_ESTADO
+FROM AUGE_USUAROL ur
+INNER JOIN AUGE_ROL r ON r.ROL_ID = ur.ROL_ID
+ORDER BY ur.SISU_ID, UPPER(r.ROL_NOMBRE), r.ROL_ID";
+
     // ORA-00001 on UX_ROL_NOMBRE (a concurrent create/rename won the name); ORA-02292 on FK_USRO_ROL (a user was
-    // assigned meanwhile).
+    // assigned meanwhile). T3b (L11): ORA-00001 on any other constraint (PK_AUGE_ROL with the sequence behind the
+    // data, PK_AUGE_ROLMENU...) is not a duplicate name: it is logged and propagated.
     private const int UnicoOraCode = 1;
     private const int HijosOraCode = 2292;
+    public const string NombreUnicoConstraint = "UX_ROL_NOMBRE";
 
     public async Task<IReadOnlyList<RolResumen>> ListarAsync(CancellationToken cancellationToken)
     {
@@ -157,7 +168,13 @@ ORDER BY UPPER(r.ROL_NOMBRE), r.ROL_ID, rm.MENU_ID";
         }
         catch (OracleException ex) when (ex.Number == UnicoOraCode)
         {
-            return new RolCambio(RolResultado.NombreDuplicado);
+            if (EsNombreDuplicado(ex))
+            {
+                return new RolCambio(RolResultado.NombreDuplicado);
+            }
+
+            RegistrarUnicoInesperado(ex, "crear", null);
+            throw;
         }
     }
 
@@ -241,7 +258,13 @@ ORDER BY UPPER(r.ROL_NOMBRE), r.ROL_ID, rm.MENU_ID";
         }
         catch (OracleException ex) when (ex.Number == UnicoOraCode)
         {
-            return new RolCambio(RolResultado.NombreDuplicado, RolId: rolId);
+            if (EsNombreDuplicado(ex))
+            {
+                return new RolCambio(RolResultado.NombreDuplicado, RolId: rolId);
+            }
+
+            RegistrarUnicoInesperado(ex, "editar", rolId);
+            throw;
         }
     }
 
@@ -337,6 +360,24 @@ ORDER BY UPPER(r.ROL_NOMBRE), r.ROL_ID, rm.MENU_ID";
             .ToList();
     }
 
+    public async Task<IReadOnlyList<UsuarioConRoles>> RolesPorUsuarioAsync(CancellationToken cancellationToken)
+    {
+        using var connection = await OpenConnectionAsync(cancellationToken);
+        var rows = await connection.QueryAsync(new CommandDefinition(RolesPorUsuarioSql, cancellationToken: cancellationToken));
+
+        // The rows come ordered by SISU_ID and role name; GroupBy keeps that order.
+        return rows
+            .Select(row => (IDictionary<string, object?>)row)
+            .GroupBy(values => Convert.ToInt64(values["SISU_ID"]))
+            .Select(usuario => new UsuarioConRoles(usuario.Key, usuario
+                .Select(values => new RolChip(
+                    Convert.ToInt64(values["ROL_ID"]),
+                    Convert.ToString(values["ROL_NOMBRE"]) ?? string.Empty,
+                    Convert.ToInt32(values["ROL_ESTADO"]) == 1))
+                .ToList()))
+            .ToList();
+    }
+
     public Task<RolCambio> AsignarAsync(long sisuId, long rolId, long actorSisuId, CancellationToken cancellationToken)
         => CambiarAsignacionAsync(sisuId, rolId, actorSisuId, asignar: true, cancellationToken);
 
@@ -397,6 +438,15 @@ ORDER BY UPPER(r.ROL_NOMBRE), r.ROL_ID, rm.MENU_ID";
         transaction.Commit();
         return new RolCambio(RolResultado.Aplicado, RolId: rolId);
     }
+
+    /// <summary>ORA-00001 names the violated constraint ("unique constraint (TARIFICADOR.UX_ROL_NOMBRE) violated").</summary>
+    private static bool EsNombreDuplicado(OracleException ex)
+        => ex.Message.Contains(NombreUnicoConstraint, StringComparison.OrdinalIgnoreCase);
+
+    private void RegistrarUnicoInesperado(OracleException ex, string operacion, long? rolId)
+        => logger.LogError(ex,
+            "ORA-00001 al {Operacion} el rol {RolId}: la restricción violada no es " + NombreUnicoConstraint + " ({Mensaje}); se propaga el error y la transacción se revierte.",
+            operacion, rolId?.ToString() ?? "nuevo", ex.Message);
 
     private static async Task<bool> NombreOcupadoAsync(IDbConnection connection, IDbTransaction transaction, string nombre, long rolId, CancellationToken cancellationToken)
         => await connection.ExecuteScalarAsync<long>(new CommandDefinition(NombreOcupadoSql, new { nombre, rolId }, transaction, cancellationToken: cancellationToken)) > 0;

@@ -81,13 +81,14 @@ public sealed class RolesRepositoryTests
         AssertTodoEnLaTransaccion(db, commit: false);
     }
 
-    // A concurrent create with the same name loses on the unique index (ORA-00001): same answer, rolled back.
+    // A concurrent create with the same name loses on the unique index (ORA-00001 on UX_ROL_NOMBRE): same answer,
+    // rolled back. T3b: another unique constraint is not a duplicate name (RolesT3bRepositoryTests).
     [Fact]
     public async Task Crear_UniqueIndexRace_IsADuplicateName()
     {
         var db = new AudRecConnection
         {
-            FailWith = sql => sql.StartsWith("INSERT INTO AUGE_ROL ", StringComparison.Ordinal) ? SuperAdminRepositoryFailClosedTests.MakeOra(1) : null
+            FailWith = sql => sql.StartsWith("INSERT INTO AUGE_ROL ", StringComparison.Ordinal) ? RolesT3bRepositoryTests.Ora(1, RolesT3bRepositoryTests.UxRolNombre) : null
         }.Responder("SAUGE_ROL.NEXTVAL", Ids("NEXTVAL", 7));
 
         var result = await Repo(db).CrearAsync(new RolDatos("Analistas", null, []), Actor, default);

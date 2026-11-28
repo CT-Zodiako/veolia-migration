@@ -93,6 +93,20 @@ describe('RolesService', () => {
     expect(roles).toEqual(['Consulta SUI']);
   });
 
+  // T3b (L16): the chips of the Usuarios "Roles" column come from one request for every user.
+  it('reads the roles of every user in one request (GET roles/usuarios), keeping the error body', () => {
+    const { service, http } = setup();
+    let leidos: Array<[number, string[]]> = [];
+    service.rolesPorUsuario().subscribe((u) => (leidos = u.map((x) => [x.sisuId, x.roles.map((r) => `${r.id}:${r.nombre}:${r.activo}`)])));
+
+    const lista = http.expectOne(`${BASE}/usuarios`);
+    expect(lista.request.method).toBe('GET');
+    expect(lista.request.context.get(KEEP_ERROR_BODY)).toBe(true);
+    lista.flush([{ sisuId: 15, roles: [{ id: 3, nombre: 'Consulta SUI', activo: true }, { id: 9, nombre: 'Histórico', activo: false }] }]);
+
+    expect(leidos).toEqual([[15, ['3:Consulta SUI:true', '9:Histórico:false']]]);
+  });
+
   it('passes the server message of a rejection (409 duplicate) to the subscriber', () => {
     const { service, http } = setup();
     let mensaje = '';

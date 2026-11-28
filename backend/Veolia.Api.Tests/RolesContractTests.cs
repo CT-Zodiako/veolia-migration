@@ -31,6 +31,7 @@ public sealed class RolesContractTests(AuthApiSmokeFactory factory) : IClassFixt
         { "POST", $"{Base}/7/desactivar", null, "CambiarEstado:7:False" },
         { "POST", $"{Base}/7/reactivar", null, "CambiarEstado:7:True" },
         { "DELETE", $"{Base}/7", null, "Eliminar:7" },
+        { "GET", $"{Base}/usuarios", null, "RolesPorUsuario" },
         { "GET", $"{Base}/usuarios/{Otro}", null, $"RolesDeUsuario:{Otro}" },
         { "POST", $"{Base}/usuarios/{Otro}/asignar", "{\"rolId\":7}", $"Asignar:{Otro}:7" },
         { "POST", $"{Base}/usuarios/{Otro}/retirar", "{\"rolId\":7}", $"Retirar:{Otro}:7" }

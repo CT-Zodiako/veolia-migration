@@ -10,8 +10,7 @@ import { AsignacionSistemaComponent } from './asignacion-sistema/asignacion-sist
 import { ApsxUsuarioComponent } from './apsx-usuario/apsx-usuario.component';
 import { POLITICA_CLAVE_POR_DEFECTO, PoliticaClave, PoliticaClaveService, mensajeRechazoClave } from '../../services/politica-clave.service';
 import { PasswordStrengthComponent } from '../shared/password-strength.component';
-import { from, map, mergeMap, catchError, of } from 'rxjs';
-import { RolDeUsuario, RolesService } from '../../services/roles.service';
+import { RolChip, RolesService } from '../../services/roles.service';
 import {
   EstadoSegundoFactor, EtiquetaSegundoFactor, MOTIVO_SIN_SEGUNDO_FACTOR, SegundoFactorUsuario, UsuariosService, etiquetaSegundoFactor
 } from '../../services/usuarios.service';
@@ -19,8 +18,6 @@ import {
 // odd/tasks/doble-factor.md T5/T6 (S7): reasons of a disabled "Restablecer doble factor".
 const MOTIVO_PROPIA_CUENTA = 'No puede restablecer su propio doble factor: pídaselo a otro administrador.';
 const MOTIVO_NO_DISPONIBLE = 'Estado del doble factor no disponible';
-// F1 (odd/tasks/roles.md T4): the roles API answers per user only; a few requests at a time.
-const ROLES_EN_PARALELO = 4;
 
 @Component({
   selector: 'app-usuarios',
@@ -64,7 +61,7 @@ export class UsuariosComponent implements OnInit {
 
   // F1 (odd/tasks/roles.md T4, S1 RF-F1-7, S5): read-only roles column; T4b (L20): roles are assigned in the Permisos tab.
   /** Roles per SISU_ID; a user missing from the map is still loading (or unavailable when rolesNoDisponibles). */
-  rolesPorUsuario = new Map<number, RolDeUsuario[]>();
+  rolesPorUsuario = new Map<number, RolChip[]>();
   rolesNoDisponibles = false;
 
   // odd/tasks/doble-factor.md T5/T6 (S7, S8 artboard 03 section d): "Doble factor" column and reset action.
@@ -130,31 +127,18 @@ export class UsuariosComponent implements OnInit {
   }
 
   /**
-   * Roles of every listed user for the chips. When no role has users nobody is asked; otherwise one request per
-   * user (GET roles/usuarios/{sisuId}), a few at a time. A failure leaves the column as "—" and never blocks the list.
+   * Roles of every listed user for the chips, in one request (T3b: GET roles/usuarios); a listed user missing from
+   * the answer holds no role. A failure leaves the column as "—" and never blocks the list.
    */
   cargarRolesUsuarios(): void {
     const ids = this.usuarios.map((u) => u.SISU_ID).filter((id): id is number => typeof id === 'number');
     this.rolesNoDisponibles = false;
-    this.rolesService.listar().subscribe({
-      next: (roles) => {
-        if (!(roles ?? []).some((r) => r.usuariosAsignados > 0)) {
-          this.rolesPorUsuario = new Map(ids.map((id) => [id, []]));
-          this.cdr.detectChanges();
-          return;
-        }
-        this.rolesPorUsuario = new Map();
-        from(ids).pipe(
-          mergeMap((id) => this.rolesService.rolesDeUsuario(id).pipe(
-            map((lista) => [id, lista ?? []] as const),
-            catchError(() => of(null))
-          ), ROLES_EN_PARALELO)
-        ).subscribe((resultado) => {
-          if (resultado) {
-            this.rolesPorUsuario.set(resultado[0], [...resultado[1]]);
-            this.cdr.detectChanges();
-          }
-        });
+    this.rolesPorUsuario = new Map();
+    this.rolesService.rolesPorUsuario().subscribe({
+      next: (usuarios) => {
+        const porId = new Map((usuarios ?? []).map((u) => [u.sisuId, u.roles ?? []] as const));
+        this.rolesPorUsuario = new Map(ids.map((id) => [id, [...(porId.get(id) ?? [])]]));
+        this.cdr.detectChanges();
       },
       error: () => {
         this.rolesNoDisponibles = true;
@@ -239,12 +223,12 @@ export class UsuariosComponent implements OnInit {
     });
   }
 
-  rolesDe(usuario: Usuario): RolDeUsuario[] | undefined {
+  rolesDe(usuario: Usuario): RolChip[] | undefined {
     return usuario.SISU_ID != null ? this.rolesPorUsuario.get(usuario.SISU_ID) : undefined;
   }
 
   /** T4b: the Permisos tab assigned or removed a role; refresh that user's chips. */
-  alCambiarRoles(sisuId: number | undefined, roles: RolDeUsuario[]): void {
+  alCambiarRoles(sisuId: number | undefined, roles: RolChip[]): void {
     if (sisuId == null) return;
     this.rolesPorUsuario.set(sisuId, roles);
     this.rolesPorUsuario = new Map(this.rolesPorUsuario);

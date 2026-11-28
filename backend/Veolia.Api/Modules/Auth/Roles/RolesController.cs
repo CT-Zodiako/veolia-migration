@@ -53,7 +53,8 @@ public class RolesController(
     [HttpPost]
     public async Task<IActionResult> Crear(CancellationToken cancellationToken)
     {
-        if (await RequireAdminCallerAsync(cancellationToken) is { } denied)
+        var (denied, caller) = await RequireAdminCallerAsync(cancellationToken);
+        if (denied is not null)
         {
             return denied;
         }
@@ -69,17 +70,18 @@ public class RolesController(
             return BadRequest(new { message = error });
         }
 
-        var cambio = await rolesRepository.CrearAsync(datos, Caller.SisuId, cancellationToken);
+        var cambio = await rolesRepository.CrearAsync(datos, caller.SisuId, cancellationToken);
         return cambio.Resultado == RolResultado.Aplicado
             ? StatusCode(StatusCodes.Status201Created, new { id = cambio.RolId, message = RolesMensajes.Creado })
-            : Rechazo(cambio);
+            : RolesRespuestas.Rechazo(cambio);
     }
 
     // RF-F1-2, RF-F1-3: body { nombre, descripcion?, items? }; items omitted keeps the current set, [] clears it.
     [HttpPut("{rolId:long}")]
     public async Task<IActionResult> Editar(long rolId, CancellationToken cancellationToken)
     {
-        if (await RequireAdminCallerAsync(cancellationToken) is { } denied)
+        var (denied, caller) = await RequireAdminCallerAsync(cancellationToken);
+        if (denied is not null)
         {
             return denied;
         }
@@ -95,12 +97,12 @@ public class RolesController(
             return BadRequest(new { message = error });
         }
 
-        var cambio = await rolesRepository.EditarAsync(rolId, datos, Caller.SisuId, cancellationToken);
+        var cambio = await rolesRepository.EditarAsync(rolId, datos, caller.SisuId, cancellationToken);
         return cambio.Resultado switch
         {
             RolResultado.Aplicado => Ok(new { message = RolesMensajes.Actualizado }),
             RolResultado.SinCambio => Ok(new { message = RolesMensajes.SinCambios }),
-            _ => Rechazo(cambio)
+            _ => RolesRespuestas.Rechazo(cambio)
         };
     }
 
@@ -117,15 +119,31 @@ public class RolesController(
     [HttpDelete("{rolId:long}")]
     public async Task<IActionResult> Eliminar(long rolId, CancellationToken cancellationToken)
     {
-        if (await RequireAdminCallerAsync(cancellationToken) is { } denied)
+        var (denied, caller) = await RequireAdminCallerAsync(cancellationToken);
+        if (denied is not null)
         {
             return denied;
         }
 
-        var cambio = await rolesRepository.EliminarAsync(rolId, Caller.SisuId, cancellationToken);
+        var cambio = await rolesRepository.EliminarAsync(rolId, caller.SisuId, cancellationToken);
         return cambio.Resultado == RolResultado.Aplicado
             ? Ok(new { message = RolesMensajes.Eliminado })
-            : Rechazo(cambio);
+            : RolesRespuestas.Rechazo(cambio);
+    }
+
+    // T3b (L16): the chips of the Usuarios "Roles" column for every user in one call; users without roles are omitted.
+    [HttpGet("usuarios")]
+    public async Task<IActionResult> RolesPorUsuario(CancellationToken cancellationToken)
+    {
+        if (await userAdminAuthorization.RequireAdminAsync(Request, cancellationToken) is { } denied)
+        {
+            return denied;
+        }
+
+        var usuarios = await rolesRepository.RolesPorUsuarioAsync(cancellationToken);
+        return Ok(usuarios
+            .Select(u => new UsuarioConRolesResponse(u.SisuId, u.Roles.Select(r => new RolChipResponse(r.Id, r.Nombre, r.Activo)).ToList()))
+            .ToList());
     }
 
     // RF-F1-7 (D1): the roles of a user, active or not, with their items.
@@ -155,23 +173,25 @@ public class RolesController(
 
     private async Task<IActionResult> CambiarEstadoAsync(long rolId, bool activo, CancellationToken cancellationToken)
     {
-        if (await RequireAdminCallerAsync(cancellationToken) is { } denied)
+        var (denied, caller) = await RequireAdminCallerAsync(cancellationToken);
+        if (denied is not null)
         {
             return denied;
         }
 
-        var cambio = await rolesRepository.CambiarEstadoAsync(rolId, activo, Caller.SisuId, cancellationToken);
+        var cambio = await rolesRepository.CambiarEstadoAsync(rolId, activo, caller.SisuId, cancellationToken);
         return cambio.Resultado switch
         {
             RolResultado.Aplicado => Ok(new { message = activo ? RolesMensajes.Reactivado : RolesMensajes.Desactivado }),
             RolResultado.SinCambio => Ok(new { message = activo ? RolesMensajes.YaActivo : RolesMensajes.YaDesactivado }),
-            _ => Rechazo(cambio)
+            _ => RolesRespuestas.Rechazo(cambio)
         };
     }
 
     private async Task<IActionResult> CambiarAsignacionAsync(long sisuId, bool asignar, CancellationToken cancellationToken)
     {
-        if (await RequireAdminCallerAsync(cancellationToken) is { } denied)
+        var (denied, caller) = await RequireAdminCallerAsync(cancellationToken);
+        if (denied is not null)
         {
             return denied;
         }
@@ -188,44 +208,30 @@ public class RolesController(
         }
 
         var cambio = asignar
-            ? await rolesRepository.AsignarAsync(sisuId, body.rolId.Value, Caller.SisuId, cancellationToken)
-            : await rolesRepository.RetirarAsync(sisuId, body.rolId.Value, Caller.SisuId, cancellationToken);
+            ? await rolesRepository.AsignarAsync(sisuId, body.rolId.Value, caller.SisuId, cancellationToken)
+            : await rolesRepository.RetirarAsync(sisuId, body.rolId.Value, caller.SisuId, cancellationToken);
         return cambio.Resultado switch
         {
             RolResultado.Aplicado => Ok(new { message = asignar ? RolesMensajes.Asignado : RolesMensajes.Retirado }),
             RolResultado.SinCambio => Ok(new { message = asignar ? RolesMensajes.YaAsignado : RolesMensajes.NoAsignado }),
-            _ => Rechazo(cambio)
+            _ => RolesRespuestas.Rechazo(cambio)
         };
     }
 
-    private IActionResult Rechazo(RolCambio cambio) => cambio.Resultado switch
-    {
-        RolResultado.NoEncontrado => NotFound(new { message = RolesMensajes.NoEncontrado }),
-        RolResultado.UsuarioNoEncontrado => NotFound(new { message = RolesMensajes.UsuarioNoEncontrado }),
-        RolResultado.NombreDuplicado => Conflict(new { message = RolesMensajes.NombreDuplicado }),
-        RolResultado.EnUso => Conflict(new { message = RolesMensajes.EnUso(cambio.UsuariosAsignados) }),
-        RolResultado.ItemsInexistentes => BadRequest(new { message = RolesMensajes.ItemsInexistentes(cambio.ItemsInexistentes ?? []) }),
-        RolResultado.RolInactivo => BadRequest(new { message = RolesMensajes.RolInactivo }),
-        _ => throw new InvalidOperationException($"Resultado de rol sin respuesta: {cambio.Resultado}")
-    };
-
-    private AuthTokenContext Caller { get; set; } = new(0, 0);
-
-    /// <summary>Admin check first (403/401 as is); then the acting user for the dates and the audit.</summary>
-    private async Task<IActionResult?> RequireAdminCallerAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Admin check first (403/401 as is); then the acting user for the dates and the audit, returned to the action
+    /// (T3b, L11: no per-request state kept on the controller).
+    /// </summary>
+    private async Task<(IActionResult? Denied, AuthTokenContext Caller)> RequireAdminCallerAsync(CancellationToken cancellationToken)
     {
         if (await userAdminAuthorization.RequireAdminAsync(Request, cancellationToken) is { } denied)
         {
-            return denied;
+            return (denied, default!);
         }
 
-        if (!AuthTokenContextAccessor.TryReadCaller(Request, out var caller))
-        {
-            return Unauthorized(new { message = "No Autorizado!" });
-        }
-
-        Caller = caller;
-        return null;
+        return AuthTokenContextAccessor.TryReadCaller(Request, out var caller)
+            ? (null, caller)
+            : (Unauthorized(new { message = "No Autorizado!" }), default!);
     }
 
     private async Task<(T? Body, IActionResult? Invalid)> LeerCuerpoAsync<T>(CancellationToken cancellationToken) where T : class
@@ -293,3 +299,29 @@ public sealed record RolDetalleResponse(
     IReadOnlyList<long> items);
 
 public sealed record RolDeUsuarioResponse(long id, string nombre, string? descripcion, int estado, bool activo, IReadOnlyList<long> items);
+
+public sealed record RolChipResponse(long id, string nombre, bool activo);
+
+public sealed record UsuarioConRolesResponse(long sisuId, IReadOnlyList<RolChipResponse> roles);
+
+/// <summary>
+/// Answer of a role change the repository refused (T3b, L11): every <see cref="RolResultado"/> has an arm. Aplicado
+/// and SinCambio are answered by each endpoint before reaching here; if one does arrive (an outcome that endpoint does
+/// not expect), or an unknown value, the answer is a 409 with a clear message instead of an exception (500).
+/// </summary>
+public static class RolesRespuestas
+{
+    public static IActionResult Rechazo(RolCambio cambio) => cambio.Resultado switch
+    {
+        RolResultado.NoEncontrado => new NotFoundObjectResult(new { message = RolesMensajes.NoEncontrado }),
+        RolResultado.UsuarioNoEncontrado => new NotFoundObjectResult(new { message = RolesMensajes.UsuarioNoEncontrado }),
+        RolResultado.NombreDuplicado => new ConflictObjectResult(new { message = RolesMensajes.NombreDuplicado }),
+        RolResultado.EnUso => new ConflictObjectResult(new { message = RolesMensajes.EnUso(cambio.UsuariosAsignados) }),
+        RolResultado.ItemsInexistentes => new BadRequestObjectResult(new { message = RolesMensajes.ItemsInexistentes(cambio.ItemsInexistentes ?? []) }),
+        RolResultado.RolInactivo => new BadRequestObjectResult(new { message = RolesMensajes.RolInactivo }),
+        RolResultado.Aplicado or RolResultado.SinCambio => NoAplicado(),
+        _ => NoAplicado()
+    };
+
+    private static ConflictObjectResult NoAplicado() => new(new { message = RolesMensajes.CambioNoAplicado });
+}

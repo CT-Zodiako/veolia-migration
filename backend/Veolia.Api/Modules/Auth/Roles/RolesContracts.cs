@@ -46,6 +46,12 @@ public sealed record RolDetalle(RolResumen Rol, IReadOnlyList<long> Items);
 /// <summary>A role held by a user (RF-F1-7, D1), with its items so the screen can tell the origin of each permission.</summary>
 public sealed record RolDeUsuario(long Id, string Nombre, string? Descripcion, bool Activo, IReadOnlyList<long> Items);
 
+/// <summary>A role as a chip of the Usuarios screen (T3b): name and state only.</summary>
+public sealed record RolChip(long Id, string Nombre, bool Activo);
+
+/// <summary>The roles held by one user (T3b bulk read for the Usuarios "Roles" column); users without roles are omitted.</summary>
+public sealed record UsuarioConRoles(long SisuId, IReadOnlyList<RolChip> Roles);
+
 /// <summary>
 /// Validated role data: <see cref="Nombre"/> trimmed with inner blanks collapsed, <see cref="Descripcion"/> trimmed
 /// (blank = none), <see cref="Items"/> distinct and sorted; null items on an edit keep the current set.
@@ -73,6 +79,9 @@ public interface IRolesRepository
 
     /// <summary>Null when the user does not exist.</summary>
     Task<IReadOnlyList<RolDeUsuario>?> RolesDeUsuarioAsync(long sisuId, CancellationToken cancellationToken);
+
+    /// <summary>The roles (active or not) of every user that holds at least one, in one query, ordered by SISU_ID.</summary>
+    Task<IReadOnlyList<UsuarioConRoles>> RolesPorUsuarioAsync(CancellationToken cancellationToken);
 
     /// <summary>Throws <see cref="SuperAdmin.SuperAdminProtegidoException"/> for a superadmin target and a non-superadmin actor.</summary>
     Task<RolCambio> AsignarAsync(long sisuId, long rolId, long actorSisuId, CancellationToken cancellationToken);
@@ -108,6 +117,9 @@ public static class RolesMensajes
     public const string Retirado = "Rol retirado del usuario";
     public const string NoAsignado = "El usuario no tiene ese rol";
     public const string RolInactivo = "No se puede asignar un rol desactivado: reactívelo primero";
+
+    // T3b: an outcome the endpoint does not expect is refused (409), never a 500.
+    public const string CambioNoAplicado = "No se pudo aplicar el cambio del rol. Actualice la pantalla e intente de nuevo.";
 
     public static string ItemsInexistentes(IEnumerable<long> ids) => $"Estos ítems de menú no existen: {string.Join(", ", ids)}";
 

@@ -9,12 +9,24 @@ using Veolia.Api.Modules.Auth.SuperAdmin;
 
 namespace Veolia.Api.Modules.Auth.Menu;
 
-public class MenuRepository(IOracleConnectionFactory connectionFactory, ILogger<MenuRepository> logger, OnceWarningLatch missingRoleTablesWarning) : IMenuRepository
+public class MenuRepository(
+    IOracleConnectionFactory connectionFactory,
+    ILogger<MenuRepository> logger,
+    OnceWarningLatch missingRoleTablesWarning,
+    RoleTablesMissingCache missingRoleTables) : IMenuRepository
 {
     private static readonly OnceWarningLatch ProcessMissingRoleTablesWarning = new();
+    private static readonly RoleTablesMissingCache ProcessMissingRoleTables = new(TimeProvider.System, RoleTablesMissingCache.DefaultDuration);
 
+    // The scoped repositories of the API share the process-wide latch and cache.
     public MenuRepository(IOracleConnectionFactory connectionFactory, ILogger<MenuRepository> logger)
-        : this(connectionFactory, logger, ProcessMissingRoleTablesWarning)
+        : this(connectionFactory, logger, ProcessMissingRoleTablesWarning, ProcessMissingRoleTables)
+    {
+    }
+
+    // Own cache per instance (tests that share only the warning latch).
+    public MenuRepository(IOracleConnectionFactory connectionFactory, ILogger<MenuRepository> logger, OnceWarningLatch missingRoleTablesWarning)
+        : this(connectionFactory, logger, missingRoleTablesWarning, new RoleTablesMissingCache(TimeProvider.System, RoleTablesMissingCache.DefaultDuration))
     {
     }
 
@@ -62,9 +74,17 @@ ORDER BY um.MENU_ID";
 
     // Used by getUserMenu (layout/dashboard menu after login) and by UserAdminAuthorization (menu 204 = admin), so
     // both decide on the effective permissions.
+    // T3b (L11): after an ORA-00942 the union is not re-run on every call: for RoleTablesMissingCache.DefaultDuration
+    // the direct permissions are read straight away (fail-closed, never more access than before F1), then the union
+    // is tried again, so applying the script takes effect without a restart.
     public async Task<IReadOnlyList<long>> GetUserMenuAsync(long sisuId, int idSistema, CancellationToken cancellationToken)
     {
         using var connection = await OpenConnectionAsync(cancellationToken);
+        if (missingRoleTables.IsMissing())
+        {
+            return await MenuDirectoAsync(connection, sisuId, idSistema, cancellationToken);
+        }
+
         try
         {
             var rows = await connection.QueryAsync<long>(
@@ -75,16 +95,22 @@ ORDER BY um.MENU_ID";
         {
             // Compatibility (RNF): before the roles script nobody has roles, so the direct permissions are the whole
             // effective menu; never more access than before. Logged once per process.
+            missingRoleTables.MarkMissing();
             if (missingRoleTablesWarning.TryFire())
             {
                 logger.LogWarning(
                     "Las tablas de roles AUGE_ROL, AUGE_ROLMENU o AUGE_USUAROL no existen (ORA-00942): aplique el script Database/SeguridadAccesos/F1-T2-ROLES.sql. Mientras tanto el menú y la verificación de administrador usan solo los permisos directos (AUGE_USUAMENU). Este aviso se registra una sola vez por proceso.");
             }
 
-            var rows = await connection.QueryAsync<long>(
-                new CommandDefinition(MenuDirectoSql, new { sisuId, idSistema }, cancellationToken: cancellationToken));
-            return rows.ToList();
+            return await MenuDirectoAsync(connection, sisuId, idSistema, cancellationToken);
         }
+    }
+
+    private static async Task<IReadOnlyList<long>> MenuDirectoAsync(System.Data.IDbConnection connection, long sisuId, int idSistema, CancellationToken cancellationToken)
+    {
+        var rows = await connection.QueryAsync<long>(
+            new CommandDefinition(MenuDirectoSql, new { sisuId, idSistema }, cancellationToken: cancellationToken));
+        return rows.ToList();
     }
 
     public async Task<IReadOnlyList<object>> GetGeneralMenuTreeAsync(long sisuId, int idSistema, CancellationToken cancellationToken)
@@ -266,4 +292,20 @@ ORDER BY m.MENU_SISTEMA, m.MENU_ID";
     private sealed record MenuTreeNode(long id, string label, List<MenuTreeNode> children);
 
     private sealed record MenuCatalogItem(long id, string label, long? parentId, int sistemaId, string sistemaNombre);
+}
+
+/// <summary>
+/// T3b (odd/tasks/roles.md, L11): remembers for a short period that the F1 role tables are missing (ORA-00942), so
+/// the effective menu does not re-run the failing union on every call. Only that error marks it; it expires by
+/// itself, so the union is tried again after <see cref="DefaultDuration"/>. Thread-safe; one instance per process.
+/// </summary>
+public sealed class RoleTablesMissingCache(TimeProvider timeProvider, TimeSpan duration)
+{
+    public static readonly TimeSpan DefaultDuration = TimeSpan.FromMinutes(5);
+
+    private long missingUntilTicks = long.MinValue;
+
+    public bool IsMissing() => timeProvider.GetUtcNow().UtcTicks < Interlocked.Read(ref missingUntilTicks);
+
+    public void MarkMissing() => Interlocked.Exchange(ref missingUntilTicks, (timeProvider.GetUtcNow() + duration).UtcTicks);
 }

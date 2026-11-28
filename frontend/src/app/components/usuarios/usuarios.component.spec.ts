@@ -10,7 +10,7 @@ import { PermisosComponent } from './permisos/permisos.component';
 import { AsignacionSistemaComponent } from './asignacion-sistema/asignacion-sistema.component';
 import { ApsxUsuarioComponent } from './apsx-usuario/apsx-usuario.component';
 import { POLITICA_CLAVE_POR_DEFECTO, PoliticaClaveService } from '../../services/politica-clave.service';
-import { Rol, RolDeUsuario, RolesService } from '../../services/roles.service';
+import { RolDeUsuario, RolesService, UsuarioConRoles } from '../../services/roles.service';
 import { SegundoFactorUsuario, UsuariosService } from '../../services/usuarios.service';
 
 const usuarios: Usuario[] = [
@@ -25,8 +25,7 @@ function render(opts: {
   getAllUsers?: () => unknown;
   updateUsuario?: () => unknown;
   resetPass?: () => unknown;
-  listarRoles?: () => unknown;
-  rolesDeUsuario?: (sisuId: number) => unknown;
+  rolesPorUsuario?: () => unknown;
   estadosSegundoFactor?: () => unknown;
   restablecerSegundoFactor?: (sisuId: number) => unknown;
   sisuIdSesion?: number;
@@ -45,10 +44,11 @@ function render(opts: {
   };
   const confirmation = { confirm: vi.fn() };
   const politicaClave = { obtenerVigente: vi.fn(opts.obtenerVigente ?? (() => of({ ...POLITICA_CLAVE_POR_DEFECTO }))) };
-  // F1 (odd/tasks/roles.md T4): roles column; by default no role exists.
+  // F1 (odd/tasks/roles.md T4, T3b): roles column read in one request; by default nobody holds a role.
   const roles = {
-    listar: vi.fn(opts.listarRoles ?? (() => of([]))),
-    rolesDeUsuario: vi.fn(opts.rolesDeUsuario ?? (() => of([])))
+    listar: vi.fn(() => of([])),
+    rolesDeUsuario: vi.fn(() => of([])),
+    rolesPorUsuario: vi.fn(opts.rolesPorUsuario ?? (() => of([])))
   };
   TestBed.configureTestingModule({
     imports: [UsuariosComponent],
@@ -293,18 +293,19 @@ describe('UsuariosComponent', () => {
     expect((confirmation.confirm.mock.calls[0][0] as Confirmation).message).toMatch(/^¿Seguro que desea reiniciar la contraseña de /);
   }, RENDER_TIMEOUT);
 
-  // F1 (odd/tasks/roles.md T4, S1 RF-F1-7, S5): a "Roles" column with one chip per role (an inactive one is marked),
-  // read per user only when some role has users. T4b (L20): roles are assigned in the Permisos tab, not from the table.
-  it('shows the roles of each user as chips, marking inactive roles', () => {
-    const rol = (id: number, nombre: string, activo: boolean): RolDeUsuario => ({ id, nombre, descripcion: null, estado: activo ? 1 : 0, activo, items: [] });
-    const listado: Rol[] = [{ id: 1, nombre: 'Analista', descripcion: null, estado: 1, activo: true, usuariosAsignados: 1, cantidadItems: 2 }];
-    const porUsuario: Record<number, RolDeUsuario[]> = { 1: [rol(1, 'Analista', true), rol(2, 'Histórico', false)] };
-    const { fixture, roles } = render({ listarRoles: () => of(listado), rolesDeUsuario: (id: number) => of(porUsuario[id] ?? []) });
+  // F1 (odd/tasks/roles.md T4, S1 RF-F1-7, S5): a "Roles" column with one chip per role (an inactive one is marked).
+  // T3b (L16): read for every user in ONE request (GET roles/usuarios), never one per user; a user missing from the
+  // answer holds no role. T4b (L20): roles are assigned in the Permisos tab, not from the table.
+  it('shows the roles of each user as chips from one request, marking inactive roles', () => {
+    const porUsuario: UsuarioConRoles[] = [{ sisuId: 1, roles: [{ id: 1, nombre: 'Analista', activo: true }, { id: 2, nombre: 'Histórico', activo: false }] }];
+    const { fixture, roles } = render({ rolesPorUsuario: () => of(porUsuario) });
     fixture.detectChanges();
 
     const headers = Array.from(fixture.nativeElement.querySelectorAll('thead tr:first-child th') as NodeListOf<HTMLElement>).map((th) => th.textContent?.trim());
     expect(headers.slice(8)).toEqual(['Roles', 'Doble factor', 'Acciones']);
-    expect(roles.rolesDeUsuario).toHaveBeenCalledTimes(3);
+    expect(roles.rolesPorUsuario).toHaveBeenCalledTimes(1);
+    expect(roles.rolesDeUsuario).not.toHaveBeenCalled();
+    expect(roles.listar).not.toHaveBeenCalled();
     // Sorted by surname: Arango (2), Méndez (3), Zuluaga (1).
     const celdas = Array.from(fixture.nativeElement.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>).map((tr) => tr.cells[8]);
     expect(celdas.map((td) => Array.from(td.querySelectorAll('.rol-tag, .sin-roles')).map((c) => c.textContent?.trim()).join(' | ')))
@@ -312,14 +313,15 @@ describe('UsuariosComponent', () => {
     expect(Array.from(celdas[2].querySelectorAll('.rol-tag')).map((c) => c.classList.contains('inactivo'))).toEqual([false, true]);
   }, RENDER_TIMEOUT);
 
-  it('does not read each user when no role has users', () => {
-    const listado: Rol[] = [{ id: 1, nombre: 'Analista', descripcion: null, estado: 1, activo: true, usuariosAsignados: 0, cantidadItems: 2 }];
-    const { fixture, roles } = render({ listarRoles: () => of(listado) });
+  it('shows "—" in the roles column when the roles cannot be read, without blocking the list', () => {
+    const { fixture, roles } = render({ rolesPorUsuario: () => throwError(() => ({ status: 500 })) });
     fixture.detectChanges();
 
-    expect(roles.rolesDeUsuario).not.toHaveBeenCalled();
-    const celdas = Array.from(fixture.nativeElement.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>).map((tr) => tr.cells[8].textContent?.trim());
-    expect(celdas).toEqual(['Sin roles', 'Sin roles', 'Sin roles']);
+    expect(roles.rolesPorUsuario).toHaveBeenCalledTimes(1);
+    const celdas = Array.from(fixture.nativeElement.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>).map((tr) => tr.cells[8]);
+    expect(celdas.map((td) => td.textContent?.trim())).toEqual(['—', '—', '—']);
+    expect(celdas[0].querySelector('.sin-roles')?.getAttribute('aria-label')).toBe('Roles no disponibles');
+    expect(celdas.length).toBe(3);
   }, RENDER_TIMEOUT);
 
   it('has no roles action nor side panel in the table, and refreshes the chips when the Permisos tab changes roles', () => {

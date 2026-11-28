@@ -583,6 +583,16 @@ internal sealed class StubRolesRepository : IRolesRepository
             : [new RolDeUsuario(1, "Analistas", "Consulta SUI", true, [100, 201]), new RolDeUsuario(Inactivo, "Rol 9", null, false, [])]);
     }
 
+    // T3b: the chips of the Usuarios screen in one call; users without roles are omitted.
+    public Task<IReadOnlyList<UsuarioConRoles>> RolesPorUsuarioAsync(CancellationToken cancellationToken)
+    {
+        Calls.Enqueue("RolesPorUsuario");
+        return Task.FromResult<IReadOnlyList<UsuarioConRoles>>([
+            new UsuarioConRoles(1, [new RolChip(1, "Analistas", true), new RolChip(Inactivo, "Rol 9", false)]),
+            new UsuarioConRoles(44, [new RolChip(1, "Analistas", true)])
+        ]);
+    }
+
     public Task<RolCambio> AsignarAsync(long sisuId, long rolId, long actorSisuId, CancellationToken cancellationToken)
         => CambiarAsignacion("Asignar", sisuId, rolId, actorSisuId, asignar: true);
 

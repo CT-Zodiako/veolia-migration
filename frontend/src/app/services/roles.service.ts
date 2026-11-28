@@ -41,6 +41,19 @@ export interface RolDeUsuario {
   items: number[];
 }
 
+/** A role as a chip of the Usuarios "Roles" column (T3b): name and state only. */
+export interface RolChip {
+  id: number;
+  nombre: string;
+  activo: boolean;
+}
+
+/** The roles of one user (GET roles/usuarios); users without roles are not listed. */
+export interface UsuarioConRoles {
+  sisuId: number;
+  roles: RolChip[];
+}
+
 /** Body of POST / and PUT /{id}. On an edit, `items` omitted keeps the current set and [] clears it. */
 export interface RolGuardar {
   nombre: string;
@@ -106,6 +119,11 @@ export class RolesService {
 
   rolesDeUsuario(sisuId: number): Observable<RolDeUsuario[]> {
     return this.http.get<RolDeUsuario[]>(`${this.base}/usuarios/${sisuId}`, { context: this.lectura() });
+  }
+
+  /** T3b (L16): the roles of every user in one request, for the chips column of Usuarios. */
+  rolesPorUsuario(): Observable<UsuarioConRoles[]> {
+    return this.http.get<UsuarioConRoles[]>(`${this.base}/usuarios`, { context: this.lectura() });
   }
 
   asignar(sisuId: number, rolId: number): Observable<RolRespuesta> {
