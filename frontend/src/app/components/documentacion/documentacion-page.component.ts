@@ -21,6 +21,8 @@ const ICONOS_CATEGORIA: Record<string, string> = {
 };
 
 const BUSQUEDAS_POPULARES = ['Cargue', 'Comparar costo', 'Modo oscuro', 'Formatos SUI'];
+/** Un superadministrador solo ve Seguridad y Superadministrador (seguridad.md S6, RT-5). */
+export const BUSQUEDAS_POPULARES_SUPERADMIN: readonly string[] = ['Doble factor', 'Logs de acceso', 'Auditoría', 'Contraseña'];
 
 const normalizar = (texto: string) =>
   texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -50,14 +52,19 @@ export class DocumentacionPageComponent {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
 
-  readonly busquedasPopulares = BUSQUEDAS_POPULARES;
+  /** Perfil de la sesión al abrir la página: decide qué artículos y textos se muestran. */
+  readonly esSuperAdmin = this.ayudaService.esPerfilSuperAdmin();
+  readonly busquedasPopulares = this.esSuperAdmin ? BUSQUEDAS_POPULARES_SUPERADMIN : BUSQUEDAS_POPULARES;
   readonly termino = signal('');
 
-  readonly modulos = this.ayudaService.capitulosDocumentacion.filter(c => c.categoria !== CATEGORIA_FAQ);
-  readonly preguntasFrecuentes =
-    this.ayudaService.capitulosDocumentacion.find(c => c.categoria === CATEGORIA_FAQ)?.articulos ?? [];
+  /** Artículos visibles para el perfil (AyudaService filtra por audiencia); se leen una vez por página. */
+  private readonly articulos = this.ayudaService.articulosDocumentacion;
+  private readonly capitulos = this.ayudaService.capitulosDocumentacion;
 
-  private readonly textos = new Map(this.ayudaService.articulosDocumentacion.map(a => [a, textoBuscable(a)]));
+  readonly modulos = this.capitulos.filter(c => c.categoria !== CATEGORIA_FAQ);
+  readonly preguntasFrecuentes = this.capitulos.find(c => c.categoria === CATEGORIA_FAQ)?.articulos ?? [];
+
+  private readonly textos = new Map(this.articulos.map(a => [a, textoBuscable(a)]));
 
   private readonly slugActivo = toSignal(
     this.route.queryParamMap.pipe(map(params => params.get('articulo'))),
@@ -66,20 +73,20 @@ export class DocumentacionPageComponent {
 
   readonly articuloActivo = computed(() => {
     const slug = this.slugActivo();
-    return slug ? this.ayudaService.articulosDocumentacion.find(a => a.slug === slug) ?? null : null;
+    return slug ? this.articulos.find(a => a.slug === slug) ?? null : null;
   });
 
   readonly relacionados = computed(() => {
     const activo = this.articuloActivo();
     return activo
-      ? this.ayudaService.articulosDocumentacion.filter(a => a.categoria === activo.categoria && a !== activo)
+      ? this.articulos.filter(a => a.categoria === activo.categoria && a !== activo)
       : [];
   });
 
   readonly resultados = computed(() => {
     const term = normalizar(this.termino().trim());
     if (!term) return [];
-    return this.ayudaService.articulosDocumentacion.filter(a => this.textos.get(a)!.includes(term));
+    return this.articulos.filter(a => this.textos.get(a)!.includes(term));
   });
 
   icono(categoria: string): string {

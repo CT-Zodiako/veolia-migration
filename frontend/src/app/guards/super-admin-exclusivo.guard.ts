@@ -7,10 +7,19 @@ export const RUTA_INICIO_SUPERADMIN = '/panel';
 
 /**
  * Child paths of the authenticated shell a superadmin may open: the Superadministrador section (T9: Módulo de
- * Seguridad included) and the own password change of the profile menu. Mirrors the API allowlist
- * ([PermitirSuperAdmin], commit 7769734; T9 seguridad/politicaClave GET/PUT).
+ * Seguridad included), the own password change of the profile menu and the Centro de documentación (RT-5: static
+ * content, no API call; AyudaService shows a superadmin only Seguridad and Superadministrador articles). Mirrors the
+ * API allowlist ([PermitirSuperAdmin], commit 7769734; T9 seguridad/politicaClave GET/PUT).
  */
-const RUTAS_SUPERADMIN = new Set(['panel', 'logs-acceso', 'auditoria', 'superadministradores', 'seguridad', 'cambiar-clave']);
+export const RUTAS_SUPERADMIN: ReadonlySet<string> = new Set([
+  'panel',
+  'logs-acceso',
+  'auditoria',
+  'superadministradores',
+  'seguridad',
+  'cambiar-clave',
+  'documentacion'
+]);
 
 /**
  * odd/tasks/seguridad.md T8, S6 (user, verbatim): "los super admin solo ven tod la parte suepr admin no peuden ve

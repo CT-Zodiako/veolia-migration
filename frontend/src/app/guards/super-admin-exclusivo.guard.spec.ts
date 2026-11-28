@@ -40,7 +40,6 @@ describe('SuperAdminExclusivoGuard (T8, S6)', () => {
     '/',
     '/usuarios',
     '/roles',
-    '/documentacion',
     '/suministros/reversion',
     '/suministros/cargue-mensual',
     '/cft',
@@ -50,14 +49,15 @@ describe('SuperAdminExclusivoGuard (T8, S6)', () => {
   });
 
   // T9 (S2, S6): /seguridad (Módulo de Seguridad) is part of the superadmin section.
-  it.each(['/panel', '/logs-acceso', '/auditoria', '/superadministradores', '/seguridad', '/cambiar-clave'])(
-    'lets a superadmin open %s (superadmin section and own password change)',
+  // RT-5: the Centro de documentación (static content, no API call) shows a superadmin only their own help.
+  it.each(['/panel', '/logs-acceso', '/auditoria', '/superadministradores', '/seguridad', '/cambiar-clave', '/documentacion'])(
+    'lets a superadmin open %s (superadmin section, own password change and their help)',
     async (url) => {
       expect(await navegar(url, true)).toBe(url);
     }
   );
 
-  it.each(['/', '/usuarios', '/roles', '/suministros/reversion', '/cambiar-clave'])(
+  it.each(['/', '/usuarios', '/roles', '/suministros/reversion', '/cambiar-clave', '/documentacion'])(
     'leaves a non-superadmin on %s',
     async (url) => {
       expect(await navegar(url, false)).toBe(url);

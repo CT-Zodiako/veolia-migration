@@ -1,7 +1,9 @@
 import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { DocumentacionPageComponent } from './documentacion-page.component';
+import { BUSQUEDAS_POPULARES_SUPERADMIN, DocumentacionPageComponent } from './documentacion-page.component';
 import { AyudaService } from '../../services/ayuda.service';
 import { NotificationService } from '../../services/notification.service';
 import { ArticuloDocumentacion, DOCUMENTACION_ARTICULOS } from '../../services/documentacion';
@@ -39,11 +41,29 @@ const ARTICULOS: ArticuloDocumentacion[] = [
   { categoria: 'Preguntas frecuentes', titulo: '¿Cómo recupero mi contraseña?', contenido: 'Pedí el cambio a un administrador.' }
 ];
 
-async function setup(url = '/documentacion') {
+// Audiencias (seguridad.md S6 + RT-5): sin valor = usuarios del sistema normal.
+const ARTICULOS_PERFILES: ArticuloDocumentacion[] = [
+  { categoria: 'Primeros pasos', titulo: 'Ingresar al sistema', contenido: 'Cómo iniciar sesión con tu usuario.' },
+  { categoria: 'Configuración', titulo: 'Crear y editar usuarios', contenido: 'Alta de usuarios.', ruta: '/usuarios' },
+  { categoria: 'Seguridad', titulo: 'Activar el doble factor', contenido: 'Vinculá tu celular.', audiencia: 'todos' },
+  { categoria: 'Superadministrador', titulo: 'Consultar los logs de acceso', contenido: 'Registro de ingresos.', ruta: '/logs-acceso', audiencia: 'superadmin' },
+  { categoria: 'Preguntas frecuentes', titulo: '¿Cómo recupero mi contraseña?', contenido: 'Pedí el cambio a un administrador.' },
+  { categoria: 'Preguntas frecuentes', titulo: '¿Qué hago si perdí el celular?', contenido: 'Usá un código de recuperación.', audiencia: 'todos' }
+];
+
+/** Sesión como la deja el login: `usuario` en localStorage (AuthService.isSuperAdmin la lee). */
+async function setup(url = '/documentacion', opciones: { superAdmin?: boolean; articulos?: ArticuloDocumentacion[] } = {}) {
+  TestBed.resetTestingModule();
+  localStorage.clear();
+  if (opciones.superAdmin !== undefined) {
+    localStorage.setItem('usuario', JSON.stringify({ SISU_ID: 7, esSuperAdmin: opciones.superAdmin }));
+  }
   TestBed.configureTestingModule({
     providers: [
       provideRouter([{ path: 'documentacion', component: DocumentacionPageComponent }]),
-      { provide: DOCUMENTACION_ARTICULOS, useValue: ARTICULOS },
+      provideHttpClient(),
+      provideHttpClientTesting(),
+      { provide: DOCUMENTACION_ARTICULOS, useValue: opciones.articulos ?? ARTICULOS },
       { provide: NotificationService, useValue: { info: vi.fn() } }
     ]
   });
@@ -64,6 +84,8 @@ function buscarEn(harness: RouterTestingHarness, el: HTMLElement, termino: strin
 }
 
 describe('DocumentacionPageComponent', () => {
+  afterEach(() => localStorage.clear());
+
   it('shows one card per module (FAQ apart) in CATEGORIAS_DOCUMENTACION order with its article links', async () => {
     const { el } = await setup();
     const titulos = Array.from(el.querySelectorAll('.doc-modulo h3')).map(text);
@@ -175,10 +197,58 @@ describe('DocumentacionPageComponent', () => {
   });
 });
 
+describe('DocumentacionPageComponent por perfil (RT-5, S6)', () => {
+  afterEach(() => localStorage.clear());
+
+  const modulos = (el: HTMLElement) => Array.from(el.querySelectorAll('.doc-modulo h3')).map(text);
+  const faq = (el: HTMLElement) => Array.from(el.querySelectorAll('.doc-faq summary')).map(text);
+
+  it('shows a superadmin only Seguridad, Superadministrador and the FAQ meant for everyone', async () => {
+    const { el } = await setup('/documentacion', { superAdmin: true, articulos: ARTICULOS_PERFILES });
+    expect(modulos(el)).toEqual(['Seguridad', 'Superadministrador']);
+    expect(faq(el)).toEqual(['¿Qué hago si perdí el celular?']);
+    expect(text(el.querySelector('.doc-hero p'))).toBe('Guías de seguridad y de la sección Superadministrador.');
+    expect(Array.from(el.querySelectorAll('.doc-populares button')).map(text)).toEqual([...BUSQUEDAS_POPULARES_SUPERADMIN]);
+  });
+
+  it('keeps a superadmin out of the other articles in search and by slug', async () => {
+    const { harness, el } = await setup('/documentacion', { superAdmin: true, articulos: ARTICULOS_PERFILES });
+    expect(buscarEn(harness, el, 'usuario')).toEqual([]);
+
+    const directo = await setup('/documentacion?articulo=crear-y-editar-usuarios', { superAdmin: true, articulos: ARTICULOS_PERFILES });
+    expect(directo.el.querySelector('.doc-articulo')).toBeNull();
+    expect(directo.el.querySelector('.doc-grid')).not.toBeNull();
+  });
+
+  it('opens a superadmin article with its screen link', async () => {
+    const { el } = await setup('/documentacion?articulo=consultar-los-logs-de-acceso', { superAdmin: true, articulos: ARTICULOS_PERFILES });
+    expect(text(el.querySelector('.doc-articulo h2'))).toBe('Consultar los logs de acceso');
+    expect((el.querySelector('a.doc-ir') as HTMLAnchorElement).getAttribute('href')).toBe('/logs-acceso');
+  });
+
+  it('hides the Superadministrador section from everyone else', async () => {
+    const { harness, el } = await setup('/documentacion', { superAdmin: false, articulos: ARTICULOS_PERFILES });
+    expect(modulos(el)).toEqual(['Primeros pasos', 'Seguridad', 'Configuración']);
+    expect(faq(el)).toEqual(['¿Cómo recupero mi contraseña?', '¿Qué hago si perdí el celular?']);
+    expect(buscarEn(harness, el, 'registro de ingresos')).toEqual([]);
+
+    const directo = await setup('/documentacion?articulo=consultar-los-logs-de-acceso', { superAdmin: false, articulos: ARTICULOS_PERFILES });
+    expect(directo.el.querySelector('.doc-articulo')).toBeNull();
+  });
+
+  it('makes no backend call (static content), also for a superadmin', async () => {
+    const { harness, el } = await setup('/documentacion', { superAdmin: true, articulos: ARTICULOS_PERFILES });
+    expect(buscarEn(harness, el, 'doble')).toEqual(['Activar el doble factor']);
+    await harness.navigateByUrl('/documentacion?articulo=consultar-los-logs-de-acceso');
+    expect(text(harness.routeNativeElement!.querySelector('.doc-articulo h2'))).toBe('Consultar los logs de acceso');
+    TestBed.inject(HttpTestingController).verify();
+  });
+});
+
 describe('AyudaService.abrirDocumentacion', () => {
   it('navigates to the documentation page', () => {
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), { provide: NotificationService, useValue: { info: vi.fn() } }]
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: NotificationService, useValue: { info: vi.fn() } }]
     });
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     TestBed.inject(AyudaService).abrirDocumentacion();

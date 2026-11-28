@@ -2,12 +2,14 @@ import { ArticuloDocumentacion } from './documentacion.model';
 
 /** Documentación de seguridad y accesos (odd/tasks/seguridad.md RT-5): verificación en dos pasos y contraseñas
  *  para todos, roles y doble factor para administradores, y la sección Superadministrador.
- *  Los artículos de Superadministrador no llevan `ruta`: el modelo no filtra por perfil, un superadministrador
- *  no abre /documentacion (perfil exclusivo, seguridad.md S6) y cualquier otro usuario volvería a Inicio. */
+ *  Audiencia (seguridad.md S6, perfil exclusivo): Seguridad y la pregunta del doble factor son para 'todos';
+ *  Superadministrador solo para 'superadmin', con enlace a sus pantallas; Configuración, para los usuarios del
+ *  sistema normal (valor por defecto). */
 export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
   // ---------------------------------------------------------- Seguridad (todos los usuarios)
   {
     categoria: 'Seguridad',
+    audiencia: 'todos',
     titulo: 'Activar la verificación en dos pasos',
     contenido: 'La verificación en dos pasos (doble factor) es obligatoria para todas las cuentas. La primera vez que ingresás después de validar tu contraseña, la aplicación te guía para vincular tu celular con una app autenticadora. Tarda unos 2 minutos.',
     secciones: [
@@ -42,6 +44,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
   },
   {
     categoria: 'Seguridad',
+    audiencia: 'todos',
     titulo: 'Ingresar con el código de tu app autenticadora',
     contenido: 'Con el doble factor activo, después de la contraseña la aplicación te pide el código de 6 dígitos de la entrada Veolia de tu app autenticadora. Se pide en cada ingreso.',
     pasos: [
@@ -60,6 +63,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
   },
   {
     categoria: 'Seguridad',
+    audiencia: 'todos',
     titulo: 'Guardar y usar los códigos de recuperación',
     contenido: 'Al activar el doble factor recibís 10 códigos de recuperación de un solo uso. Sirven para entrar si no tenés tu celular, y se muestran una sola vez.',
     secciones: [
@@ -85,6 +89,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
   },
   {
     categoria: 'Seguridad',
+    audiencia: 'todos',
     titulo: 'Si perdiste o cambiaste el celular',
     contenido: 'Si ya no tenés la app autenticadora, entrá con un código de recuperación o pedile a un administrador que restablezca tu doble factor. En tu próximo ingreso lo activás de nuevo con el celular nuevo.',
     pasos: [
@@ -100,6 +105,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
   },
   {
     categoria: 'Seguridad',
+    audiencia: 'todos',
     titulo: 'Crear una contraseña segura',
     contenido: 'Las contraseñas nuevas tienen que cumplir la política de seguridad vigente: por defecto, al menos 10 caracteres, un número y un carácter especial. Mientras escribís, la pantalla te muestra qué requisito falta.',
     ruta: '/cambiar-clave',
@@ -236,8 +242,10 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
   // ---------------------------------------------------------- Superadministrador
   {
     categoria: 'Superadministrador',
+    audiencia: 'superadmin',
     titulo: 'Qué ve y qué hace un superadministrador',
-    contenido: 'El superadministrador es un perfil exclusivo de supervisión: quien lo tiene solo ve la sección Superadministrador y no usa el resto del sistema. Estas pantallas solo las abre un superadministrador.',
+    contenido: 'El superadministrador es un perfil exclusivo de supervisión: con él solo ves la sección Superadministrador, tu ayuda en este Centro de documentación y el cambio de tu contraseña; no usás el resto del sistema.',
+    ruta: '/panel',
     secciones: [
       {
         titulo: 'Qué incluye la sección',
@@ -265,8 +273,10 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
   },
   {
     categoria: 'Superadministrador',
+    audiencia: 'superadmin',
     titulo: 'Consultar el Panel de uso',
     contenido: 'El Panel resume el uso del sistema en un período: tarjetas con indicadores, la actividad reciente, un mapa de calor del último año y pestañas con el detalle.',
+    ruta: '/panel',
     secciones: [
       {
         titulo: 'Qué muestra',
@@ -291,8 +301,10 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
   },
   {
     categoria: 'Superadministrador',
+    audiencia: 'superadmin',
     titulo: 'Consultar los logs de acceso',
     contenido: 'Logs de Acceso es un registro de solo lectura de los ingresos exitosos y fallidos, los cierres de sesión y los eventos de la verificación en dos pasos. Se puede filtrar y exportar a CSV.',
+    ruta: '/logs-acceso',
     secciones: [
       {
         titulo: 'Qué muestra',
@@ -314,8 +326,10 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
   },
   {
     categoria: 'Superadministrador',
+    audiencia: 'superadmin',
     titulo: 'Consultar la auditoría de cambios',
     contenido: 'Auditoría es un registro de solo lectura de los cambios de usuarios, asignaciones, roles, doble factor, política de contraseñas y perfil de superadministrador: quién hizo cada cambio, sobre quién y qué valor cambió.',
+    ruta: '/auditoria',
     pasos: [
       'Elegí Desde y Hasta y, si querés, filtrá por "Realizado por (correo)" y "Tipo de cambio".',
       'Tocá "Buscar". "Limpiar" vuelve a los filtros iniciales.',
@@ -329,8 +343,10 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
   },
   {
     categoria: 'Superadministrador',
+    audiencia: 'superadmin',
     titulo: 'Gestionar los superadministradores',
     contenido: 'En Superadministradores otorgás o retirás el perfil y, en las cuentas de otros superadministradores, restablecés la contraseña o el doble factor y las desactivás o reactivás. Recomendamos tener al menos dos superadministradores activos.',
+    ruta: '/superadministradores',
     secciones: [
       {
         titulo: 'Qué muestra la pantalla',
@@ -358,8 +374,10 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
   },
   {
     categoria: 'Superadministrador',
+    audiencia: 'superadmin',
     titulo: 'Configurar la política de contraseñas',
     contenido: 'En Módulo de Seguridad el superadministrador define la política de las contraseñas nuevas: la longitud mínima y si se exige al menos un número y un carácter especial.',
+    ruta: '/seguridad',
     pasos: [
       'Abrí Módulo de Seguridad en la sección Superadministrador.',
       'Fijá la "Longitud mínima": no puede ser menor que el mínimo del sistema (10 caracteres).',
@@ -377,6 +395,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
   // ---------------------------------------------------------- Preguntas frecuentes
   {
     categoria: 'Preguntas frecuentes',
+    audiencia: 'todos',
     titulo: '¿Qué hago si perdí el celular con la app autenticadora?',
     contenido: 'Entrá con uno de tus códigos de recuperación. Si tampoco los tenés, pedile a un administrador que restablezca tu doble factor (si tu cuenta es de superadministrador, a otro superadministrador) y activalo de nuevo en tu próximo ingreso.'
   }

@@ -1,7 +1,16 @@
 import { Routes } from '@angular/router';
 import { routes } from '../../app.routes';
 import { SidebarMenuService, SidebarMenuItem } from '../sidebar-menu.service';
-import { ArticuloDocumentacion, CATEGORIAS_DOCUMENTACION, DOCUMENTACION, slugDocumentacion } from './index';
+import { RUTAS_SUPERADMIN } from '../../guards/super-admin-exclusivo.guard';
+import { BUSQUEDAS_POPULARES_SUPERADMIN } from '../../components/documentacion/documentacion-page.component';
+import {
+  ArticuloDocumentacion,
+  CATEGORIA_FAQ,
+  CATEGORIAS_DOCUMENTACION,
+  DOCUMENTACION,
+  slugDocumentacion,
+  visibleParaPerfil
+} from './index';
 
 // Integrity of the REAL Centro de documentación content (odd/tasks/documentacion-sistema.md S1-S4).
 // The page itself is tested with fixtures in documentacion-page.component.spec.ts.
@@ -127,10 +136,16 @@ describe('Contenido del Centro de documentación: seguridad', () => {
     expect(articulo('Crear una contraseña segura')?.ruta).toBe('/cambiar-clave');
   });
 
-  // Un superadministrador no puede abrir /documentacion (perfil exclusivo, seguridad.md S6) y cualquier otro
-  // usuario que toque "Ir a la pantalla" en esas pantallas vuelve a Inicio: los artículos no llevan enlace.
-  it('gives the superadmin articles no "Ir a la pantalla" link', () => {
-    expect(PARA_SUPERADMINISTRADORES.filter(t => articulo(t)?.ruta !== undefined)).toEqual([]);
+  // Solo los ve un superadministrador (audiencia 'superadmin'), que sí puede abrir esas pantallas.
+  it('links the superadmin articles to their screens', () => {
+    expect(Object.fromEntries(PARA_SUPERADMINISTRADORES.map(t => [t, articulo(t)?.ruta]))).toEqual({
+      'Qué ve y qué hace un superadministrador': '/panel',
+      'Consultar el Panel de uso': '/panel',
+      'Consultar los logs de acceso': '/logs-acceso',
+      'Consultar la auditoría de cambios': '/auditoria',
+      'Gestionar los superadministradores': '/superadministradores',
+      'Configurar la política de contraseñas': '/seguridad'
+    });
   });
 
   it('states the rules users and administrators rely on', () => {
@@ -147,5 +162,45 @@ describe('Contenido del Centro de documentación: seguridad', () => {
   it('contains no e-mail addresses', () => {
     const conCorreo = articulos().filter(a => /[\w.+-]+@[\w-]+\.[\w.]+/.test(textoDe(a)));
     expect(conCorreo.map(a => a.titulo)).toEqual([]);
+  });
+});
+
+// Visibilidad por perfil (seguridad.md S6, perfil exclusivo): un superadministrador solo ve Seguridad, su sección y
+// la pregunta del doble factor; los demás usuarios nunca ven la sección Superadministrador.
+describe('Contenido del Centro de documentación: audiencia', () => {
+  const visibles = (esSuperAdmin: boolean) => DOCUMENTACION.filter(a => visibleParaPerfil(a, esSuperAdmin));
+  const categorias = (lista: ArticuloDocumentacion[]) => [...new Set(lista.map(a => a.categoria))];
+  const SOLO_SUPERADMIN = new Set([...RUTAS_SUPERADMIN].filter(r => r !== 'cambiar-clave' && r !== 'documentacion').map(r => '/' + r));
+
+  it('shows a superadmin only Seguridad, Superadministrador and the two-step FAQ', () => {
+    const lista = visibles(true);
+    expect(categorias(lista).sort()).toEqual(['Preguntas frecuentes', 'Seguridad', 'Superadministrador']);
+    expect(lista.filter(a => a.categoria === CATEGORIA_FAQ).map(a => a.titulo)).toEqual([
+      '¿Qué hago si perdí el celular con la app autenticadora?'
+    ]);
+    expect(lista.filter(a => a.categoria === 'Seguridad').length).toBe(DOCUMENTACION.filter(a => a.categoria === 'Seguridad').length);
+    expect(lista.filter(a => a.categoria === 'Superadministrador').length).toBe(6);
+  });
+
+  it('hides the Superadministrador section from everyone else and keeps the rest', () => {
+    const lista = visibles(false);
+    expect(categorias(lista)).not.toContain('Superadministrador');
+    expect(lista.length).toBe(DOCUMENTACION.filter(a => a.categoria !== 'Superadministrador').length);
+  });
+
+  it('only links each profile to screens it can open', () => {
+    const permitidasSuperAdmin = new Set([...RUTAS_SUPERADMIN].map(r => '/' + r));
+    expect(visibles(true).filter(a => a.ruta && !permitidasSuperAdmin.has(a.ruta)).map(a => `${a.titulo}: ${a.ruta}`)).toEqual([]);
+    expect(visibles(false).filter(a => a.ruta && SOLO_SUPERADMIN.has(a.ruta)).map(a => `${a.titulo}: ${a.ruta}`)).toEqual([]);
+  });
+
+  it('offers a superadmin popular searches that find something', () => {
+    const texto = (a: ArticuloDocumentacion) => textoDe(a).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    const sinResultados = BUSQUEDAS_POPULARES_SUPERADMIN.filter(b => {
+      const termino = b.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+      return !visibles(true).some(a => texto(a).includes(termino));
+    });
+    expect(BUSQUEDAS_POPULARES_SUPERADMIN.length).toBeGreaterThan(0);
+    expect(sinResultados).toEqual([]);
   });
 });
