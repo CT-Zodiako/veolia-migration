@@ -222,27 +222,83 @@ describe('UsuariosComponent', () => {
     expect(component.error).toBe(msg);
   }, RENDER_TIMEOUT);
 
-  // F5 RF-F5-6 + criterios D10/D11 (odd/tasks/seguridad.md T4): creation, last change and deactivation dates;
-  // a user created before F5 shows "No disponible"; an active user has no deactivation date.
-  it('shows the user dates, with "No disponible" for dates the system never recorded', () => {
+  // F5 RF-F5-6 + criterios D10/D11 (odd/tasks/seguridad.md T4); T10 (S4, L74): the three dates live in one compact
+  // "Fechas" column: last change (or creation) first, then deactivation or creation muted; every date in full on hover.
+  // A user created before F5 shows "No disponible" once; an active user has no deactivation date.
+  it('shows the user dates in one "Fechas" column, with "No disponible" once for dates the system never recorded', () => {
     const { fixture } = render({
       getAllUsers: () => of([
         { ...usuarios[1], SISU_FECHA_CREACION: '2026-11-20T08:15:00', SISU_FECHA_MODIFICACION: '2026-11-25T10:30:00', SISU_FECHA_DESACTIVACION: null },
         { ...usuarios[0], SISU_FECHA_CREACION: null, SISU_FECHA_MODIFICACION: null, SISU_FECHA_DESACTIVACION: null },
-        { ...usuarios[2], SISU_FECHA_CREACION: null, SISU_FECHA_MODIFICACION: '2026-11-24T17:00:00', SISU_FECHA_DESACTIVACION: '2026-11-24T17:00:00' }
+        { ...usuarios[2], SISU_FECHA_CREACION: null, SISU_FECHA_MODIFICACION: '2026-11-24T17:00:00', SISU_FECHA_DESACTIVACION: '2026-11-24T17:00:00' },
+        { SISU_ID: 4, SISU_NOMBRE: 'Pía', SISU_APELLIDO: 'Bernal', SISU_CORREO: 'pia@veolia.com', SISU_ESTADO: 1,
+          SISU_FECHA_CREACION: '2026-11-22T09:00:00', SISU_FECHA_MODIFICACION: null, SISU_FECHA_DESACTIVACION: null }
       ])
     });
     const headers = Array.from(fixture.nativeElement.querySelectorAll('thead tr:first-child th') as NodeListOf<HTMLElement>).map((th) => th.textContent?.trim());
-    const filas = Array.from(fixture.nativeElement.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>)
-      .map((tr) => Array.from(tr.cells).slice(5, 8).map((td) => td.textContent?.trim()));
+    const celdas = Array.from(fixture.nativeElement.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>).map((tr) => tr.cells[5]);
+    const lineas = celdas.map((td) => Array.from(td.querySelectorAll('.fecha-principal, .fecha-secundaria')).map((l) => l.textContent?.trim()));
 
-    expect(headers.slice(5, 8)).toEqual(['Creación', 'Último cambio', 'Desactivación']);
-    // Sorted by surname: Arango, Méndez (inactive, deactivated after F5), Zuluaga (created before F5).
-    expect(filas).toEqual([
-      ['20/11/2026 08:15', '25/11/2026 10:30', '—'],
-      ['No disponible', '24/11/2026 17:00', '24/11/2026 17:00'],
-      ['No disponible', 'No disponible', '—']
+    expect(headers[5]).toBe('Fechas');
+    expect(headers).not.toContain('Creación');
+    expect(headers).not.toContain('Último cambio');
+    expect(headers).not.toContain('Desactivación');
+    // Sorted by surname: Arango, Bernal (never changed), Méndez (inactive, deactivated after F5), Zuluaga (created before F5).
+    expect(lineas).toEqual([
+      ['Modificado 25/11/2026', 'Creado 20/11/2026'],
+      ['Creado 22/11/2026'],
+      ['Modificado 24/11/2026', 'Desactivado 24/11/2026'],
+      ['No disponible']
     ]);
+    expect(celdas.map((td) => td.querySelectorAll('.fecha-secundaria').length)).toEqual([1, 0, 1, 0]);
+    expect(celdas[3].querySelector('.fecha-principal')?.classList.contains('no-disponible')).toBe(true);
+    expect(celdas.map((td) => (td.textContent?.match(/No disponible/g) ?? []).length)).toEqual([0, 0, 0, 1]);
+    expect(celdas.map((td) => td.querySelector('.fechas')?.getAttribute('title'))).toEqual([
+      'Creación: 20/11/2026 08:15\nÚltimo cambio: 25/11/2026 10:30',
+      'Creación: 22/11/2026 09:00\nÚltimo cambio: No disponible',
+      'Creación: No disponible\nÚltimo cambio: 24/11/2026 17:00\nDesactivación: 24/11/2026 17:00',
+      'Creación: No disponible\nÚltimo cambio: No disponible'
+    ]);
+  }, RENDER_TIMEOUT);
+
+  // T10 (L74): nine columns that fit the card, one row height for every cell, no frozen column, actions in a flex
+  // wrapper inside the cell (a flex <td> was what misaligned the Acciones column), e-mail with its full value on hover.
+  it('renders the compact column set without frozen columns, each row with one cell per header', () => {
+    const { fixture } = render();
+    const el = fixture.nativeElement as HTMLElement;
+    const headers = Array.from(el.querySelectorAll('thead tr:first-child th') as NodeListOf<HTMLElement>).map((th) => th.textContent?.trim());
+    const filas = Array.from(el.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>);
+
+    expect(headers).toEqual(['ID', 'Apellido', 'Nombre', 'Correo', 'Estado', 'Fechas', 'Roles', 'Doble factor', 'Acciones']);
+    expect(el.querySelectorAll('tr.filter-row th')).toHaveLength(9);
+    expect(filas.map((tr) => tr.cells.length)).toEqual([9, 9, 9]);
+    expect(el.querySelector('[pfrozencolumn], .p-datatable-frozen-column, [alignfrozen]')).toBeNull();
+    expect(filas.every((tr) => tr.cells[8].classList.contains('actions-cell') && !!tr.cells[8].querySelector(':scope > .acciones button'))).toBe(true);
+    expect(filas[0].cells[3].textContent?.trim()).toBe('luis@otra.com');
+    expect(filas[0].cells[3].querySelector('.correo')?.getAttribute('title')).toBe('luis@otra.com');
+    expect(filas[0].cells[3].querySelector('wbr')).not.toBeNull();
+    const tabla = el.querySelector('table') as HTMLTableElement;
+    expect(tabla.style.tableLayout).toBe('fixed');
+    expect(tabla.style.minWidth).toBe('60rem');
+  }, RENDER_TIMEOUT);
+
+  // T10 (L74): when the card is narrower than the table, the hidden side is marked so the CSS fades that edge.
+  it('marks the table card while columns are hidden to the right or to the left, and clears it when everything fits', () => {
+    const { fixture } = render();
+    const tarjeta = fixture.nativeElement.querySelector('.table-container') as HTMLElement;
+    const contenedor = tarjeta.querySelector('.p-datatable-table-container') as HTMLElement;
+    const medir = (scrollWidth: number, clientWidth: number, scrollLeft: number) => {
+      Object.defineProperty(contenedor, 'scrollWidth', { configurable: true, value: scrollWidth });
+      Object.defineProperty(contenedor, 'clientWidth', { configurable: true, value: clientWidth });
+      contenedor.scrollLeft = scrollLeft;
+      contenedor.dispatchEvent(new Event('scroll'));
+      return ['desborda-izquierda', 'desborda-derecha'].filter((c) => tarjeta.classList.contains(c));
+    };
+
+    expect(medir(1200, 800, 0)).toEqual(['desborda-derecha']);
+    expect(medir(1200, 800, 200)).toEqual(['desborda-izquierda', 'desborda-derecha']);
+    expect(medir(1200, 800, 400)).toEqual(['desborda-izquierda']);
+    expect(medir(1000, 1000, 0)).toEqual([]);
   }, RENDER_TIMEOUT);
 
   // F6 RF-F6-5: deactivating the last active superadmin is refused by the server with a clear message;
@@ -302,15 +358,35 @@ describe('UsuariosComponent', () => {
     fixture.detectChanges();
 
     const headers = Array.from(fixture.nativeElement.querySelectorAll('thead tr:first-child th') as NodeListOf<HTMLElement>).map((th) => th.textContent?.trim());
-    expect(headers.slice(8)).toEqual(['Roles', 'Doble factor', 'Acciones']);
+    expect(headers.slice(6)).toEqual(['Roles', 'Doble factor', 'Acciones']);
     expect(roles.rolesPorUsuario).toHaveBeenCalledTimes(1);
     expect(roles.rolesDeUsuario).not.toHaveBeenCalled();
     expect(roles.listar).not.toHaveBeenCalled();
     // Sorted by surname: Arango (2), Méndez (3), Zuluaga (1).
-    const celdas = Array.from(fixture.nativeElement.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>).map((tr) => tr.cells[8]);
+    const celdas = Array.from(fixture.nativeElement.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>).map((tr) => tr.cells[6]);
     expect(celdas.map((td) => Array.from(td.querySelectorAll('.rol-tag, .sin-roles')).map((c) => c.textContent?.trim()).join(' | ')))
       .toEqual(['Sin roles', 'Sin roles', 'Analista | Histórico']);
     expect(Array.from(celdas[2].querySelectorAll('.rol-tag')).map((c) => c.classList.contains('inactivo'))).toEqual([false, true]);
+  }, RENDER_TIMEOUT);
+
+  // T10 (L74): at most two chips per row; the rest collapse into a "+N" chip whose hover lists them.
+  it('shows at most two role chips and a "+N" chip with the remaining roles on hover', () => {
+    const porUsuario: UsuarioConRoles[] = [
+      { sisuId: 1, roles: [
+        { id: 1, nombre: 'Analista', activo: true }, { id: 2, nombre: 'Histórico', activo: false },
+        { id: 3, nombre: 'Consulta', activo: true }, { id: 4, nombre: 'Auditor', activo: false }
+      ] },
+      { sisuId: 2, roles: [{ id: 1, nombre: 'Analista', activo: true }, { id: 3, nombre: 'Consulta', activo: true }] }
+    ];
+    const { fixture } = render({ rolesPorUsuario: () => of(porUsuario) });
+    fixture.detectChanges();
+
+    // Sorted by surname: Arango (2), Méndez (3), Zuluaga (1).
+    const celdas = Array.from(fixture.nativeElement.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>).map((tr) => tr.cells[6]);
+    expect(celdas.map((td) => Array.from(td.querySelectorAll('.rol-tag, .rol-mas, .sin-roles')).map((c) => c.textContent?.trim()).join(' | ')))
+      .toEqual(['Analista | Consulta', 'Sin roles', 'Analista | Histórico | +2']);
+    expect(celdas[0].querySelector('.rol-mas')).toBeNull();
+    expect(celdas[2].querySelector('.rol-mas')?.getAttribute('title')).toBe('Más roles: Consulta, Auditor (inactivo)');
   }, RENDER_TIMEOUT);
 
   it('shows "—" in the roles column when the roles cannot be read, without blocking the list', () => {
@@ -318,7 +394,7 @@ describe('UsuariosComponent', () => {
     fixture.detectChanges();
 
     expect(roles.rolesPorUsuario).toHaveBeenCalledTimes(1);
-    const celdas = Array.from(fixture.nativeElement.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>).map((tr) => tr.cells[8]);
+    const celdas = Array.from(fixture.nativeElement.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>).map((tr) => tr.cells[6]);
     expect(celdas.map((td) => td.textContent?.trim())).toEqual(['—', '—', '—']);
     expect(celdas[0].querySelector('.sin-roles')?.getAttribute('aria-label')).toBe('Roles no disponibles');
     expect(celdas.length).toBe(3);
@@ -338,19 +414,23 @@ describe('UsuariosComponent', () => {
     permisos.dispatchEvent(Object.assign(new Event('rolesCambiados'), { sisuId: 1, roles }));
     fixture.detectChanges();
     // Sorted by surname: Arango (2), Zuluaga (1).
-    const celdas = Array.from(el.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>).map((tr) => tr.cells[8].textContent?.trim());
+    const celdas = Array.from(el.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>).map((tr) => tr.cells[6].textContent?.trim());
     expect(celdas).toEqual(['Sin roles', 'Consulta']);
   }, RENDER_TIMEOUT);
 
   // ---------- odd/tasks/doble-factor.md T5/T6 (S7, S8 artboard 03 section d): "Doble factor" column + reset ----------
 
-  it('shows the "Doble factor" column: Activo desde dd/mm/aaaa, Pendiente or Sin activar', () => {
+  // T10 (L74): compact badge "Activo · dd/mm"; the full "Activo desde dd/mm/aaaa" stays on hover.
+  it('shows the "Doble factor" column as a compact badge: Activo · dd/mm, Pendiente or Sin activar', () => {
     const { fixture, segundoFactor } = render({ estadosSegundoFactor: () => of(ESTADOS) });
 
     const headers = Array.from(fixture.nativeElement.querySelectorAll('thead tr:first-child th') as NodeListOf<HTMLElement>).map((th) => th.textContent?.trim());
-    expect(headers.slice(9)).toEqual(['Doble factor', 'Acciones']);
+    expect(headers.slice(7)).toEqual(['Doble factor', 'Acciones']);
     expect(segundoFactor.estadosSegundoFactor).toHaveBeenCalledTimes(1);
-    expect(celdasSegundoFactor(fixture)).toEqual(['Sin activar', 'Pendiente', 'Activo desde 20/11/2026']);
+    expect(celdasSegundoFactor(fixture)).toEqual(['Sin activar', 'Pendiente', 'Activo · 20/11']);
+    const badges = Array.from(fixture.nativeElement.querySelectorAll('tbody .segundo-factor-cell .dfa') as NodeListOf<HTMLElement>);
+    expect(badges.map((b) => b.getAttribute('title'))).toEqual(['Sin activar', 'Pendiente', 'Activo desde 20/11/2026']);
+    expect(badges.map((b) => b.className.split(' ').filter((c) => c.startsWith('dfa-')))).toEqual([['dfa-sin-activar'], ['dfa-pendiente'], ['dfa-activo']]);
   }, RENDER_TIMEOUT);
 
   it('shows "—" in the column and disables the action when the states cannot be read, without blocking the list', () => {
@@ -391,7 +471,7 @@ describe('UsuariosComponent', () => {
     });
 
     expect(botonesSegundoFactor(fixture).map((b) => !!b)).toEqual([false, true]);
-    expect(celdasSegundoFactor(fixture)).toEqual(['Activo desde 21/11/2026', 'Activo desde 20/11/2026']);
+    expect(celdasSegundoFactor(fixture)).toEqual(['Activo · 21/11', 'Activo · 20/11']);
   }, RENDER_TIMEOUT);
 
   it('asks for a confirmation, then resets, shows the server message and reloads the column', () => {

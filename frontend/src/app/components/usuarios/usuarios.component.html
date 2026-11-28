@@ -17,9 +17,12 @@
         <div *ngIf="success && !showForm" class="success-message">{{ success }}</div>
 
         <div class="table-container">
+          <!-- T10 (odd/tasks/seguridad.md): fixed layout so the 9 columns fit the card; below 60rem the table scrolls
+               and the hidden edge fades (desborda-derecha / desborda-izquierda, set by actualizarIndicadorScroll). -->
           <p-table
             [value]="filteredUsuarios"
-            [tableStyle]="{ 'min-width': '50rem' }"
+            styleClass="tabla-usuarios"
+            [tableStyle]="{ 'table-layout': 'fixed', width: '100%', 'min-width': '60rem' }"
             [paginator]="true"
             [rows]="pageSize"
             [rowsPerPageOptions]="rowsPerPageOptions"
@@ -27,17 +30,15 @@
             [sortOrder]="1">
             <ng-template pTemplate="header">
               <tr>
-                <th>ID</th>
+                <th class="col-id">ID</th>
                 <th pSortableColumn="SISU_APELLIDO">Apellido <p-sortIcon field="SISU_APELLIDO"></p-sortIcon></th>
                 <th pSortableColumn="SISU_NOMBRE">Nombre <p-sortIcon field="SISU_NOMBRE"></p-sortIcon></th>
-                <th pSortableColumn="SISU_CORREO">Correo <p-sortIcon field="SISU_CORREO"></p-sortIcon></th>
-                <th pSortableColumn="SISU_ESTADO">Estado <p-sortIcon field="SISU_ESTADO"></p-sortIcon></th>
-                <th>Creación</th>
-                <th>Último cambio</th>
-                <th>Desactivación</th>
-                <th>Roles</th>
-                <th>Doble factor</th>
-                <th>Acciones</th>
+                <th class="col-correo" pSortableColumn="SISU_CORREO">Correo <p-sortIcon field="SISU_CORREO"></p-sortIcon></th>
+                <th class="col-estado" pSortableColumn="SISU_ESTADO">Estado <p-sortIcon field="SISU_ESTADO"></p-sortIcon></th>
+                <th class="col-fechas">Fechas</th>
+                <th class="col-roles">Roles</th>
+                <th class="col-dfa">Doble factor</th>
+                <th class="col-acciones">Acciones</th>
               </tr>
               <tr class="filter-row">
                 <th></th>
@@ -70,60 +71,79 @@
                 <th></th>
                 <th></th>
                 <th></th>
-                <th></th>
-                <th></th>
               </tr>
             </ng-template>
             <ng-template pTemplate="body" let-usuario>
               <tr>
-                <td>{{ usuario.SISU_ID }}</td>
+                <td class="celda-id">{{ usuario.SISU_ID }}</td>
                 <td>{{ usuario.SISU_APELLIDO }}</td>
                 <td>{{ usuario.SISU_NOMBRE }}</td>
-                <td>{{ usuario.SISU_CORREO }}</td>
+                <td>
+                  @let correo = partesCorreo(usuario.SISU_CORREO);
+                  <span class="correo" [attr.title]="usuario.SISU_CORREO">{{ correo[0] }}<wbr>{{ correo[1] }}</span>
+                </td>
                 <td>
                   <p-button
                     [label]="usuario.SISU_ESTADO === 1 ? 'Activo' : 'Inactivo'"
                     [severity]="usuario.SISU_ESTADO === 1 ? 'success' : 'secondary'"
                     size="small"
+                    [rounded]="true"
+                    styleClass="estado-btn"
                     [disabled]="protegido(usuario)"
                     (onClick)="toggleEstado(usuario)">
                   </p-button>
                 </td>
-                <td class="nowrap">{{ fecha(usuario.SISU_FECHA_CREACION) }}</td>
-                <td class="nowrap">{{ fecha(usuario.SISU_FECHA_MODIFICACION) }}</td>
-                <td class="nowrap">{{ fechaDesactivacion(usuario) }}</td>
+                <td class="fechas-cell">
+                  @let fechas = fechasDe(usuario);
+                  <div class="fechas" [attr.title]="fechas.detalle">
+                    @if (fechas.principal) {
+                      <span class="fecha-principal">{{ fechas.principal }}</span>
+                      @if (fechas.secundaria) {
+                        <span class="fecha-secundaria">{{ fechas.secundaria }}</span>
+                      }
+                    } @else {
+                      <span class="fecha-principal no-disponible">No disponible</span>
+                    }
+                  </div>
+                </td>
                 <td class="roles-cell">
                   @if (rolesDe(usuario); as rolesUsuario) {
-                    @for (rol of rolesUsuario; track rol.id) {
+                    @for (rol of rolesUsuario.slice(0, rolesVisibles); track rol.id) {
                       <span class="rol-tag" [class.inactivo]="!rol.activo" [attr.title]="rol.activo ? null : 'Inactivo: no otorga acceso'">{{ rol.nombre }}</span>
                     } @empty {
                       <span class="sin-roles">Sin roles</span>
+                    }
+                    @if (rolesUsuario.length > rolesVisibles) {
+                      <span class="rol-mas" [attr.title]="resumenRoles(rolesUsuario.slice(rolesVisibles))">+{{ rolesUsuario.length - rolesVisibles }}</span>
                     }
                   } @else {
                     <span class="sin-roles" [attr.aria-label]="rolesNoDisponibles ? 'Roles no disponibles' : 'Cargando roles'">{{ rolesNoDisponibles ? '—' : '…' }}</span>
                   }
                 </td>
                 <td class="segundo-factor-cell">
-                  @if (etiquetaSegundoFactor(usuario); as dfa) {
-                    <span class="dfa" [ngClass]="'dfa-' + dfa.clase">{{ dfa.texto }}</span>
+                  @if (etiquetaCompactaSegundoFactor(usuario); as dfa) {
+                    <span class="dfa" [ngClass]="'dfa-' + dfa.clase" [attr.title]="dfa.detalle">{{ dfa.texto }}</span>
                   } @else {
                     <span class="sin-roles" [attr.aria-label]="segundoFactorNoDisponible ? 'Doble factor no disponible' : 'Cargando doble factor'">{{ segundoFactorNoDisponible ? '—' : '…' }}</span>
                   }
                 </td>
                 <td class="actions-cell">
-                  <ng-container *ngIf="!protegido(usuario); else soloSuperAdmin">
-                    <p-button icon="pi pi-pencil" severity="info" size="small" (click)="editUsuario(usuario)"></p-button>
-                    <p-button icon="pi pi-key" severity="warn" size="small" (click)="resetPassword(usuario)"></p-button>
-                    <span class="accion-segundo-factor" [pTooltip]="motivoSinRestablecer(usuario) ?? 'Restablecer doble factor'">
-                      <p-button icon="pi pi-mobile" severity="secondary" size="small" [outlined]="true"
-                        [ariaLabel]="etiquetaAccionSegundoFactor(usuario)"
-                        [disabled]="!!motivoSinRestablecer(usuario)"
-                        (onClick)="restablecerSegundoFactor(usuario)"></p-button>
-                    </span>
-                  </ng-container>
-                  <ng-template #soloSuperAdmin>
-                    <i class="pi pi-lock protegido" pTooltip="Solo un superadministrador puede modificar este usuario"></i>
-                  </ng-template>
+                  <!-- T10: the flex row lives inside the cell; a flex <td> stops being a table cell and its row misaligns. -->
+                  <div class="acciones">
+                    <ng-container *ngIf="!protegido(usuario); else soloSuperAdmin">
+                      <p-button icon="pi pi-pencil" severity="info" size="small" ariaLabel="Editar usuario" (click)="editUsuario(usuario)"></p-button>
+                      <p-button icon="pi pi-key" severity="warn" size="small" ariaLabel="Reiniciar contraseña" (click)="resetPassword(usuario)"></p-button>
+                      <span class="accion-segundo-factor" [pTooltip]="motivoSinRestablecer(usuario) ?? 'Restablecer doble factor'">
+                        <p-button icon="pi pi-mobile" severity="secondary" size="small" [outlined]="true"
+                          [ariaLabel]="etiquetaAccionSegundoFactor(usuario)"
+                          [disabled]="!!motivoSinRestablecer(usuario)"
+                          (onClick)="restablecerSegundoFactor(usuario)"></p-button>
+                      </span>
+                    </ng-container>
+                    <ng-template #soloSuperAdmin>
+                      <i class="pi pi-lock protegido" pTooltip="Solo un superadministrador puede modificar este usuario"></i>
+                    </ng-template>
+                  </div>
                 </td>
               </tr>
             </ng-template>

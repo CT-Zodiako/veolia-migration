@@ -1,4 +1,4 @@
-import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, HostListener, OnDestroy, OnInit, ChangeDetectorRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { CommonModule, formatDate } from '@angular/common';
 import { ConfirmationService } from 'primeng/api';
@@ -12,12 +12,28 @@ import { POLITICA_CLAVE_POR_DEFECTO, PoliticaClave, PoliticaClaveService, mensaj
 import { PasswordStrengthComponent } from '../shared/password-strength.component';
 import { RolChip, RolesService } from '../../services/roles.service';
 import {
-  EstadoSegundoFactor, EtiquetaSegundoFactor, MOTIVO_SIN_SEGUNDO_FACTOR, SegundoFactorUsuario, UsuariosService, etiquetaSegundoFactor
+  EstadoSegundoFactor, EtiquetaSegundoFactor, MOTIVO_SIN_SEGUNDO_FACTOR, SegundoFactorUsuario, UsuariosService, etiquetaSegundoFactor, fechaCorta
 } from '../../services/usuarios.service';
 
 // odd/tasks/doble-factor.md T5/T6 (S7): reasons of a disabled "Restablecer doble factor".
 const MOTIVO_PROPIA_CUENTA = 'No puede restablecer su propio doble factor: pídaselo a otro administrador.';
 const MOTIVO_NO_DISPONIBLE = 'Estado del doble factor no disponible';
+
+// odd/tasks/seguridad.md T10 (S4): role chips shown before the "+N" overflow chip.
+const ROLES_VISIBLES = 2;
+
+/** T10: the merged "Fechas" cell; no lines means nothing was recorded ("No disponible" shown once). */
+export interface FechasUsuario {
+  principal: string | null;
+  secundaria: string | null;
+  /** Every date in full (Creación, Último cambio, Desactivación), shown on hover. */
+  detalle: string;
+}
+
+/** T10: compact "Doble factor" badge; `detalle` keeps the full label on hover. */
+export interface EtiquetaCompactaSegundoFactor extends EtiquetaSegundoFactor {
+  detalle: string;
+}
 
 @Component({
   selector: 'app-usuarios',
@@ -26,7 +42,8 @@ const MOTIVO_NO_DISPONIBLE = 'Estado del doble factor no disponible';
   templateUrl: './usuarios.component.html',
   styleUrls: ['./usuarios.component.css']
 })
-export class UsuariosComponent implements OnInit {
+export class UsuariosComponent implements OnInit, AfterViewInit, OnDestroy {
+  readonly rolesVisibles = ROLES_VISIBLES;
   readonly estadoOptions = [
     { label: 'Activo', value: 1 },
     { label: 'Inactivo', value: 0 }
@@ -91,8 +108,46 @@ export class UsuariosComponent implements OnInit {
     private cdr: ChangeDetectorRef,
     private politicaClaveService: PoliticaClaveService,
     private rolesService: RolesService,
-    private usuariosService: UsuariosService
+    private usuariosService: UsuariosService,
+    private host: ElementRef<HTMLElement>
   ) {}
+
+  // ---------- T10: overflow cue of the users table (presentation only) ----------
+
+  private observadorTamano?: ResizeObserver;
+  private readonly alDesplazar = (evento: Event) => {
+    if ((evento.target as Element | null)?.classList?.contains('p-datatable-table-container')) this.actualizarIndicadorScroll();
+  };
+
+  ngAfterViewInit(): void {
+    // scroll does not bubble: listen in the capture phase so a re-rendered table container is still covered.
+    this.host.nativeElement.addEventListener('scroll', this.alDesplazar, true);
+    const tarjeta = this.host.nativeElement.querySelector('.table-container');
+    if (tarjeta && typeof ResizeObserver !== 'undefined') {
+      this.observadorTamano = new ResizeObserver(() => this.actualizarIndicadorScroll());
+      this.observadorTamano.observe(tarjeta);
+    }
+    this.actualizarIndicadorScroll();
+  }
+
+  ngOnDestroy(): void {
+    this.host.nativeElement.removeEventListener('scroll', this.alDesplazar, true);
+    this.observadorTamano?.disconnect();
+  }
+
+  /**
+   * Marks the table card with `desborda-derecha` / `desborda-izquierda` while columns are hidden on that side, so the
+   * CSS fades that edge. Only touches classes (no change detection): the table fits at normal desktop widths.
+   */
+  @HostListener('window:resize')
+  actualizarIndicadorScroll(): void {
+    const tarjeta = this.host.nativeElement.querySelector('.table-container');
+    const contenedor = tarjeta?.querySelector('.p-datatable-table-container');
+    if (!tarjeta || !contenedor) return;
+    const maximo = contenedor.scrollWidth - contenedor.clientWidth;
+    tarjeta.classList.toggle('desborda-izquierda', maximo > 1 && contenedor.scrollLeft > 1);
+    tarjeta.classList.toggle('desborda-derecha', maximo > 1 && contenedor.scrollLeft < maximo - 1);
+  }
 
   ngOnInit(): void {
     this.loadUsuarios();
@@ -117,6 +172,7 @@ export class UsuariosComponent implements OnInit {
         this.cargarRolesUsuarios();
         this.cargarSegundoFactor();
         this.cdr.detectChanges();
+        this.actualizarIndicadorScroll();
       },
       error: (err: any) => {
         this.error = err.error?.message || 'Error al cargar usuarios';
@@ -174,6 +230,15 @@ export class UsuariosComponent implements OnInit {
     return estado ? etiquetaSegundoFactor(estado, this.segundoFactorPorUsuario?.get(usuario.SISU_ID!)?.activoDesde) : null;
   }
 
+  /** T10: "Activo · dd/mm" · "Pendiente" · "Sin activar"; the full label ("Activo desde dd/mm/aaaa") stays on hover. */
+  etiquetaCompactaSegundoFactor(usuario: Usuario): EtiquetaCompactaSegundoFactor | null {
+    const etiqueta = this.etiquetaSegundoFactor(usuario);
+    if (!etiqueta) return null;
+    if (etiqueta.clase !== 'activo') return { ...etiqueta, detalle: etiqueta.texto };
+    const desde = fechaCorta(this.segundoFactorPorUsuario?.get(usuario.SISU_ID!)?.activoDesde);
+    return { texto: desde ? `Activo · ${desde.slice(0, 5)}` : 'Activo', clase: 'activo', detalle: etiqueta.texto };
+  }
+
   /** Why the reset is not offered (own account, nothing to reset, unknown state); null when it is. */
   motivoSinRestablecer(usuario: Usuario): string | null {
     if (usuario.SISU_ID != null && usuario.SISU_ID === this.authService.sisuIdSesion()) return MOTIVO_PROPIA_CUENTA;
@@ -225,6 +290,18 @@ export class UsuariosComponent implements OnInit {
 
   rolesDe(usuario: Usuario): RolChip[] | undefined {
     return usuario.SISU_ID != null ? this.rolesPorUsuario.get(usuario.SISU_ID) : undefined;
+  }
+
+  /** T10: names of the roles behind the "+N" chip, inactive ones marked. */
+  resumenRoles(roles: RolChip[]): string {
+    return 'Más roles: ' + roles.map((rol) => (rol.activo ? rol.nombre : `${rol.nombre} (inactivo)`)).join(', ');
+  }
+
+  /** T10: the e-mail split before "@" so a long address wraps there instead of widening the table. */
+  partesCorreo(correo: string | null | undefined): [string, string] {
+    const valor = correo ?? '';
+    const arroba = valor.lastIndexOf('@');
+    return arroba > 0 ? [valor.slice(0, arroba), valor.slice(arroba)] : [valor, ''];
   }
 
   /** T4b: the Permisos tab assigned or removed a role; refresh that user's chips. */
@@ -363,6 +440,24 @@ export class UsuariosComponent implements OnInit {
   /** An active user has no deactivation date (D11 clears it on reactivation). */
   fechaDesactivacion(usuario: Usuario): string {
     return usuario.SISU_FECHA_DESACTIVACION || usuario.SISU_ESTADO !== 1 ? this.fecha(usuario.SISU_FECHA_DESACTIVACION) : '—';
+  }
+
+  /**
+   * T10 (S4, RF-F5-6, D10): the three dates in one compact cell. Main line: last change (or creation when there is
+   * none); second line: deactivation, else creation. Every date, in full, stays available on hover.
+   */
+  fechasDe(usuario: Usuario): FechasUsuario {
+    const dia = (valor: string) => formatDate(valor, 'dd/MM/yyyy', 'en-US');
+    const creacion = usuario.SISU_FECHA_CREACION;
+    const cambio = usuario.SISU_FECHA_MODIFICACION;
+    const desactivacion = usuario.SISU_FECHA_DESACTIVACION;
+    const lineas = [
+      cambio ? `Modificado ${dia(cambio)}` : creacion ? `Creado ${dia(creacion)}` : null,
+      desactivacion ? `Desactivado ${dia(desactivacion)}` : cambio && creacion ? `Creado ${dia(creacion)}` : null
+    ].filter((linea): linea is string => !!linea);
+    const detalle = [`Creación: ${this.fecha(creacion)}`, `Último cambio: ${this.fecha(cambio)}`];
+    if (this.fechaDesactivacion(usuario) !== '—') detalle.push(`Desactivación: ${this.fechaDesactivacion(usuario)}`);
+    return { principal: lineas[0] ?? null, secundaria: lineas[1] ?? null, detalle: detalle.join('\n') };
   }
 
   /** T4b (L17): a superadmin row the caller may not change (marked by the server); the server refuses it anyway. */
