@@ -42,32 +42,25 @@ public class SuperAdminController(
             : u with { SegundoFactor = SegundoFactorRespuestas.EstadoSinEnrolar }).ToList());
     }
 
+    // L13 B1: no [FromBody] on these actions — the body is read after the superadmin guard (CuerpoSolicitud), so a
+    // non-superadmin always gets 403, whatever it sends.
     [HttpPost("otorgar")]
-    public Task<IActionResult> Otorgar([FromBody] SuperAdminCambioRequest? request, CancellationToken cancellationToken)
-        => CambiarAsync(request, superAdmin: true, cancellationToken);
+    public Task<IActionResult> Otorgar(CancellationToken cancellationToken)
+        => CambiarAsync(superAdmin: true, cancellationToken);
 
     [HttpPost("retirar")]
-    public Task<IActionResult> Retirar([FromBody] SuperAdminCambioRequest? request, CancellationToken cancellationToken)
-        => CambiarAsync(request, superAdmin: false, cancellationToken);
+    public Task<IActionResult> Retirar(CancellationToken cancellationToken)
+        => CambiarAsync(superAdmin: false, cancellationToken);
 
-    private async Task<IActionResult> CambiarAsync(SuperAdminCambioRequest? request, bool superAdmin, CancellationToken cancellationToken)
+    private async Task<IActionResult> CambiarAsync(bool superAdmin, CancellationToken cancellationToken)
     {
-        if (await superAdminAuthorization.RequireSuperAdminAsync(Request, cancellationToken) is { } denied)
+        var (rechazo, actorSisuId, request) = await AutorizarAsync<SuperAdminCambioRequest>(r => r.sisuId, cancellationToken);
+        if (rechazo is not null)
         {
-            return denied;
+            return rechazo;
         }
 
-        if (!AuthTokenContextAccessor.TryRead(Request.Headers["x-access-token"].FirstOrDefault(), out var caller))
-        {
-            return Unauthorized(new { message = "No Autorizado!" });
-        }
-
-        if (request?.sisuId is not > 0)
-        {
-            return BadRequest(new { message = SuperAdminMensajes.UsuarioObligatorio });
-        }
-
-        var resultado = await perfilRepository.CambiarPerfilAsync(request.sisuId.Value, superAdmin, caller.SisuId, cancellationToken);
+        var resultado = await perfilRepository.CambiarPerfilAsync(request!.sisuId!.Value, superAdmin, actorSisuId, cancellationToken);
         return resultado switch
         {
             CambioPerfilResultado.Aplicado => Ok(new { message = superAdmin ? SuperAdminMensajes.Otorgado : SuperAdminMensajes.Retirado }),
@@ -80,9 +73,9 @@ public class SuperAdminController(
     }
 
     [HttpPost("restablecerClave")]
-    public async Task<IActionResult> RestablecerClave([FromBody] SuperAdminClaveRequest? request, CancellationToken cancellationToken)
+    public async Task<IActionResult> RestablecerClave(CancellationToken cancellationToken)
     {
-        var (rechazo, actorSisuId) = await AutorizarAsync(request?.sisuId, cancellationToken);
+        var (rechazo, actorSisuId, request) = await AutorizarAsync<SuperAdminClaveRequest>(r => r.sisuId, cancellationToken);
         if (rechazo is not null)
         {
             return rechazo;
@@ -102,9 +95,9 @@ public class SuperAdminController(
 
     /// <summary>T5 (S7): second-factor reset of another superadmin account; the own account is refused (400).</summary>
     [HttpPost("restablecerSegundoFactor")]
-    public async Task<IActionResult> RestablecerSegundoFactor([FromBody] SuperAdminCambioRequest? request, CancellationToken cancellationToken)
+    public async Task<IActionResult> RestablecerSegundoFactor(CancellationToken cancellationToken)
     {
-        var (rechazo, actorSisuId) = await AutorizarAsync(request?.sisuId, cancellationToken);
+        var (rechazo, actorSisuId, request) = await AutorizarAsync<SuperAdminCambioRequest>(r => r.sisuId, cancellationToken);
         if (rechazo is not null)
         {
             return rechazo;
@@ -121,16 +114,16 @@ public class SuperAdminController(
     }
 
     [HttpPost("desactivar")]
-    public Task<IActionResult> Desactivar([FromBody] SuperAdminCambioRequest? request, CancellationToken cancellationToken)
-        => CambiarEstadoAsync(request, activo: false, cancellationToken);
+    public Task<IActionResult> Desactivar(CancellationToken cancellationToken)
+        => CambiarEstadoAsync(activo: false, cancellationToken);
 
     [HttpPost("reactivar")]
-    public Task<IActionResult> Reactivar([FromBody] SuperAdminCambioRequest? request, CancellationToken cancellationToken)
-        => CambiarEstadoAsync(request, activo: true, cancellationToken);
+    public Task<IActionResult> Reactivar(CancellationToken cancellationToken)
+        => CambiarEstadoAsync(activo: true, cancellationToken);
 
-    private async Task<IActionResult> CambiarEstadoAsync(SuperAdminCambioRequest? request, bool activo, CancellationToken cancellationToken)
+    private async Task<IActionResult> CambiarEstadoAsync(bool activo, CancellationToken cancellationToken)
     {
-        var (rechazo, actorSisuId) = await AutorizarAsync(request?.sisuId, cancellationToken);
+        var (rechazo, actorSisuId, request) = await AutorizarAsync<SuperAdminCambioRequest>(r => r.sisuId, cancellationToken);
         if (rechazo is not null)
         {
             return rechazo;
@@ -143,24 +136,32 @@ public class SuperAdminController(
     }
 
     /// <summary>
-    /// Superadmin guard first (403, nothing read), then the token's caller and the target id. Returns a rejection to
-    /// answer as is, or no rejection and the caller's SISU_ID.
+    /// Superadmin guard first (403, nothing read — not even the body, L13 B1), then the token's caller, then the body
+    /// (malformed: 400 <see cref="SuperAdminMensajes.SolicitudInvalida"/>, A1) and the target id. Returns a rejection to
+    /// answer as is, or no rejection, the caller's SISU_ID and the body.
     /// </summary>
-    private async Task<(IActionResult? Rechazo, long ActorSisuId)> AutorizarAsync(long? sisuId, CancellationToken cancellationToken)
+    private async Task<(IActionResult? Rechazo, long ActorSisuId, T? Cuerpo)> AutorizarAsync<T>(Func<T, long?> sisuIdDe, CancellationToken cancellationToken)
+        where T : class
     {
         if (await superAdminAuthorization.RequireSuperAdminAsync(Request, cancellationToken) is { } denied)
         {
-            return (denied, 0);
+            return (denied, 0, null);
         }
 
         if (!AuthTokenContextAccessor.TryReadCaller(Request, out var caller))
         {
-            return (Unauthorized(new { message = "No Autorizado!" }), 0);
+            return (Unauthorized(new { message = "No Autorizado!" }), 0, null);
         }
 
-        return sisuId is not > 0
-            ? (BadRequest(new { message = SuperAdminMensajes.UsuarioObligatorio }), 0)
-            : (null, caller.SisuId);
+        var cuerpo = await CuerpoSolicitud.LeerAsync<T>(Request, cancellationToken);
+        if (!cuerpo.Valido)
+        {
+            return (BadRequest(new { message = SuperAdminMensajes.SolicitudInvalida }), 0, null);
+        }
+
+        return cuerpo.Valor is { } valor && sisuIdDe(valor) is > 0
+            ? (null, caller.SisuId, valor)
+            : (BadRequest(new { message = SuperAdminMensajes.UsuarioObligatorio }), 0, null);
     }
 
     private IActionResult Mapear(CuentaSuperAdminResultado resultado, string aplicado, string sinCambio) => resultado switch

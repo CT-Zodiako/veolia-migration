@@ -138,20 +138,25 @@ public sealed class SeguridadAccesosApiKeysScriptTests
         Assert.Contains("Sin clave foranea hacia TARIFICADOR.AUGE_SISUSUARIO", Prose(Raw(Script)));
     }
 
-    // Least privilege for the Veolia API: read, issue and revoke (UPDATE); no DELETE (keys are revoked, never deleted).
+    // Least privilege for the Veolia API: read and issue (SELECT, INSERT) and revoke — L13 A3: UPDATE only of the four
+    // revocation columns, never the whole table (the hash, prefix, client or last use stay out of its reach); no DELETE
+    // (keys are revoked, never deleted).
     [Fact]
-    public void TarificadorGrants_AreSelectInsertUpdate_AndSequenceSelect_InBothVersions()
+    public void TarificadorGrants_AreSelectInsert_UpdateOfTheRevocationColumns_AndSequenceSelect_InBothVersions()
     {
         string[] expected =
         [
             $"SELECT ON VEOLIA_SEG.{Secuencia} TO TARIFICADOR",
-            $"SELECT, INSERT, UPDATE ON VEOLIA_SEG.{Tabla} TO TARIFICADOR",
+            $"SELECT, INSERT ON VEOLIA_SEG.{Tabla} TO TARIFICADOR",
         ];
+        const string columnas = "GRANT UPDATE (APIK_REVOCADA, APIK_FECHAREVOCACION, APIK_REVOCADAPOR, APIK_MOTIVOREVOCACION) ON VEOLIA_SEG.AUGE_APIKEY TO TARIFICADOR;";
         Assert.Equal(expected, Grants(Sql()).Order(StringComparer.Ordinal));
         Assert.Equal(expected, Grants(Dbeaver()).Order(StringComparer.Ordinal));
         foreach (var sql in new[] { Sql(), Dbeaver() })
         {
             Assert.DoesNotMatch(@"\bGRANT\b[^;]*\b(ALL|ALTER|INDEX|REFERENCES|DELETE)\b", sql);
+            Assert.Single(Regex.Matches(sql, @"\bGRANT\b[^;']*\bUPDATE\b[^;']*TO TARIFICADOR;"));
+            Assert.Contains(columnas, sql);
         }
 
         Assert.Contains("nunca se borran", Prose(Raw(Script)));
@@ -236,7 +241,12 @@ public sealed class SeguridadAccesosApiKeysScriptTests
         Assert.Contains($"SELECT SEQUENCE_OWNER, SEQUENCE_NAME, CACHE_SIZE FROM ALL_SEQUENCES WHERE SEQUENCE_OWNER = 'VEOLIA_SEG' AND SEQUENCE_NAME = '{Secuencia}';", sql);
         Assert.Contains($"FROM ALL_CONSTRAINTS WHERE OWNER = 'VEOLIA_SEG' AND TABLE_NAME = '{Tabla}' AND GENERATED = 'USER NAME'", sql);
         Assert.Contains($"FROM DBA_TAB_PRIVS WHERE GRANTEE = 'TARIFICADOR' AND OWNER = 'VEOLIA_SEG' AND TABLE_NAME = '{Tabla}'", sql);
-        Assert.Contains("AND PRIVILEGE NOT IN ('INSERT', 'SELECT', 'UPDATE')", sql);
+        Assert.Contains("AND PRIVILEGE NOT IN ('INSERT', 'SELECT')", sql);
+        // Column privileges of TARIFICADOR (A3): UPDATE of exactly the four revocation columns.
+        Assert.Contains($"FROM DBA_COL_PRIVS WHERE GRANTEE = 'TARIFICADOR' AND OWNER = 'VEOLIA_SEG' AND TABLE_NAME = '{Tabla}'", sql);
+        Assert.Contains("AND (PRIVILEGE <> 'UPDATE' OR COLUMN_NAME NOT IN ('APIK_REVOCADA', 'APIK_FECHAREVOCACION', 'APIK_REVOCADAPOR', 'APIK_MOTIVOREVOCACION'))", sql);
+        // The APItarifasOCI check excludes TARIFICADOR's column grants.
+        Assert.Contains($"FROM DBA_COL_PRIVS WHERE OWNER = 'VEOLIA_SEG' AND TABLE_NAME = '{Tabla}' AND GRANTEE <> 'TARIFICADOR'", sql);
         Assert.Contains($"FROM ALL_SYNONYMS WHERE OWNER = 'TARIFICADOR' AND SYNONYM_NAME IN ('{Tabla}', '{Secuencia}')", sql);
         Assert.Contains($"SELECT COUNT(*) AS LLAVES FROM VEOLIA_SEG.{Tabla};", sql);
     }
@@ -251,7 +261,8 @@ public sealed class SeguridadAccesosApiKeysScriptTests
             $"-- DROP SYNONYM TARIFICADOR.{Secuencia};",
             $"-- REVOKE SELECT ON VEOLIA_SEG.{Tabla} FROM {Marcador};",
             $"-- REVOKE UPDATE ON VEOLIA_SEG.{Tabla} FROM {Marcador};",
-            $"-- REVOKE SELECT, INSERT, UPDATE ON VEOLIA_SEG.{Tabla} FROM TARIFICADOR;",
+            $"-- REVOKE SELECT, INSERT ON VEOLIA_SEG.{Tabla} FROM TARIFICADOR;",
+            $"-- REVOKE UPDATE ON VEOLIA_SEG.{Tabla} FROM TARIFICADOR;",
             $"-- REVOKE SELECT ON VEOLIA_SEG.{Secuencia} FROM TARIFICADOR;",
             $"-- DROP TABLE VEOLIA_SEG.{Tabla} PURGE;",
             $"-- DROP SEQUENCE VEOLIA_SEG.{Secuencia};",

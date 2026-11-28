@@ -65,6 +65,9 @@ public static class SuperAdminMensajes
     public const string UsuarioInactivo = "No se puede otorgar el perfil a un usuario inactivo";
     public const string UsuarioObligatorio = "Debe indicar el usuario (sisuId)";
 
+    // odd/tasks/apikeys.md L13 A1: malformed body (broken JSON, wrong types, not JSON) of a superadmin POST.
+    public const string SolicitudInvalida = "La solicitud no tiene un formato válido";
+
     // T4b, L17: an admin's write on a superadmin account.
     public const string ObjetivoProtegido = "Solo un superadministrador puede modificar, restablecer la contraseña o cambiar las asignaciones de otro superadministrador.";
 

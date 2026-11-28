@@ -565,6 +565,11 @@ internal sealed class ApiKeysRepositorioMemoria : IApiKeysRepository
         return id;
     }
 
+    /// <summary>Active key with a fixed id (odd revoke ids must never reach it).</summary>
+    internal void SembrarConId(long id)
+        => filas[id] = new ApiKeyFila(id, $"Fija {id}", null, "ato_FijaFija", new DateTime(2026, 1, 1), Correo(1), null, false, null, null, null, null,
+            ApiKeyEstados.Activa);
+
     public Task<IReadOnlyList<ApiKeyFila>> ListarAsync(CancellationToken cancellationToken)
     {
         Registrar("Listar");

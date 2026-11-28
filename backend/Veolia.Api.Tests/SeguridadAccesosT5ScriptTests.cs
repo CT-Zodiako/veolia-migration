@@ -352,7 +352,7 @@ public sealed class SeguridadAccesosT5ScriptTests
         // odd/tasks/apikeys.md T2 (S9): keys are revoked (UPDATE), never deleted. The APItarifasOCI grants go to a
         // user still unnamed and are not plain GRANT ... TO <user>; statements (SeguridadAccesosApiKeysScriptTests).
         Assert.Equal(
-            ["SELECT ON VEOLIA_SEG.SAUGE_APIKEY TO TARIFICADOR", "SELECT, INSERT, UPDATE ON VEOLIA_SEG.AUGE_APIKEY TO TARIFICADOR"],
+            ["SELECT ON VEOLIA_SEG.SAUGE_APIKEY TO TARIFICADOR", "SELECT, INSERT ON VEOLIA_SEG.AUGE_APIKEY TO TARIFICADOR"],
             Grants(ApiKeys).OrderBy(grant => grant, StringComparer.Ordinal));
 
         foreach (var name in new[] { F0, SuperAdmin, Seed, Menu, Purga, Fechas, MenuRoles, Menu205Desactivar })
@@ -405,7 +405,7 @@ public sealed class SeguridadAccesosT5ScriptTests
     [InlineData(LogAcceso, "AUGE_LOGACCESO", "'INSERT', 'SELECT'")]
     [InlineData(Auditoria, "AUGE_AUDITORIA", "'INSERT', 'SELECT'")]
     [InlineData(SegundoFactor, "AUGE_SEGUNDOFACTOR", "'DELETE', 'INSERT', 'SELECT', 'UPDATE'")]
-    [InlineData(ApiKeys, "AUGE_APIKEY", "'INSERT', 'SELECT', 'UPDATE'")]
+    [InlineData(ApiKeys, "AUGE_APIKEY", "'INSERT', 'SELECT'")] // L13 A3: UPDATE only on the revocation columns
     public void Verification_ChecksGrantsSynonymsAndNoExtraPrivilege(string name, string table, string allowed)
     {
         var sql = Executable(name);

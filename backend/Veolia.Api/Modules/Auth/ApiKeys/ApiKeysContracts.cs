@@ -36,6 +36,7 @@ public static class ApiKeysAuditoriaTipos
 public static class ApiKeysMensajes
 {
     public const string ClienteObligatorio = "El cliente es obligatorio";
+    public const string SolicitudInvalida = SuperAdmin.SuperAdminMensajes.SolicitudInvalida;
     public const string ClienteLargo = "El nombre del cliente es demasiado largo: máximo 100 caracteres (las letras con tilde cuentan como 2)";
     public const string DescripcionLarga = "La descripción es demasiado larga: máximo 400 caracteres (las letras con tilde cuentan como 2)";
     public const string VenceFormato = "La fecha de vencimiento debe tener el formato AAAA-MM-DD";
@@ -100,7 +101,11 @@ public sealed record ApiKeyRevocarRequest(string? Motivo);
 /// What the repository stores for a new key: the hash and the prefix, never the key itself. <see cref="VenceDia"/> is
 /// the chosen expiry day (date only, null = no expiry); the database turns it into the end of that day.
 /// </summary>
-public sealed record ApiKeyNueva(string Cliente, string? Descripcion, string Prefijo, string Hash, DateTime? VenceDia);
+public sealed record ApiKeyNueva(string Cliente, string? Descripcion, string Prefijo, string Hash, DateTime? VenceDia)
+{
+    // L13 A2: never prints the hash (nor anything derived from the key beyond its visible prefix).
+    public override string ToString() => $"ApiKeyNueva {{ Cliente = {Cliente}, Prefijo = {Prefijo}, VenceDia = {VenceDia:yyyy-MM-dd} }}";
+}
 
 public enum ApiKeyRevocacionResultado
 {

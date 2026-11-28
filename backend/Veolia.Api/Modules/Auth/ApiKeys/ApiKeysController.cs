@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Veolia.Api.Infrastructure.Auth;
+using Veolia.Api.Modules.Auth.SuperAdmin;
 
 namespace Veolia.Api.Modules.Auth.ApiKeys;
 
@@ -8,7 +8,9 @@ namespace Veolia.Api.Modules.Auth.ApiKeys;
 /// odd/tasks/apikeys.md T3 (S1-S3, S5, S9): the superadmin section issues, lists and revokes the API keys clients use
 /// with APItarifasOCI (header <c>X-Api-Key</c>). Every endpoint checks the active-superadmin flag server-side first (an
 /// admin or any other user gets 403 and nothing is read or written) and is allowlisted for the exclusive profile
-/// ([PermitirSuperAdmin]). Body and route values are read after the guard.
+/// ([PermitirSuperAdmin]). Route values and the body are read by the actions themselves after the guard (no
+/// <c>[FromBody]</c>, which <c>[ApiController]</c> would bind and validate before the action, odd/tasks/apikeys.md L13
+/// B1): a non-superadmin gets 403 whatever it sends; a superadmin with a malformed body gets 400 with a Spanish message.
 /// The key is generated here (<see cref="ApiKeyGenerador"/>) and returned only in the POST answer; the repository
 /// receives its hash and prefix, and the audit row (APIKEY_EMITIR / APIKEY_REVOCAR) carries neither the key nor the
 /// hash. Nothing here logs the key. Tables not installed (F7-T2-APIKEYS.sql) answer 503 with a clear message.
@@ -46,8 +48,7 @@ public class ApiKeysController(
     }
 
     [HttpPost]
-    public async Task<IActionResult> Emitir(
-        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ApiKeyEmitirRequest? request, CancellationToken cancellationToken)
+    public async Task<IActionResult> Emitir(CancellationToken cancellationToken)
     {
         if (await superAdminAuthorization.RequireSuperAdminAsync(Request, cancellationToken) is { } denied)
         {
@@ -59,7 +60,13 @@ public class ApiKeysController(
             return Unauthorized(new { message = "No Autorizado!" });
         }
 
-        if (!ApiKeysSolicitud.TryLeerEmision(request, out var datos, out var error))
+        var cuerpo = await CuerpoSolicitud.LeerAsync<ApiKeyEmitirRequest>(Request, cancellationToken);
+        if (!cuerpo.Valido)
+        {
+            return BadRequest(new { message = ApiKeysMensajes.SolicitudInvalida });
+        }
+
+        if (!ApiKeysSolicitud.TryLeerEmision(cuerpo.Valor, out var datos, out var error))
         {
             return BadRequest(new { message = error });
         }
@@ -88,8 +95,7 @@ public class ApiKeysController(
     }
 
     [HttpPost("{id}/revocar")]
-    public async Task<IActionResult> Revocar(
-        string id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ApiKeyRevocarRequest? request, CancellationToken cancellationToken)
+    public async Task<IActionResult> Revocar(string id, CancellationToken cancellationToken)
     {
         if (await superAdminAuthorization.RequireSuperAdminAsync(Request, cancellationToken) is { } denied)
         {
@@ -106,7 +112,13 @@ public class ApiKeysController(
             return NotFound(new { message = ApiKeysMensajes.NoEncontrada });
         }
 
-        if (!ApiKeysSolicitud.TryLeerMotivo(request, out var motivo, out var error))
+        var cuerpo = await CuerpoSolicitud.LeerAsync<ApiKeyRevocarRequest>(Request, cancellationToken);
+        if (!cuerpo.Valido)
+        {
+            return BadRequest(new { message = ApiKeysMensajes.SolicitudInvalida });
+        }
+
+        if (!ApiKeysSolicitud.TryLeerMotivo(cuerpo.Valor, out var motivo, out var error))
         {
             return BadRequest(new { message = error });
         }
