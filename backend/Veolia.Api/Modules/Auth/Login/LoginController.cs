@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Modules.Auth.LogAcceso;
+using Veolia.Api.Modules.Auth.Presencia;
 using Veolia.Api.Modules.Auth.SegundoFactor;
 
 namespace Veolia.Api.Modules.Auth.Login;
@@ -14,6 +15,8 @@ namespace Veolia.Api.Modules.Auth.Login;
 /// system exactly as before, and only issues the session token with a live, unspent second-factor proof of that
 /// user (<see cref="LoginRequest.segundoFactorToken"/>), which it spends. switchSistema keeps working for an
 /// authenticated session without asking the code again.
+/// odd/tasks/conectados.md T2 (S7): logout also removes the user from the connected users
+/// (<see cref="PresenciaUsuarios"/>) at once, without changing its response.
 /// </summary>
 [ApiController]
 [Route("api/v1/auth")]
@@ -26,7 +29,8 @@ public class LoginController(
     ILogAccesoRegistrador logAcceso,
     ILogger<LoginController> logger,
     ISegundoFactorService segundoFactor,
-    SegundoFactorSesiones sesiones) : ControllerBase
+    SegundoFactorSesiones sesiones,
+    PresenciaUsuarios presencia) : ControllerBase
 {
     private const string InvalidCredentialsMessage = "Correo o contraseña inválida";
 
@@ -188,11 +192,25 @@ public class LoginController(
         }
 
         var response = await loginRepository.LogoutAsync(tokenContext.SisuId, token, cancellationToken);
+        QuitarPresencia(tokenContext.SisuId, token);
 
         // F4 (RF-F4-3): the session ended (dead token stored). The e-mail is filled from the user by the insert.
         await logAcceso.RegistrarAsync(LogAccesoCliente.Registro(HttpContext, LogAccesoEventos.Logout, LogAccesoResultados.Exitoso,
             null, tokenContext.SisuId, null, false, tokenContext.IdSistema), cancellationToken);
         return Ok(response);
+    }
+
+    // conectados T2 (S7): in memory only; whatever happens here, logout keeps its response.
+    private void QuitarPresencia(long sisuId, string token)
+    {
+        try
+        {
+            presencia.Quitar(sisuId, token);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "No se pudo quitar de los conectados a SISU_ID {SisuId}; el logout continúa.", sisuId);
+        }
     }
 
     // Never throws nor blocks: see LogAccesoRegistrador (RF-F4-10).

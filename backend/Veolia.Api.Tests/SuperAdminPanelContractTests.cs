@@ -78,7 +78,8 @@ public sealed class SuperAdminPanelContractTests(AuthApiSmokeFactory factory) : 
             .ToList();
 
         Assert.Equal(
-            ["api/v1/auth/panel/actividad", "api/v1/auth/panel/calendario", "api/v1/auth/panel/dia", "api/v1/auth/panel/motivos",
+            // odd/tasks/conectados.md T2 (S7): panel/conectados, read only like the rest.
+            ["api/v1/auth/panel/actividad", "api/v1/auth/panel/calendario", "api/v1/auth/panel/conectados", "api/v1/auth/panel/dia", "api/v1/auth/panel/motivos",
              "api/v1/auth/panel/resumen", "api/v1/auth/panel/sistemas", "api/v1/auth/panel/usuarios"],
             endpoints.Select(e => e.RoutePattern.RawText!).Order().ToArray());
         Assert.All(endpoints, e => Assert.Equal(["GET"], e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods));

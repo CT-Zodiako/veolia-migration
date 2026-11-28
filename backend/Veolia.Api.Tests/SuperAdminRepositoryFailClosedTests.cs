@@ -511,7 +511,8 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
             logger,
             new SegundoFactorService(new SegundoFactorRepositorioMemoria(), new SegundoFactorCifrado(SegundoFactorTestHost.Clave), TimeProvider.System,
                 Microsoft.Extensions.Options.Options.Create(new SegundoFactorOpciones())),
-            sesiones)
+            sesiones,
+            new Veolia.Api.Modules.Auth.Presencia.PresenciaUsuarios(TimeProvider.System))
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };

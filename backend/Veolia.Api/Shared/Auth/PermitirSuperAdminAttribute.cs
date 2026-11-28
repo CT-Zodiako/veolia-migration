@@ -7,10 +7,11 @@ namespace Veolia.Api.Infrastructure.Auth;
 /// the endpoint keeps its own checks (superadmin guard, token, self-only), and callers that are not superadmin
 /// are not affected by it.
 /// The allowlist (pinned by SuperAdminExclusivoContractTests): session routes (validate-credentials, login,
-/// switchSistema, allSistemas, getSistemasByCorreo, logout, and the F3 second-factor login steps
+/// switchSistema, allSistemas, getSistemasByCorreo, logout, the presence heartbeat presencia of
+/// odd/tasks/conectados.md T2, and the F3 second-factor login steps
 /// segundoFactor/estado, enrolamiento/iniciar, enrolamiento/confirmar, verificar and recuperacion), own password change (setChangePass), policy read
 /// (politicaClave), the layout's menu calls (getUserMenu, getGeneralMenuTree, both empty for a superadmin) and the
-/// superadmin section (logsAcceso, auditoria, panel, superadmin — including the T8b account actions on other
+/// superadmin section (logsAcceso, auditoria, panel — including panel/conectados of conectados T2 —, superadmin — including the T8b account actions on other
 /// superadmins: superadmin/restablecerClave, superadmin/desactivar and superadmin/reactivar — and, since T9, the
 /// Módulo de Seguridad policy admin endpoints seguridad/politicaClave GET and PUT, and the APItarifasOCI API keys of
 /// odd/tasks/apikeys.md T3: apikeys GET, apikeys POST and apikeys/{id}/revocar POST).

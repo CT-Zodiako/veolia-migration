@@ -56,6 +56,8 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
             "GET api/v1/auth/logsAcceso/exportar",
             "GET api/v1/auth/panel/actividad",
             "GET api/v1/auth/panel/calendario",
+            // odd/tasks/conectados.md T2 (S7): connected users right now, superadmin section.
+            "GET api/v1/auth/panel/conectados",
             "GET api/v1/auth/panel/dia",
             "GET api/v1/auth/panel/motivos",
             "GET api/v1/auth/panel/resumen",
@@ -75,6 +77,8 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
             "POST api/v1/auth/segundoFactor/recuperacion",
             "POST api/v1/auth/segundoFactor/verificar",
             "POST api/v1/auth/logout",
+            // odd/tasks/conectados.md T2 (S7): presence heartbeat of any session, superadmins included.
+            "POST api/v1/auth/presencia",
             "POST api/v1/auth/setChangePass",
             "POST api/v1/auth/superadmin/desactivar",
             "POST api/v1/auth/superadmin/otorgar",
