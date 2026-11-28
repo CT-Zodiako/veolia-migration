@@ -31,7 +31,12 @@ public enum CuentaSuperAdminResultado
     ActorNoSuperAdmin
 }
 
-public sealed record UsuarioPerfil(long SisuId, string Nombre, string Apellido, string Correo, bool Activo, bool SuperAdmin);
+/// <summary>
+/// A row of the Superadministradores list. odd/tasks/doble-factor.md T5: <see cref="SegundoFactor"/> (ACTIVO | PENDIENTE |
+/// SIN_ENROLAR) and its activation date are filled by the controller from the second-factor store.
+/// </summary>
+public sealed record UsuarioPerfil(long SisuId, string Nombre, string Apellido, string Correo, bool Activo, bool SuperAdmin,
+    string? SegundoFactor = null, DateTime? SegundoFactorActivoDesde = null);
 
 /// <summary>
 /// F6 superadmin screen store (docs/requerimientos-seguridad-accesos.md §8 RF-F6-3, -5, -6): lists the

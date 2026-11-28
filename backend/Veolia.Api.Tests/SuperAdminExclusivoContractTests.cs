@@ -76,6 +76,8 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
             "POST api/v1/auth/superadmin/otorgar",
             "POST api/v1/auth/superadmin/reactivar",
             "POST api/v1/auth/superadmin/restablecerClave",
+            // odd/tasks/doble-factor.md T5 (S7): second-factor reset of another superadmin account.
+            "POST api/v1/auth/superadmin/restablecerSegundoFactor",
             "POST api/v1/auth/superadmin/retirar",
             "POST api/v1/auth/switchSistema",
             "POST api/v1/auth/validate-credentials",

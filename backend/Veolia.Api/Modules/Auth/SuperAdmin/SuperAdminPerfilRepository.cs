@@ -162,9 +162,10 @@ ORDER BY SISU_APELLIDOS, SISU_NOMBRES, SISU_ID";
     /// <summary>
     /// Locks the active superadmins (<see cref="SuperAdminBloqueo"/>), checks the actor is one of them, then locks the
     /// target row and checks it is a superadmin account. Returns the rejection (null when the change may go on), the
-    /// locked active set and the target's SISU_ESTADO.
+    /// locked active set and the target's SISU_ESTADO. Also used by the second-factor reset of a superadmin account
+    /// (odd/tasks/doble-factor.md T5) inside its own transaction.
     /// </summary>
-    private static async Task<(CuentaSuperAdminResultado? Rechazo, IReadOnlyList<long> Activos, int Estado)> BloquearCuentaAsync(
+    internal static async Task<(CuentaSuperAdminResultado? Rechazo, IReadOnlyList<long> Activos, int Estado)> BloquearCuentaAsync(
         IDbConnection connection, IDbTransaction transaction, long objetivoSisuId, long actorSisuId, CancellationToken cancellationToken)
     {
         var activos = await SuperAdminBloqueo.BloquearActivosAsync(connection, transaction, cancellationToken);

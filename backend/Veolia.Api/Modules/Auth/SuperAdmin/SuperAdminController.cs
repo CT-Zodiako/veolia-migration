@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Veolia.Api.Infrastructure.Auth;
+using Veolia.Api.Modules.Auth.LogAcceso;
+using Veolia.Api.Modules.Auth.SegundoFactor;
 using Veolia.Api.Modules.Auth.Seguridad;
 
 namespace Veolia.Api.Modules.Auth.SuperAdmin;
@@ -12,6 +14,8 @@ namespace Veolia.Api.Modules.Auth.SuperAdmin;
 /// T8b (S1, S4, S6; L57 "Desde Superadministradores"): a superadmin also resets the password of another superadmin
 /// account (F2 policy, RF-F2-5) and deactivates or reactivates superadmin accounts here; normal accounts stay with the
 /// admins in Usuarios, which stays closed to superadmins.
+/// odd/tasks/doble-factor.md T5 (S7): the list carries each account's second-factor state, and a superadmin resets the
+/// second factor of another superadmin account (same T8b rule, audited, RF-F4-4 access-log event).
 /// </summary>
 [ApiController]
 [Route("api/v1/auth/superadmin")]
@@ -19,7 +23,9 @@ namespace Veolia.Api.Modules.Auth.SuperAdmin;
 public class SuperAdminController(
     ISuperAdminPerfilRepository perfilRepository,
     ISuperAdminAuthorization superAdminAuthorization,
-    IPoliticaClaveRepository politicaClaveRepository) : ControllerBase
+    IPoliticaClaveRepository politicaClaveRepository,
+    ISegundoFactorService segundoFactor,
+    ILogAccesoRegistrador logAcceso) : ControllerBase
 {
     [HttpGet("usuarios")]
     public async Task<IActionResult> Usuarios(CancellationToken cancellationToken)
@@ -29,7 +35,11 @@ public class SuperAdminController(
             return denied;
         }
 
-        return Ok(await perfilRepository.ListarUsuariosAsync(cancellationToken));
+        var usuarios = await perfilRepository.ListarUsuariosAsync(cancellationToken);
+        var estados = (await segundoFactor.ListarEstadosAsync(cancellationToken)).ToDictionary(e => e.SisuId);
+        return Ok(usuarios.Select(u => estados.TryGetValue(u.SisuId, out var estado)
+            ? u with { SegundoFactor = SegundoFactorRespuestas.Estado(estado.Estado), SegundoFactorActivoDesde = estado.ActivoDesde }
+            : u with { SegundoFactor = SegundoFactorRespuestas.EstadoSinEnrolar }).ToList());
     }
 
     [HttpPost("otorgar")]
@@ -88,6 +98,26 @@ public class SuperAdminController(
 
         var resultado = await perfilRepository.RestablecerClaveAsync(request.sisuId!.Value, request.password!, actorSisuId, cancellationToken);
         return Mapear(resultado, SuperAdminMensajes.ClaveRestablecida, SuperAdminMensajes.ClaveRestablecida);
+    }
+
+    /// <summary>T5 (S7): second-factor reset of another superadmin account; the own account is refused (400).</summary>
+    [HttpPost("restablecerSegundoFactor")]
+    public async Task<IActionResult> RestablecerSegundoFactor([FromBody] SuperAdminCambioRequest? request, CancellationToken cancellationToken)
+    {
+        var (rechazo, actorSisuId) = await AutorizarAsync(request?.sisuId, cancellationToken);
+        if (rechazo is not null)
+        {
+            return rechazo;
+        }
+
+        var objetivo = request!.sisuId!.Value;
+        var resultado = await segundoFactor.RestablecerSuperAdminAsync(objetivo, actorSisuId, cancellationToken);
+        if (resultado is ResultadoSegundoFactor.Restablecido)
+        {
+            await SegundoFactorRestablecimiento.RegistrarAsync(logAcceso, HttpContext, objetivo, superAdmin: true, cancellationToken);
+        }
+
+        return SegundoFactorRestablecimiento.Respuesta(resultado, SegundoFactorRestablecimiento.PropioSuperAdmin);
     }
 
     [HttpPost("desactivar")]

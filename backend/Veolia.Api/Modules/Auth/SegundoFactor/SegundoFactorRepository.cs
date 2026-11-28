@@ -5,6 +5,7 @@ using Oracle.ManagedDataAccess.Client;
 using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Infrastructure.Data;
 using Veolia.Api.Modules.Auth.Auditoria;
+using Veolia.Api.Modules.Auth.SuperAdmin;
 
 namespace Veolia.Api.Modules.Auth.SegundoFactor;
 
@@ -36,6 +37,11 @@ public class SegundoFactorRepository(IOracleConnectionFactory connectionFactory,
 SELECT SISU_ID, SEFA_SECRETO, SEFA_ESTADO, SEFA_ULTIMO_PASO, SEFA_INTENTOS_FALLIDOS, SEFA_FECHA_ULTIMO_FALLO, SEFA_BLOQUEADO_HASTA
 FROM AUGE_SEGUNDOFACTOR
 WHERE SISU_ID = :sisuId";
+
+    // T5: state lists of Usuarios / Superadministradores; never the secret.
+    public const string EstadosSql = @"
+SELECT SISU_ID, SEFA_ESTADO, SEFA_FECHA_CONFIRMACION
+FROM AUGE_SEGUNDOFACTOR";
 
     private const string InsertarPendienteSql = @"
 INSERT INTO AUGE_SEGUNDOFACTOR (SISU_ID, SEFA_SECRETO, SEFA_ESTADO, SEFA_FECHA_ALTA, SEFA_INTENTOS_FALLIDOS)
@@ -94,6 +100,29 @@ VALUES (SAUGE_CODIGORECUPERACION.NEXTVAL, :sisuId, :hash, 0, SYSTIMESTAMP)";
             using var connection = await AbrirAsync(cancellationToken);
             var fila = await connection.QueryFirstOrDefaultAsync(new CommandDefinition(SelectSql, new { sisuId }, cancellationToken: cancellationToken));
             return fila is null ? null : Mapear(fila);
+        }
+        catch (OracleException ex) when (ex.Number is TablaInexistenteOraCode or SecuenciaInexistenteOraCode)
+        {
+            AvisarScriptFaltante(ex);
+            throw;
+        }
+    }
+
+    public async Task<IReadOnlyList<EstadoSegundoFactorUsuario>> ListarEstadosAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var connection = await AbrirAsync(cancellationToken);
+            var filas = await connection.QueryAsync(new CommandDefinition(EstadosSql, cancellationToken: cancellationToken));
+            return filas.Select(fila =>
+            {
+                var valores = (IDictionary<string, object?>)fila;
+                var activo = valores["SEFA_ESTADO"] is not null && Convert.ToInt32(valores["SEFA_ESTADO"]) == SegundoFactorFila.EstadoActivo;
+                return new EstadoSegundoFactorUsuario(
+                    Convert.ToInt64(valores["SISU_ID"]),
+                    activo ? EstadoSegundoFactor.Activo : EstadoSegundoFactor.Pendiente,
+                    activo && valores["SEFA_FECHA_CONFIRMACION"] is { } fecha ? Convert.ToDateTime(fecha) : null);
+            }).ToList();
         }
         catch (OracleException ex) when (ex.Number is TablaInexistenteOraCode or SecuenciaInexistenteOraCode)
         {
@@ -229,6 +258,13 @@ VALUES (SAUGE_CODIGORECUPERACION.NEXTVAL, :sisuId, :hash, 0, SYSTIMESTAMP)";
         }
 
         public Task AuditarAsync(RegistroAuditoria registro) => AuditoriaEscritura.InsertarAsync(connection, transaction, registro, logger, cancellationToken);
+
+        // T5: the shared account rules, on this transaction (the enrolment row is already locked).
+        public Task ExigirPermisoSobreObjetivoAsync(long actorSisuId)
+            => SuperAdminProteccion.ExigirPermisoSobreObjetivoAsync(connection, transaction, sisuId, actorSisuId, cancellationToken);
+
+        public async Task<CuentaSuperAdminResultado?> ExigirCuentaSuperAdminAsync(long actorSisuId)
+            => (await SuperAdminPerfilRepository.BloquearCuentaAsync(connection, transaction, sisuId, actorSisuId, cancellationToken)).Rechazo;
 
         private Task<int> Ejecutar(string sql, object parametros)
             => connection.ExecuteAsync(new CommandDefinition(sql, parametros, transaction, cancellationToken: cancellationToken));

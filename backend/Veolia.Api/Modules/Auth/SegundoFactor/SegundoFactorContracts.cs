@@ -1,5 +1,6 @@
 using System.Text;
 using Veolia.Api.Modules.Auth.Auditoria;
+using Veolia.Api.Modules.Auth.SuperAdmin;
 
 namespace Veolia.Api.Modules.Auth.SegundoFactor;
 
@@ -10,6 +11,12 @@ public enum EstadoSegundoFactor
     Pendiente,
     Activo
 }
+
+/// <summary>
+/// T5 (odd/tasks/doble-factor.md, S7): second-factor state of one enrolled user for the Usuarios and
+/// Superadministradores lists; <see cref="ActivoDesde"/> is SEFA_FECHA_CONFIRMACION (null while pending). Never the secret.
+/// </summary>
+public sealed record EstadoSegundoFactorUsuario(long SisuId, EstadoSegundoFactor Estado, DateTime? ActivoDesde);
 
 /// <summary>
 /// Typed outcome of every second-factor operation (odd/tasks/doble-factor.md T3), for T4/T5 to map to HTTP.
@@ -76,6 +83,12 @@ public abstract record ResultadoSegundoFactor
 
     /// <summary>The second factor is already active: a new enrolment never overwrites it.</summary>
     public sealed record YaActivo : ResultadoSegundoFactor;
+
+    /// <summary>T5: an admin or superadmin asked to reset their own second factor; refused before anything is read.</summary>
+    public sealed record MismaCuenta : ResultadoSegundoFactor;
+
+    /// <summary>T5: the superadmin-account rule (T8b) refused the reset on the locked rows; nothing was written.</summary>
+    public sealed record CuentaRechazada(CuentaSuperAdminResultado Motivo) : ResultadoSegundoFactor;
 }
 
 /// <summary>
@@ -130,6 +143,9 @@ public interface ISegundoFactorRepository
     /// <summary>Unlocked read (state for the login flow); null when the user has no row.</summary>
     Task<SegundoFactorFila?> LeerAsync(long sisuId, CancellationToken cancellationToken);
 
+    /// <summary>T5: unlocked read of the state and confirmation date of every enrolled user (never the secret).</summary>
+    Task<IReadOnlyList<EstadoSegundoFactorUsuario>> ListarEstadosAsync(CancellationToken cancellationToken);
+
     /// <summary>
     /// Locks and reads the user's row (null if none), runs <paramref name="operacion"/> and commits when it
     /// returns; an exception rolls everything back.
@@ -168,6 +184,18 @@ public interface ISegundoFactorTransaccion
 
     /// <summary>F5 audit row in this transaction (<see cref="AuditoriaEscritura"/>).</summary>
     Task AuditarAsync(RegistroAuditoria registro);
+
+    /// <summary>
+    /// T5, L17 (<see cref="SuperAdminProteccion"/>): locks the user's AUGE_SISUSUARIO row and throws
+    /// <see cref="SuperAdminProtegidoException"/> when it is a superadmin account and the actor is not an active superadmin.
+    /// </summary>
+    Task ExigirPermisoSobreObjetivoAsync(long actorSisuId);
+
+    /// <summary>
+    /// T5, T8b rule (<see cref="SuperAdminPerfilRepository"/>): locks the active superadmins, then the user's row. Null when
+    /// the actor is one of them and the user is a superadmin account; otherwise the rejection.
+    /// </summary>
+    Task<CuentaSuperAdminResultado?> ExigirCuentaSuperAdminAsync(long actorSisuId);
 }
 
 /// <summary>Second-factor core (odd/tasks/doble-factor.md T3): enrolment, verification, recovery codes, reset.</summary>
@@ -192,4 +220,19 @@ public interface ISegundoFactorService
 
     /// <summary>Deletes codes and enrolment in one transaction, audited with <paramref name="actorSisuId"/> (RF-F3-8).</summary>
     Task<ResultadoSegundoFactor> RestablecerAsync(long sisuId, long actorSisuId, CancellationToken cancellationToken);
+
+    /// <summary>T5: state and activation date of every enrolled user (users without a row are not enrolled).</summary>
+    Task<IReadOnlyList<EstadoSegundoFactorUsuario>> ListarEstadosAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// T5, Usuarios (user admin): <see cref="RestablecerAsync"/> after the L17 check on the locked rows. The own account
+    /// is refused (MismaCuenta) without a transaction; a superadmin account throws <see cref="SuperAdminProtegidoException"/>.
+    /// </summary>
+    Task<ResultadoSegundoFactor> RestablecerPorAdministradorAsync(long sisuId, long actorSisuId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// T5, Superadministradores: <see cref="RestablecerAsync"/> of another superadmin account after the T8b rule on the locked
+    /// rows (CuentaRechazada otherwise). The own account is refused (MismaCuenta) without a transaction.
+    /// </summary>
+    Task<ResultadoSegundoFactor> RestablecerSuperAdminAsync(long sisuId, long actorSisuId, CancellationToken cancellationToken);
 }

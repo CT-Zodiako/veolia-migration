@@ -173,18 +173,42 @@ public sealed class SegundoFactorService(
         }, cancellationToken);
 
     public Task<ResultadoSegundoFactor> RestablecerAsync(long sisuId, long actorSisuId, CancellationToken cancellationToken)
-        => repository.EnTransaccionAsync<ResultadoSegundoFactor>(sisuId, async (u, fila) =>
-        {
-            if (fila is null)
-            {
-                return new R.SinEnrolamiento();
-            }
+        => repository.EnTransaccionAsync<ResultadoSegundoFactor>(sisuId, (u, fila) => RestablecerFilaAsync(u, fila, sisuId, actorSisuId), cancellationToken);
 
-            await u.EliminarAsync();
-            await u.AuditarAsync(new RegistroAuditoria(AuditoriaTipos.SegundoFactorRestablecido, actorSisuId, sisuId, CampoDobleFactor,
-                fila.Estado == SegundoFactorFila.EstadoActivo ? ValorActivo : ValorPendiente, ValorSinEnrolar));
-            return new R.Restablecido();
-        }, cancellationToken);
+    public Task<IReadOnlyList<EstadoSegundoFactorUsuario>> ListarEstadosAsync(CancellationToken cancellationToken)
+        => repository.ListarEstadosAsync(cancellationToken);
+
+    // T5 (S7, RF-F3-8): the account rule runs on locked rows in the same transaction as the delete, after the enrolment
+    // row lock (lock order: AUGE_SEGUNDOFACTOR, then AUGE_SISUSUARIO; no path locks them the other way round).
+    public Task<ResultadoSegundoFactor> RestablecerPorAdministradorAsync(long sisuId, long actorSisuId, CancellationToken cancellationToken)
+        => sisuId == actorSisuId
+            ? Task.FromResult<ResultadoSegundoFactor>(new R.MismaCuenta())
+            : repository.EnTransaccionAsync<ResultadoSegundoFactor>(sisuId, async (u, fila) =>
+            {
+                await u.ExigirPermisoSobreObjetivoAsync(actorSisuId);
+                return await RestablecerFilaAsync(u, fila, sisuId, actorSisuId);
+            }, cancellationToken);
+
+    public Task<ResultadoSegundoFactor> RestablecerSuperAdminAsync(long sisuId, long actorSisuId, CancellationToken cancellationToken)
+        => sisuId == actorSisuId
+            ? Task.FromResult<ResultadoSegundoFactor>(new R.MismaCuenta())
+            : repository.EnTransaccionAsync<ResultadoSegundoFactor>(sisuId, async (u, fila) =>
+                await u.ExigirCuentaSuperAdminAsync(actorSisuId) is { } rechazo
+                    ? new R.CuentaRechazada(rechazo)
+                    : await RestablecerFilaAsync(u, fila, sisuId, actorSisuId), cancellationToken);
+
+    private static async Task<ResultadoSegundoFactor> RestablecerFilaAsync(ISegundoFactorTransaccion u, SegundoFactorFila? fila, long sisuId, long actorSisuId)
+    {
+        if (fila is null)
+        {
+            return new R.SinEnrolamiento();
+        }
+
+        await u.EliminarAsync();
+        await u.AuditarAsync(new RegistroAuditoria(AuditoriaTipos.SegundoFactorRestablecido, actorSisuId, sisuId, CampoDobleFactor,
+            fila.Estado == SegundoFactorFila.EstadoActivo ? ValorActivo : ValorPendiente, ValorSinEnrolar));
+        return new R.Restablecido();
+    }
 
     private DateTime Ahora() => reloj.GetLocalNow().DateTime;
 
