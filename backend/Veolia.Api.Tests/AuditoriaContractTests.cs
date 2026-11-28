@@ -112,6 +112,33 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
         Assert.Contains(tipos, t => t.GetProperty("codigo").GetString() == "SUPERADMIN_OTORGADO" && t.GetProperty("etiqueta").GetString() == "Perfil superadministrador otorgado");
     }
 
+    // odd/tasks/apikeys.md T3 follow-up (S9): the API key audit rows have a Spanish label, appear in the filter's
+    // types and the tipo filter accepts them (case-insensitive, like the other codes).
+    [Theory]
+    [InlineData("APIKEY_EMITIR", "apikey_emitir", "Llave de API emitida")]
+    [InlineData("APIKEY_REVOCAR", "Apikey_Revocar", "Llave de API revocada")]
+    public async Task ApiKeyTipos_AreListed_Filterable_AndLabelled(string codigo, string consulta, string etiqueta)
+    {
+        var (client, auditoria, _) = Build();
+        auditoria.Filas = [new AuditoriaFila(9, new DateTime(2026, 11, 27, 9, 0, 0), codigo, 101, "ada@veolia.com", null, null, "Llave 4 (Cliente)", null, "ato_AbC1d2E3")];
+        var token = TestJwt.Build(TestJwt.SuperAdminSisuId);
+
+        var tipos = (await ReadJsonAsync(await GetAsync(client, "/api/v1/auth/auditoria/tipos", token))).EnumerateArray().ToList();
+        var response = await GetAsync(client, "/api/v1/auth/auditoria?tipo=" + consulta, token);
+        var body = await ReadJsonAsync(response);
+        var exportacion = await GetAsync(client, "/api/v1/auth/auditoria/exportar?tipo=" + consulta, token);
+        var csv = await exportacion.Content.ReadAsStringAsync();
+
+        Assert.Contains(tipos, t => t.GetProperty("codigo").GetString() == codigo && t.GetProperty("etiqueta").GetString() == etiqueta);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(new AuditoriaFiltro(null, null, null, codigo), Assert.Single(auditoria.Consultas).Item1);
+        var fila = Assert.Single(body.GetProperty("filas").EnumerateArray());
+        Assert.Equal((codigo, etiqueta), (fila.GetProperty("tipo").GetString(), fila.GetProperty("tipoEtiqueta").GetString()));
+        Assert.Equal(HttpStatusCode.OK, exportacion.StatusCode);
+        Assert.Equal(codigo, Assert.Single(auditoria.Exportaciones).Tipo);
+        Assert.Contains("\"" + etiqueta + "\"", csv);
+    }
+
     // CSV for Excel with every filtered row; values that would run as a formula are neutralized.
     [Fact]
     public async Task Exportar_SuperAdmin_ReturnsEscapedCsv()

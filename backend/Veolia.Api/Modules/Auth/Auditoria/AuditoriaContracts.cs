@@ -37,6 +37,11 @@ public static class AuditoriaTipos
     public const string SegundoFactorRestablecido = "SEGUNDO_FACTOR_RESTABLECIDO";
     public const string CodigosRegenerados = "CODIGOS_REGENERADOS";
 
+    // Llaves de API de APItarifasOCI (odd/tasks/apikeys.md T3, S9): written by ApiKeysRepository in the transaction of
+    // the issue/revoke; the codes are defined once in ApiKeysAuditoriaTipos. Rows never carry the key or its hash.
+    public const string ApiKeyEmitir = Veolia.Api.Modules.Auth.ApiKeys.ApiKeysAuditoriaTipos.Emitir;
+    public const string ApiKeyRevocar = Veolia.Api.Modules.Auth.ApiKeys.ApiKeysAuditoriaTipos.Revocar;
+
     private static readonly IReadOnlyDictionary<string, string> Etiquetas = new Dictionary<string, string>
     {
         [UsuarioCreado] = "Usuario creado",
@@ -60,7 +65,9 @@ public static class AuditoriaTipos
         [RolRetirado] = "Rol retirado del usuario",
         [SegundoFactorActivado] = "Doble factor activado",
         [SegundoFactorRestablecido] = "Doble factor restablecido",
-        [CodigosRegenerados] = "Códigos de recuperación regenerados"
+        [CodigosRegenerados] = "Códigos de recuperación regenerados",
+        [ApiKeyEmitir] = "Llave de API emitida",
+        [ApiKeyRevocar] = "Llave de API revocada"
     };
 
     public static IReadOnlyList<string> Todos { get; } = Etiquetas.Keys.ToList();
