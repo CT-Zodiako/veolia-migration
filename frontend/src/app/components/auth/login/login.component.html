@@ -4,21 +4,21 @@
     role="progressbar"
     aria-label="Avance del ingreso"
     aria-valuemin="0"
-    aria-valuemax="3"
+    [attr.aria-valuemax]="totalPasos"
     [attr.aria-valuenow]="step"
-    [style.width.%]="(step / 3) * 100"
+    [style.width.%]="(step / totalPasos) * 100"
   ></div>
   <div class="login-blob login-blob-brand" aria-hidden="true"></div>
   <div class="login-blob login-blob-navy" aria-hidden="true"></div>
 
   <header class="login-top">
     <img src="/VeoliaLogo.png" alt="Veolia" class="login-logo" />
-    <span class="login-count" aria-live="polite">Paso {{ step }} de 3</span>
+    <span class="login-count" aria-live="polite">Paso {{ step }} de {{ totalPasos }}</span>
   </header>
 
-  <main class="login-stage">
-    @switch (step) {
-      @case (1) {
+  <main #stage class="login-stage" [class.guided]="guia !== null">
+    @switch (pantalla) {
+      @case ('correo') {
         <form class="login-step" (ngSubmit)="nextFromEmail()" novalidate>
           <div class="step-num"><i>1</i> Tu cuenta</div>
           <label class="step-question" for="login-email">Hola. <b>¿Cuál es tu correo</b> de Veolia?</label>
@@ -43,9 +43,12 @@
           </div>
         </form>
       }
-      @case (2) {
+      @case ('clave') {
         <form class="login-step" (ngSubmit)="validateCredentials()" novalidate>
           <div class="step-num"><i>2</i> Seguridad</div>
+          @if (notaClave) {
+            <div class="login-note login-note-spaced"><i class="pi pi-clock" aria-hidden="true"></i><span>{{ notaClave }}</span></div>
+          }
           <label class="step-question" for="login-password">Perfecto. Ahora <b>tu contraseña</b>.</label>
           <input
             #passwordInput
@@ -75,10 +78,287 @@
           </div>
         </form>
       }
-      @case (3) {
+      @case ('codigo') {
+        <section class="login-step" aria-labelledby="login-codigo-title">
+          <div class="step-num"><i>3</i> Verificación</div>
+          <h1 id="login-codigo-title" class="step-question step-question-md">Último control: <b>el código</b> de tu app.</h1>
+          <p class="step-lead">
+            Abrí tu app autenticadora (por ejemplo Google Authenticator o Microsoft Authenticator) y escribí el código de
+            6 dígitos de la entrada <b>Veolia</b> ({{ email }}).
+          </p>
+          @if (bloqueado) {
+            <ng-container *ngTemplateOutlet="bloqueoTpl"></ng-container>
+          }
+          <form (ngSubmit)="verificarCodigo(otp.valor())" novalidate>
+            <app-codigo-otp
+              #otp
+              etiqueta="Código de verificación de 6 dígitos"
+              [deshabilitado]="bloqueado || verificando"
+              [invalido]="otpInvalido"
+              (completo)="verificarCodigo($event)"
+              (editado)="otpInvalido = false"
+            ></app-codigo-otp>
+            <ng-container *ngTemplateOutlet="errorTpl"></ng-container>
+            <p *ngIf="verificando" class="sr-only" role="status" aria-live="polite">Verificando el código...</p>
+            <div class="step-actions">
+              <p-button
+                type="submit"
+                [label]="verificando ? 'Verificando' : 'Verificar'"
+                icon="pi pi-arrow-right"
+                iconPos="right"
+                [loading]="verificando"
+                [disabled]="bloqueado || verificando"
+                styleClass="login-cta"
+              ></p-button>
+              <span class="recovery-link">
+                <p-button type="button" label="Usar un código de recuperación" [link]="true" [disabled]="bloqueado || verificando" styleClass="step-link" (onClick)="usarRecuperacion()"></p-button>
+              </span>
+              <span class="step-kbd">Se verifica solo al completar los 6 dígitos · podés pegarlo</span>
+            </div>
+          </form>
+          <p class="step-muted">
+            ¿No sos {{ email }}?
+            <p-button type="button" label="Usar otra cuenta" [link]="true" styleClass="step-link" (onClick)="backToEmail()"></p-button>
+          </p>
+        </section>
+      }
+      @case ('recuperacion') {
+        <section class="login-step" aria-labelledby="login-recuperacion-title">
+          <div class="step-num"><i>3</i> Verificación</div>
+          <h1 id="login-recuperacion-title" class="step-question step-question-md">Entrá con un <b>código de recuperación</b>.</h1>
+          <p class="step-lead">
+            Son los 10 códigos que guardaste al activar el doble factor, con formato <b>XXXX-XXXX</b>. Cada uno sirve una sola vez.
+          </p>
+          <form (ngSubmit)="enviarRecuperacion()" novalidate>
+            <label class="sr-only" for="login-recuperacion">Código de recuperación</label>
+            <input
+              id="login-recuperacion"
+              pInputText
+              class="step-input step-input-code"
+              type="text"
+              name="codigoRecuperacion"
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+              placeholder="XXXX-XXXX"
+              [value]="codigoRecuperacion"
+              (input)="alEscribirRecuperacion($event)"
+              [disabled]="verificando"
+              data-autofocus
+            />
+            <ng-container *ngTemplateOutlet="errorTpl"></ng-container>
+            <div class="step-actions">
+              <p-button
+                type="submit"
+                [label]="verificando ? 'Verificando' : 'Entrar con este código'"
+                [loading]="verificando"
+                [disabled]="verificando"
+                styleClass="login-cta"
+              ></p-button>
+              <p-button type="button" label="← Volver al código de la app" [link]="true" styleClass="step-link" (onClick)="volverAlCodigo()"></p-button>
+            </div>
+          </form>
+          <p class="step-muted step-muted-wide">
+            ¿No tenés ni el teléfono ni los códigos? Pedile a un administrador que restablezca tu doble factor: en tu
+            próximo ingreso lo vas a activar de nuevo.
+          </p>
+        </section>
+      }
+      @case ('vencido') {
+        <section class="login-step" aria-labelledby="login-vencido-title">
+          <div class="step-num"><i>3</i> Verificación</div>
+          <h1 id="login-vencido-title" class="step-question step-question-md">Pasó demasiado tiempo. <b>Volvé a ingresar tu contraseña</b>.</h1>
+          <p class="step-lead">
+            Por seguridad, la verificación dura pocos minutos después de validar la contraseña. No se inició ninguna sesión.
+          </p>
+          <div class="step-actions">
+            <p-button type="button" label="Volver a ingresar la contraseña" icon="pi pi-arrow-right" iconPos="right" styleClass="login-cta" (onClick)="reingresarClave()"></p-button>
+            <p-button type="button" label="Usar otra cuenta" [link]="true" styleClass="step-link" (onClick)="backToEmail()"></p-button>
+          </div>
+        </section>
+      }
+      @case ('enrolamiento') {
+        <section class="login-step" aria-labelledby="login-enrol-title">
+          <div class="step-num"><i>3</i> Doble factor obligatorio</div>
+          <ol class="enrol-steps" aria-label="Pasos para activar el doble factor">
+            @for (n of [1, 2, 3]; track n) {
+              <li
+                [class.cur]="enPaso === n"
+                [class.done]="pasoEnrolamientoHecho(n)"
+                [attr.aria-current]="enPaso === n ? 'step' : null"
+              >
+                <span class="enrol-dot">
+                  @if (pasoEnrolamientoHecho(n)) {
+                    <i class="pi pi-check" aria-hidden="true"></i><span class="sr-only">Completado:</span>
+                  } @else {
+                    {{ n }}
+                  }
+                </span>
+                {{ n === 1 ? 'Instalar la app' : n === 2 ? 'Escanear el QR' : 'Escribir el código' }}
+              </li>
+            }
+          </ol>
+
+          @switch (enPaso) {
+            @case (1) {
+              <h1 id="login-enrol-title" class="step-question step-question-md">Hola, <b>{{ nombre }}</b>. Activemos tu <b>doble factor</b>.</h1>
+              <p class="step-lead">
+                Todas las cuentas de Veolia —también administradores y superadministradores— entran con la contraseña y un
+                código de 6 dígitos que genera tu celular. Así, aunque alguien conozca tu contraseña, no puede entrar sin tu
+                teléfono. Tarda unos 2 minutos.
+              </p>
+              <p class="step-strong">Instalá en tu celular una app autenticadora gratuita (si ya tenés una, usala):</p>
+              <ul class="app-badges" aria-label="Apps autenticadoras sugeridas">
+                <li class="app-badge"><span class="app-glyph"><i class="pi pi-mobile" aria-hidden="true"></i></span><span>Google Authenticator<small>Android · iPhone</small></span></li>
+                <li class="app-badge"><span class="app-glyph"><i class="pi pi-mobile" aria-hidden="true"></i></span><span>Microsoft Authenticator<small>Android · iPhone</small></span></li>
+              </ul>
+              <p class="step-muted">También sirve cualquier app compatible con códigos TOTP. No necesitás cuenta de Google ni de Microsoft.</p>
+              <ng-container *ngTemplateOutlet="errorTpl"></ng-container>
+              <div class="step-actions">
+                <p-button type="button" label="Ya tengo la app" icon="pi pi-arrow-right" iconPos="right" styleClass="login-cta" (onClick)="enrolSiguiente()"></p-button>
+                <p-button type="button" label="Salir sin ingresar" [link]="true" styleClass="step-link" (onClick)="backToEmail()"></p-button>
+              </div>
+            }
+            @case (2) {
+              <h1 id="login-enrol-title" class="step-question step-question-md">Escaneá este <b>código QR</b> con la app.</h1>
+              <p class="step-lead">
+                En la app tocá <b>+</b> y elegí <b>Escanear un código QR</b>. Va a aparecer una entrada nueva llamada <b>Veolia</b>.
+              </p>
+              <div class="qr-layout">
+                <div class="qr-box">
+                  @if (qrPath) {
+                    <svg
+                      [attr.viewBox]="'-4 -4 ' + (qrTamano + 8) + ' ' + (qrTamano + 8)"
+                      role="img"
+                      aria-label="Código QR para agregar la cuenta Veolia en la app autenticadora"
+                      shape-rendering="crispEdges"
+                    >
+                      <rect x="-4" y="-4" [attr.width]="qrTamano + 8" [attr.height]="qrTamano + 8" fill="#ffffff"></rect>
+                      <path [attr.d]="qrPath" fill="#0f172a"></path>
+                    </svg>
+                  } @else {
+                    <span class="qr-loading" role="status">Preparando el código QR…</span>
+                  }
+                </div>
+                <div class="key-box">
+                  <span class="step-muted step-muted-flat">¿No podés escanear? Ingresá esta clave a mano:</span>
+                  <div class="manual-key" aria-label="Clave de configuración">{{ claveManual }}</div>
+                  <dl>
+                    <dt>Cuenta</dt><dd>Veolia ({{ email }})</dd>
+                    <dt>Tipo</dt><dd>Basada en el tiempo</dd>
+                  </dl>
+                  <div>
+                    <p-button type="button" label="Copiar clave" icon="pi pi-copy" severity="secondary" [outlined]="true" [disabled]="!claveManual" (onClick)="copiarClave()"></p-button>
+                  </div>
+                  <div class="copy-status" role="status">{{ estadoClave }}</div>
+                </div>
+              </div>
+              <ng-container *ngTemplateOutlet="errorTpl"></ng-container>
+              <div class="step-actions">
+                <p-button type="button" label="Ya la agregué" icon="pi pi-arrow-right" iconPos="right" styleClass="login-cta" (onClick)="enrolSiguiente()"></p-button>
+                <p-button type="button" label="← Atrás" [link]="true" styleClass="step-link" (onClick)="enrolAtras()"></p-button>
+              </div>
+            }
+            @case (3) {
+              <h1 id="login-enrol-title" class="step-question step-question-md">Escribí el <b>código de 6 dígitos</b> que muestra la app.</h1>
+              <p class="step-lead">
+                Es el de la entrada <b>Veolia</b> ({{ email }}). El doble factor se activa recién cuando este primer código es válido.
+              </p>
+              @if (bloqueado) {
+                <ng-container *ngTemplateOutlet="bloqueoTpl"></ng-container>
+              }
+              <form (ngSubmit)="confirmarEnrolamiento(otp.valor())" novalidate>
+                <app-codigo-otp
+                  #otp
+                  etiqueta="Primer código de 6 dígitos"
+                  [deshabilitado]="bloqueado || verificando"
+                  [invalido]="otpInvalido"
+                  (completo)="confirmarEnrolamiento($event)"
+                  (editado)="otpInvalido = false"
+                ></app-codigo-otp>
+                <ng-container *ngTemplateOutlet="errorTpl"></ng-container>
+                <p *ngIf="verificando" class="sr-only" role="status" aria-live="polite">Verificando el código...</p>
+                <div class="step-actions">
+                  <p-button
+                    type="submit"
+                    [label]="verificando ? 'Activando' : 'Activar doble factor'"
+                    [loading]="verificando"
+                    [disabled]="bloqueado || verificando"
+                    styleClass="login-cta"
+                  ></p-button>
+                  <p-button type="button" label="← Volver al QR" [link]="true" styleClass="step-link" (onClick)="enrolAtras()"></p-button>
+                </div>
+              </form>
+            }
+            @case ('ok') {
+              <div class="login-ok" role="status">
+                <i class="pi pi-check-circle" aria-hidden="true"></i>
+                <span><b>Doble factor activado</b> para {{ email }}. Desde ahora, en cada ingreso te vamos a pedir el código de la app.</span>
+              </div>
+              <h1 id="login-enrol-title" class="step-question step-question-md">Falta uno: guardá tus <b>códigos de recuperación</b>.</h1>
+              <p class="step-lead">Sirven para entrar si perdés o cambiás el celular. Te los mostramos una sola vez.</p>
+              <div class="step-actions">
+                <p-button type="button" label="Ver mis códigos" icon="pi pi-arrow-right" iconPos="right" styleClass="login-cta" (onClick)="verCodigos()"></p-button>
+              </div>
+            }
+          }
+        </section>
+      }
+      @case ('codigos') {
+        <section class="login-step" aria-labelledby="login-codigos-title">
+          <div class="step-num"><i>4</i> Códigos de recuperación</div>
+          <h1 id="login-codigos-title" class="step-question step-question-md">Guardá estos <b>10 códigos</b> en un lugar seguro.</h1>
+          <div class="login-note login-note-spaced">
+            <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+            <span>
+              <b>Solo se muestran esta vez: no los vamos a volver a mostrar.</b> Cada código sirve una sola vez para entrar si
+              no tenés tu teléfono. Si los perdés, pedile a un administrador que restablezca tu doble factor.
+            </span>
+          </div>
+          <div class="codes-layout">
+            <ol class="codes-list" aria-label="Códigos de recuperación">
+              @for (codigo of codigosRecuperacion; track codigo) {
+                <li>{{ codigo }}</li>
+              }
+            </ol>
+            <div class="codes-actions">
+              <p-button type="button" label="Copiar los 10 códigos" icon="pi pi-copy" severity="secondary" [outlined]="true" (onClick)="copiarCodigos()"></p-button>
+              <p-button type="button" label="Descargar .txt" icon="pi pi-download" severity="secondary" [outlined]="true" (onClick)="descargarCodigos()"></p-button>
+              <p class="step-muted step-muted-flat">Guardalos en tu gestor de contraseñas o impresos, no en el mismo celular de la app.</p>
+            </div>
+          </div>
+          <div class="codes-status" role="status">{{ estadoCodigos }}</div>
+          <div class="codes-check">
+            <input type="checkbox" id="codigos-guardados" name="codigosGuardados" [(ngModel)]="codigosGuardados" />
+            <label for="codigos-guardados">Ya los guardé en un lugar seguro</label>
+          </div>
+          <div class="step-actions codes-continue">
+            <p-button type="button" label="Continuar" icon="pi pi-arrow-right" iconPos="right" [disabled]="!codigosGuardados" styleClass="login-cta" (onClick)="continuarTrasCodigos()"></p-button>
+            @if (!codigosGuardados) {
+              <span class="step-kbd">Marcá «Ya los guardé» para continuar.</span>
+            }
+          </div>
+        </section>
+      }
+      @case ('sistema') {
         <section class="login-step" aria-labelledby="login-sistemas-title">
-          <div class="step-num"><i>3</i> Destino</div>
+          <div class="step-num"><i>{{ totalPasos }}</i> Destino</div>
           <h1 id="login-sistemas-title" class="step-question">Listo, <b>{{ nombre }}</b>. ¿A dónde vamos hoy?</h1>
+          @if (notaSistema; as nota) {
+            <div class="login-note login-note-spaced">
+              @if (nota.tipo === 'recuperacion') {
+                <i class="pi pi-key" aria-hidden="true"></i>
+                <span>
+                  Entraste con un código de recuperación; ese código ya no sirve.
+                  @if (nota.restantes !== null) { Te quedan <b>{{ nota.restantes }} de 10</b>. }
+                  Si perdiste el teléfono, pedile a un administrador que restablezca tu doble factor.
+                </span>
+              } @else {
+                <i class="pi pi-shield" aria-hidden="true"></i>
+                <span><b>Doble factor activo.</b> Desde ahora, cada vez que ingreses te vamos a pedir el código de la app.</span>
+              }
+            </div>
+          }
           <p class="step-hint">Elegí un sistema o presioná su número.</p>
           <ng-container *ngTemplateOutlet="errorTpl"></ng-container>
           <div #systemOptions class="system-options" role="list" aria-label="Sistemas disponibles">
@@ -104,9 +384,97 @@
         </section>
       }
     }
+
+    @if (guia; as modo) {
+      <aside class="login-guide" aria-label="Ilustración de lo que ves en tu celular">
+        @if (modo === 'recuperacion' || modo === 'codigos') {
+          <span class="guide-label">TU LISTA GUARDADA</span>
+          <div class="guide-sheet" aria-hidden="true">
+            <div class="ph-paper">
+              <h4>Veolia · códigos de recuperación<small>{{ email }}</small></h4>
+              <ol>
+                @for (n of diezCodigos; track n) {
+                  <li [class.usado]="modo === 'recuperacion' && n === 0">••••-••••</li>
+                }
+              </ol>
+            </div>
+          </div>
+        } @else {
+          <span class="guide-label">EN TU CELULAR</span>
+          <div class="phone" aria-hidden="true">
+            <div class="ph-notch"></div>
+            <div class="ph-screen">
+              @switch (modo) {
+                @case ('instalar') {
+                  <div class="ph-bar"><b>Tienda de apps</b></div>
+                  <div class="ph-search"><i class="pi pi-search"></i> autenticador</div>
+                  @for (app of ['Google Authenticator', 'Microsoft Authenticator']; track app) {
+                    <div class="ph-app">
+                      <span class="ph-glyph"><i class="pi pi-mobile"></i></span>
+                      <span><b>{{ app }}</b><small>Gratis</small></span>
+                      <span class="ph-get">Instalar</span>
+                    </div>
+                  }
+                }
+                @case ('escanear') {
+                  <div class="ph-cam">
+                    <div class="ph-frame">
+                      <svg class="ph-qr" viewBox="0 0 21 21" shape-rendering="crispEdges">
+                        <rect width="21" height="21" fill="#ffffff"></rect>
+                        <path fill="#0f172a" d="M0 0h7v7h-7zM14 0h7v7h-7zM0 14h7v7h-7zM9 1h2v2h-2zM9 5h3v2h-3zM8 9h2v3h-2zM12 9h3v2h-3zM16 9h2v2h-2zM10 13h2v2h-2zM14 13h2v3h-2zM9 17h3v2h-3zM17 16h3v3h-3zM13 18h2v2h-2z"></path>
+                        <path fill="#ffffff" d="M1 1h5v5h-5zM15 1h5v5h-5zM1 15h5v5h-5z"></path>
+                        <path fill="#0f172a" d="M2 2h3v3h-3zM16 2h3v3h-3zM2 16h3v3h-3z"></path>
+                      </svg>
+                    </div>
+                    <span>Apuntá al código QR</span>
+                  </div>
+                }
+                @default {
+                  <div class="ph-bar"><b>Autenticador</b><span class="ph-plus"><i class="pi pi-plus"></i></span></div>
+                  <div class="ph-row"><span class="iss">Correo personal</span><span class="acc">cuenta personal</span><span class="code">••• •••</span></div>
+                  <div class="ph-row hl">
+                    <span class="iss">Veolia</span>
+                    @if (modo === 'escribir') { <span class="ph-tag">Nueva</span> }
+                    <span class="acc">{{ email }}</span>
+                    <span class="code">••• •••</span>
+                    <svg class="ring" viewBox="0 0 20 20"><circle class="ring-bg" cx="10" cy="10" r="8"></circle><circle class="ring-fg" cx="10" cy="10" r="8"></circle></svg>
+                  </div>
+                  <div class="ph-row"><span class="iss">Banco</span><span class="acc">usuario</span><span class="code">••• •••</span></div>
+                  @if (modo === 'activado') {
+                    <div class="ph-ok"><i class="pi pi-check"></i> Doble factor activado</div>
+                  }
+                }
+              }
+            </div>
+          </div>
+        }
+        <p class="guide-cap">
+          @switch (modo) {
+            @case ('codigo') { Buscá la entrada <b>Veolia</b> con tu correo. El círculo muestra cuánto le queda al código; si está por terminar, esperá el siguiente. }
+            @case ('bloqueo') { Cuando termine el bloqueo, escribí el código que muestre la app <b>en ese momento</b>. }
+            @case ('recuperacion') { Cada código de recuperación sirve <b>una sola vez</b>: tachalo de tu lista después de usarlo. }
+            @case ('instalar') { Buscá <b>«autenticador»</b> en la tienda de tu celular e instalá una app. Son gratuitas. }
+            @case ('escanear') { La app abre la cámara: apuntá al <b>código QR</b> de la pantalla. }
+            @case ('escribir') { Aparece la entrada <b>Veolia</b> con un código de 6 dígitos. Escribilo en la pantalla. }
+            @case ('activado') { Listo: desde ahora, en cada ingreso, el código sale de esta entrada. }
+            @case ('codigos') { Así debería quedar tu lista: impresa o en tu gestor de contraseñas, <b>fuera del celular</b> de la app. }
+          }
+        </p>
+      </aside>
+    }
   </main>
 
   <ng-template #errorTpl>
     <div *ngIf="error" class="error-message" role="alert">{{ error }}</div>
+  </ng-template>
+
+  <ng-template #bloqueoTpl>
+    <div class="lock-box" tabindex="-1" role="group" aria-labelledby="login-lock-title">
+      <span class="lock-icon"><i class="pi pi-lock" aria-hidden="true"></i></span>
+      <h2 id="login-lock-title">Verificación bloqueada</h2>
+      <p>Hubo demasiados códigos incorrectos seguidos. Por seguridad, mientras dure el bloqueo no se aceptan códigos de la app ni códigos de recuperación.</p>
+      <p>Podés volver a intentar en <span class="lock-t">{{ tiempoBloqueo }}</span></p>
+      <p class="step-muted step-muted-flat">¿Perdiste el teléfono? Pedile a un administrador que restablezca tu doble factor.</p>
+    </div>
   </ng-template>
 </div>

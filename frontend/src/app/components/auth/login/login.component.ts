@@ -1,21 +1,36 @@
-import { ChangeDetectorRef, Component, DestroyRef, ElementRef, HostListener, ViewChild, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, DestroyRef, ElementRef, HostListener, OnDestroy, ViewChild, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { finalize } from 'rxjs';
+import { Observable, finalize } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { CommonPrimeNgModules } from '../../../shared/primeng-imports';
-import { AuthService, Sistema } from '../../../services/auth.service';
+import { AuthService, Sistema, ValidacionCredenciales } from '../../../services/auth.service';
+import {
+  PasoSegundoFactor, SegundoFactorActivado, SegundoFactorComprobante, SegundoFactorError, SegundoFactorService
+} from '../../../services/segundo-factor.service';
 import { RUTA_INICIO_SUPERADMIN } from '../../../guards/super-admin-exclusivo.guard';
+import { CodigoOtpComponent } from './codigo-otp.component';
+import { generarQr, qrSvgPath } from './qr-code';
+
+/** Screens of the conversational login (design/login-dinamico/02-conversacional.html + design/doble-factor/03). */
+export type PantallaLogin = 'correo' | 'clave' | 'codigo' | 'recuperacion' | 'vencido' | 'enrolamiento' | 'codigos' | 'sistema';
+type PantallaSegundoFactor = Exclude<PantallaLogin, 'correo' | 'clave' | 'sistema'>;
+export type PasoEnrolamiento = 1 | 2 | 3 | 'ok';
+/** What the illustrated phone shows (S8): the app entry, the store, the camera, the saved code list. */
+export type GuiaTelefono = 'codigo' | 'bloqueo' | 'recuperacion' | 'instalar' | 'escanear' | 'escribir' | 'activado' | 'codigos';
+
+const ARCHIVO_CODIGOS = 'veolia-codigos-recuperacion.txt';
+const BLOQUEO_POR_DEFECTO_SEGUNDOS = 300;
 
 @Component({
   selector: 'app-login',
   standalone: true,
-  imports: [CommonModule, FormsModule, ...CommonPrimeNgModules],
+  imports: [CommonModule, FormsModule, CodigoOtpComponent, ...CommonPrimeNgModules],
   templateUrl: './login.component.html',
   styleUrls: ['./login.component.css']
 })
-export class LoginComponent {
+export class LoginComponent implements OnDestroy {
   email = '';
   password = '';
   idSistema: number | null = null;
@@ -27,13 +42,42 @@ export class LoginComponent {
   showSistemas = false;
   emailConfirmed = false;
   private validationVersion = 0;
+
+  // odd/tasks/doble-factor.md T6: second-factor state. Tokens, the key, the QR and the recovery codes live only
+  // in this component (never in storage, never logged) and are cleared when the user leaves or the step ends.
+  private pasoToken: string | null = null;
+  private comprobante: string | null = null;
+  private pantallaSf: PantallaSegundoFactor | null = null;
+  enrolFlow = false;
+  enPaso: PasoEnrolamiento = 1;
+  claveManual = '';
+  qrPath = '';
+  qrTamano = 0;
+  codigosRecuperacion: string[] = [];
+  codigosGuardados = false;
+  codigoRecuperacion = '';
+  verificando = false;
+  otpInvalido = false;
+  segundosBloqueo = 0;
+  notaClave = '';
+  notaSistema: { tipo: 'recuperacion'; restantes: number | null } | { tipo: 'activado' } | null = null;
+  estadoClave = '';
+  estadoCodigos = '';
+  /** Rows of the illustrated (masked) recovery-code sheet; never the real codes. */
+  readonly diezCodigos = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+  private bloqueoHasta = 0;
+  private bloqueoTimer: ReturnType<typeof setInterval> | null = null;
+
   @ViewChild('emailInput') private emailInput?: ElementRef<HTMLInputElement>;
   @ViewChild('passwordInput') private passwordInput?: ElementRef<HTMLInputElement>;
   @ViewChild('systemOptions') private systemOptions?: ElementRef<HTMLElement>;
+  @ViewChild('stage') private stage?: ElementRef<HTMLElement>;
+  @ViewChild('otp') private otp?: CodigoOtpComponent;
   private readonly destroyRef = inject(DestroyRef);
   private readonly changeDetectorRef = inject(ChangeDetectorRef);
 
   private readonly authService = inject(AuthService);
+  private readonly segundoFactor = inject(SegundoFactorService);
   private readonly router = inject(Router);
 
   private isValidEmail(email: string): boolean {
@@ -42,10 +86,46 @@ export class LoginComponent {
     return re.test(email);
   }
 
-  /** One question per screen (design/login-dinamico/02-conversacional.html): 1 email, 2 password, 3 system. */
-  get step(): 1 | 2 | 3 {
-    if (this.showSistemas) return 3;
-    return this.emailConfirmed && this.email ? 2 : 1;
+  /** One question per screen: email, password, second factor (code or enrolment + recovery codes), system. */
+  get pantalla(): PantallaLogin {
+    if (this.showSistemas) return 'sistema';
+    if (this.pantallaSf) return this.pantallaSf;
+    return this.emailConfirmed && this.email ? 'clave' : 'correo';
+  }
+
+  /** 1 email, 2 password, 3 second factor, 4 recovery codes (enrolment only), last the system. */
+  get step(): number {
+    switch (this.pantalla) {
+      case 'correo': return 1;
+      case 'clave': return 2;
+      case 'codigos': return 4;
+      case 'sistema': return this.totalPasos;
+      default: return 3;
+    }
+  }
+
+  get totalPasos(): number {
+    return this.enrolFlow ? 5 : 4;
+  }
+
+  get bloqueado(): boolean {
+    return this.segundosBloqueo > 0;
+  }
+
+  get tiempoBloqueo(): string {
+    const s = this.segundosBloqueo;
+    return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  }
+
+  get guia(): GuiaTelefono | null {
+    switch (this.pantalla) {
+      case 'codigo': return this.bloqueado ? 'bloqueo' : 'codigo';
+      case 'recuperacion': return 'recuperacion';
+      case 'codigos': return 'codigos';
+      case 'enrolamiento':
+        return this.enPaso === 1 ? 'instalar' : this.enPaso === 2 ? 'escanear' : this.enPaso === 3 ? 'escribir' : 'activado';
+      default: return null;
+    }
   }
 
   get nombre(): string {
@@ -55,6 +135,7 @@ export class LoginComponent {
 
   nextFromEmail(): void {
     this.error = '';
+    this.notaClave = '';
     if (!this.email) {
       this.error = 'El email es obligatorio';
     } else if (!this.isValidEmail(this.email)) {
@@ -68,13 +149,14 @@ export class LoginComponent {
   backToEmail(): void {
     this.onCredentialsChange();
     this.password = '';
+    this.notaClave = '';
     this.emailConfirmed = false;
     this.focusStep();
   }
 
   @HostListener('document:keydown', ['$event'])
   onKeydown(event: KeyboardEvent): void {
-    if (this.step !== 3 || this.loading || event.ctrlKey || event.metaKey || event.altKey || !/^[1-9]$/.test(event.key)) return;
+    if (this.pantalla !== 'sistema' || this.loading || event.ctrlKey || event.metaKey || event.altKey || !/^[1-9]$/.test(event.key)) return;
     const sistema = this.sistemas[Number(event.key) - 1];
     if (!sistema) return;
     event.preventDefault();
@@ -83,9 +165,13 @@ export class LoginComponent {
 
   private focusStep(): void {
     setTimeout(() => {
-      const target = this.step === 1 ? this.emailInput?.nativeElement
-        : this.step === 2 ? this.passwordInput?.nativeElement
-        : this.systemOptions?.nativeElement.querySelector('button');
+      const pantalla = this.pantalla;
+      const raiz = this.stage?.nativeElement;
+      const target = pantalla === 'correo' ? this.emailInput?.nativeElement
+        : pantalla === 'clave' ? this.passwordInput?.nativeElement
+        : pantalla === 'sistema' ? this.systemOptions?.nativeElement.querySelector('button')
+        : (this.bloqueado ? raiz?.querySelector<HTMLElement>('.lock-box') : null)
+          ?? raiz?.querySelector<HTMLElement>('[data-autofocus]:not([disabled]), .login-step input:not([disabled]):not([type=checkbox]), .login-step button:not([disabled])');
       target?.focus();
     });
   }
@@ -98,6 +184,7 @@ export class LoginComponent {
     this.sistemas = [];
     this.idSistema = null;
     this.error = '';
+    this.limpiarSegundoFactor();
   }
 
   onPasswordChange(): void {
@@ -135,7 +222,7 @@ export class LoginComponent {
         })
       )
       .subscribe({
-        next: (sistemas: Sistema[]) => {
+        next: ({ sistemas, segundoFactor }: ValidacionCredenciales) => {
           if (version !== this.validationVersion) return;
           this.validating = false;
           this.credentialsValidated = true;
@@ -143,8 +230,11 @@ export class LoginComponent {
           this.idSistema = sistemas.length === 1 ? sistemas[0].SIST_ID : null;
           if (!sistemas.length) {
             this.error = 'No tiene sistemas activos asignados';
+          } else if (!segundoFactor) {
+            this.credentialsValidated = false;
+            this.error = 'No se pudo iniciar la verificación en dos pasos. Intentá de nuevo.';
           } else {
-            this.showSistemas = true;
+            this.iniciarSegundoFactor(segundoFactor);
           }
           this.changeDetectorRef.markForCheck();
           this.focusStep();
@@ -161,14 +251,382 @@ export class LoginComponent {
   }
 
   showSistemasStep(): void {
-    if (this.credentialsValidated && this.sistemas.length > 0) {
+    if (this.credentialsValidated && this.comprobante && this.sistemas.length > 0) {
       this.showSistemas = true;
       this.focusStep();
     }
   }
 
+  // ---------- second factor (odd/tasks/doble-factor.md T6) ----------
+
+  private iniciarSegundoFactor(paso: PasoSegundoFactor): void {
+    this.pasoToken = paso.token;
+    this.notaClave = '';
+    if (paso.requiereEnrolamiento) {
+      this.irEnrolamiento();
+    } else {
+      this.irCodigo();
+    }
+  }
+
+  private irCodigo(mensaje = ''): void {
+    this.enrolFlow = false;
+    this.pantallaSf = 'codigo';
+    this.otpInvalido = false;
+    this.otp?.limpiar();
+    this.error = mensaje;
+    this.focusStep();
+  }
+
+  private irEnrolamiento(): void {
+    this.enrolFlow = true;
+    this.pantallaSf = 'enrolamiento';
+    this.enPaso = 1;
+    this.error = '';
+    this.pedirEnrolamiento();
+  }
+
+  private pedirEnrolamiento(): void {
+    const token = this.pasoToken;
+    if (!token) return;
+    const version = this.validationVersion;
+    this.claveManual = '';
+    this.qrPath = '';
+    this.segundoFactor.iniciarEnrolamiento(token)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: ({ otpauthUri, claveManual }) => {
+          if (version !== this.validationVersion) return;
+          this.claveManual = claveManual;
+          try {
+            const matriz = generarQr(otpauthUri);
+            this.qrTamano = matriz.length;
+            this.qrPath = qrSvgPath(matriz);
+          } catch {
+            this.error = 'No se pudo dibujar el código QR. Ingresá la clave a mano.';
+          }
+          this.changeDetectorRef.markForCheck();
+        },
+        error: (err) => {
+          if (version !== this.validationVersion) return;
+          this.manejarErrorPaso(err, 'enrolamiento');
+        }
+      });
+  }
+
+  pasoEnrolamientoHecho(n: number): boolean {
+    return this.enPaso === 'ok' || n < this.enPaso;
+  }
+
+  enrolSiguiente(): void {
+    if (this.enPaso === 'ok') return;
+    this.enPaso = Math.min(3, this.enPaso + 1) as PasoEnrolamiento;
+    this.error = '';
+    this.otpInvalido = false;
+    this.focusStep();
+  }
+
+  enrolAtras(): void {
+    if (this.enPaso === 'ok') return;
+    this.enPaso = Math.max(1, this.enPaso - 1) as PasoEnrolamiento;
+    this.error = '';
+    this.focusStep();
+  }
+
+  verificarCodigo(codigo: string): void {
+    this.enviarCodigo(codigo, 'codigo');
+  }
+
+  confirmarEnrolamiento(codigo: string): void {
+    this.enviarCodigo(codigo, 'enrolamiento');
+  }
+
+  private enviarCodigo(codigo: string, origen: 'codigo' | 'enrolamiento'): void {
+    const token = this.pasoToken;
+    if (!token || this.verificando || this.bloqueado) return;
+    if (!/^\d{6}$/.test(codigo)) {
+      this.otpInvalido = true;
+      this.error = 'Escribí los 6 dígitos del código.';
+      return;
+    }
+    const version = this.validationVersion;
+    this.verificando = true;
+    this.error = '';
+    const peticion: Observable<SegundoFactorComprobante | SegundoFactorActivado> = origen === 'codigo'
+      ? this.segundoFactor.verificar(token, codigo)
+      : this.segundoFactor.confirmarEnrolamiento(token, codigo);
+    peticion
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => { this.verificando = false; }))
+      .subscribe({
+        next: (respuesta) => {
+          if (version !== this.validationVersion) return;
+          this.verificando = false;
+          if ('codigosRecuperacion' in respuesta) {
+            this.codigosRecuperacion = [...respuesta.codigosRecuperacion];
+            this.comprobante = respuesta.segundoFactorToken;
+            this.pasoToken = null;
+            this.enPaso = 'ok';
+            this.claveManual = '';
+            this.qrPath = '';
+            this.focusStep();
+          } else {
+            this.irSistemas(respuesta.segundoFactorToken, null);
+          }
+          this.changeDetectorRef.markForCheck();
+        },
+        error: (err) => {
+          if (version !== this.validationVersion) return;
+          this.verificando = false;
+          this.manejarErrorPaso(err, origen);
+        }
+      });
+  }
+
+  usarRecuperacion(): void {
+    if (this.bloqueado || !this.pasoToken) return;
+    this.pantallaSf = 'recuperacion';
+    this.codigoRecuperacion = '';
+    this.error = '';
+    this.focusStep();
+  }
+
+  volverAlCodigo(): void {
+    this.irCodigo();
+  }
+
+  alEscribirRecuperacion(event: Event): void {
+    const el = event.target as HTMLInputElement;
+    let v = el.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+    if (v.length > 4) v = `${v.slice(0, 4)}-${v.slice(4)}`;
+    el.value = v;
+    this.codigoRecuperacion = v;
+    this.error = '';
+  }
+
+  enviarRecuperacion(): void {
+    const token = this.pasoToken;
+    if (!token || this.verificando || this.bloqueado) return;
+    const codigo = this.codigoRecuperacion.trim().toUpperCase();
+    if (!/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(codigo)) {
+      this.error = 'Escribí el código completo: 8 caracteres, con formato XXXX-XXXX.';
+      return;
+    }
+    const version = this.validationVersion;
+    this.verificando = true;
+    this.error = '';
+    this.segundoFactor.recuperacion(token, codigo)
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => { this.verificando = false; }))
+      .subscribe({
+        next: ({ segundoFactorToken, codigosRecuperacionRestantes }) => {
+          if (version !== this.validationVersion) return;
+          this.verificando = false;
+          this.codigoRecuperacion = '';
+          this.irSistemas(segundoFactorToken, { tipo: 'recuperacion', restantes: codigosRecuperacionRestantes ?? null });
+          this.changeDetectorRef.markForCheck();
+        },
+        error: (err) => {
+          if (version !== this.validationVersion) return;
+          this.verificando = false;
+          this.manejarErrorPaso(err, 'recuperacion');
+        }
+      });
+  }
+
+  verCodigos(): void {
+    if (!this.codigosRecuperacion.length) return;
+    this.pantallaSf = 'codigos';
+    this.codigosGuardados = false;
+    this.estadoCodigos = '';
+    this.error = '';
+    this.focusStep();
+  }
+
+  /** The codes are shown only once: leaving this screen drops them from memory. */
+  continuarTrasCodigos(): void {
+    if (!this.codigosGuardados || !this.comprobante) return;
+    this.codigosRecuperacion = [];
+    this.irSistemas(this.comprobante, { tipo: 'activado' });
+  }
+
+  async copiarClave(): Promise<void> {
+    this.estadoClave = await this.copiar(this.claveManual.replace(/\s/g, ''))
+      ? 'Clave copiada. Pegala en la app como «Ingresar clave de configuración».'
+      : 'No se pudo copiar. Seleccioná la clave y copiala a mano.';
+    this.changeDetectorRef.markForCheck();
+  }
+
+  async copiarCodigos(): Promise<void> {
+    this.estadoCodigos = await this.copiar(this.textoCodigos())
+      ? 'Copiaste los 10 códigos. Pegalos en un lugar seguro, por ejemplo tu gestor de contraseñas.'
+      : 'No se pudo copiar. Descargá el archivo .txt o anotalos a mano.';
+    this.changeDetectorRef.markForCheck();
+  }
+
+  descargarCodigos(): void {
+    const url = URL.createObjectURL(new Blob([this.textoCodigos()], { type: 'text/plain;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = ARCHIVO_CODIGOS;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    this.estadoCodigos = `Se descargó ${ARCHIVO_CODIGOS}. Guardalo fuera de esta computadora si es compartida.`;
+  }
+
+  reingresarClave(): void {
+    this.limpiarSegundoFactor();
+    this.credentialsValidated = false;
+    this.showSistemas = false;
+    this.password = '';
+    this.error = '';
+    this.notaClave = 'Volvé a ingresar tu contraseña. La verificación anterior venció y no se inició ninguna sesión.';
+    this.focusStep();
+  }
+
+  private async copiar(texto: string): Promise<boolean> {
+    try {
+      if (!navigator.clipboard?.writeText) return false;
+      await navigator.clipboard.writeText(texto);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private textoCodigos(): string {
+    const hoy = new Date();
+    const fecha = `${String(hoy.getDate()).padStart(2, '0')}/${String(hoy.getMonth() + 1).padStart(2, '0')}/${hoy.getFullYear()}`;
+    return `Veolia · Códigos de recuperación del doble factor\nCuenta: ${this.email}\nGenerados: ${fecha}\n`
+      + `Cada código sirve una sola vez.\n\n${this.codigosRecuperacion.join('\n')}\n`;
+  }
+
+  private irSistemas(comprobante: string, nota: LoginComponent['notaSistema']): void {
+    this.comprobante = comprobante;
+    this.pasoToken = null;
+    this.pantallaSf = null;
+    this.notaSistema = nota;
+    this.error = '';
+    this.otpInvalido = false;
+    this.showSistemas = true;
+    this.focusStep();
+  }
+
+  /** T4 step errors: 401 expired step, 429 lockout, 400 wrong/used code, 409 enrolment state. */
+  private manejarErrorPaso(err: { status?: number; error?: unknown; headers?: { get(n: string): string | null } }, origen: 'codigo' | 'recuperacion' | 'enrolamiento'): void {
+    const cuerpo = (err?.error ?? null) as Partial<SegundoFactorError> | null;
+    const mensaje = typeof cuerpo?.message === 'string' && cuerpo.message ? cuerpo.message : '';
+    switch (err?.status) {
+      case 401:
+        this.vencer();
+        break;
+      case 429: {
+        const retry = Number(err.headers?.get('Retry-After'));
+        const segundos = typeof cuerpo?.segundosRestantes === 'number' && cuerpo.segundosRestantes > 0
+          ? cuerpo.segundosRestantes
+          : (Number.isFinite(retry) && retry > 0 ? retry : BLOQUEO_POR_DEFECTO_SEGUNDOS);
+        this.bloquear(segundos);
+        break;
+      }
+      case 409:
+        if (cuerpo?.codigo === 'YA_ACTIVO') {
+          this.irCodigo(mensaje);
+        } else if (cuerpo?.codigo === 'ENROLAMIENTO_REQUERIDO') {
+          this.irEnrolamiento();
+          this.error = mensaje;
+        } else if (cuerpo?.codigo === 'ENROLAMIENTO_NO_INICIADO') {
+          this.enPaso = 2;
+          this.pedirEnrolamiento();
+          this.error = mensaje;
+        } else {
+          this.error = mensaje || 'Error de conexión';
+        }
+        break;
+      case 400:
+        this.error = mensaje || (origen === 'recuperacion' ? 'El código de recuperación no es correcto.' : 'El código no es correcto.');
+        if (origen !== 'recuperacion') {
+          this.otpInvalido = true;
+          this.otp?.limpiar();
+          this.otp?.enfocar();
+        }
+        break;
+      default:
+        this.error = mensaje || 'Error de conexión';
+    }
+    this.changeDetectorRef.markForCheck();
+  }
+
+  private vencer(): void {
+    const enrolando = this.enrolFlow;
+    this.limpiarSegundoFactor();
+    this.enrolFlow = enrolando;
+    this.credentialsValidated = false;
+    this.pantallaSf = 'vencido';
+    this.error = '';
+    this.focusStep();
+  }
+
+  private bloquear(segundos: number): void {
+    this.bloqueoHasta = Date.now() + segundos * 1000;
+    this.error = '';
+    this.otpInvalido = false;
+    this.otp?.limpiar();
+    if (this.pantallaSf === 'recuperacion') this.pantallaSf = 'codigo';
+    this.detenerBloqueo();
+    this.tickBloqueo();
+    this.bloqueoTimer = setInterval(() => this.tickBloqueo(), 1000);
+    this.focusStep();
+  }
+
+  private tickBloqueo(): void {
+    const restantes = Math.max(0, Math.ceil((this.bloqueoHasta - Date.now()) / 1000));
+    this.segundosBloqueo = restantes;
+    if (restantes <= 0) {
+      this.detenerBloqueo();
+      this.error = 'Ya podés intentar de nuevo. Escribí el código que muestra la app ahora.';
+      this.focusStep();
+    }
+    this.changeDetectorRef.markForCheck();
+  }
+
+  private detenerBloqueo(): void {
+    if (this.bloqueoTimer !== null) {
+      clearInterval(this.bloqueoTimer);
+      this.bloqueoTimer = null;
+    }
+  }
+
+  /** Drops every second-factor secret from memory (tokens, key, QR, recovery codes) and the lockout timer. */
+  private limpiarSegundoFactor(): void {
+    this.pasoToken = null;
+    this.comprobante = null;
+    this.pantallaSf = null;
+    this.enrolFlow = false;
+    this.enPaso = 1;
+    this.claveManual = '';
+    this.qrPath = '';
+    this.qrTamano = 0;
+    this.codigosRecuperacion = [];
+    this.codigosGuardados = false;
+    this.codigoRecuperacion = '';
+    this.verificando = false;
+    this.otpInvalido = false;
+    this.notaSistema = null;
+    this.estadoClave = '';
+    this.estadoCodigos = '';
+    this.detenerBloqueo();
+    this.segundosBloqueo = 0;
+    this.bloqueoHasta = 0;
+  }
+
+  ngOnDestroy(): void {
+    this.validationVersion++;
+    this.limpiarSegundoFactor();
+    this.password = '';
+  }
+
   selectSistema(idSistema: number): void {
-    if (this.loading || !this.credentialsValidated) return;
+    if (this.loading || !this.credentialsValidated || !this.comprobante) return;
     this.idSistema = idSistema;
     this.login();
   }
@@ -178,7 +636,7 @@ export class LoginComponent {
 
     if (this.loading || this.validating) return;
 
-    if (!this.credentialsValidated || !this.email || !this.password ||
+    if (!this.credentialsValidated || !this.comprobante || !this.email || !this.password ||
         !this.sistemas.some(sistema => sistema.SIST_ID === this.idSistema)) {
       this.error = 'Complete todos los campos';
       return;
@@ -194,12 +652,14 @@ export class LoginComponent {
     this.authService.login({
       correo: this.email,
       pass: this.password,
-      idSistema: this.idSistema!
+      idSistema: this.idSistema!,
+      segundoFactorToken: this.comprobante
     }).subscribe({
       next: (response: any) => {
         this.loading = false;
 
         if (response.auth_token) {
+          this.limpiarSegundoFactor();
           localStorage.setItem('jwtOken', response.auth_token);
           localStorage.setItem('usuario', JSON.stringify(response.usuario));
           localStorage.setItem('sistema', JSON.stringify(response.sistema));
@@ -212,7 +672,13 @@ export class LoginComponent {
       error: (err: any) => {
         this.loading = false;
 
-        if (err.status === 401) {
+        if (err.status === 401 && err.error?.codigo === 'SEGUNDO_FACTOR_REQUERIDO') {
+          // T4: the proof expired or was spent; the password must be validated again to start a new step.
+          this.onCredentialsChange();
+          this.password = '';
+          this.error = err.error?.message || 'Complete la verificación en dos pasos para iniciar sesión.';
+          this.focusStep();
+        } else if (err.status === 401) {
           this.onCredentialsChange();
           this.error = 'Usuario o Pass Incorrecto';
           this.password = '';
