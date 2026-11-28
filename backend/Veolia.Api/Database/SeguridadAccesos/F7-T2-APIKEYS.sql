@@ -70,21 +70,30 @@
 --   * TARIFICADOR (la API de Veolia) recibe SELECT e INSERT sobre la tabla,
 --     UPDATE solo de las cuatro columnas de la revocacion (APIK_REVOCADA,
 --     APIK_FECHAREVOCACION, APIK_REVOCADAPOR, APIK_MOTIVOREVOCACION; no
---     puede cambiar hash, prefijo, cliente, vencimiento ni ultimo uso) y
---     SELECT sobre la secuencia, mas sinonimos privados con los mismos
+--     puede cambiar hash, prefijo, cliente ni vencimiento; tampoco el
+--     ultimo uso, salvo que APItarifasOCI se conecte como TARIFICADOR, ver
+--     abajo) y SELECT sobre la secuencia, mas sinonimos privados con los mismos
 --     nombres: la API los usa sin esquema con CURRENT_SCHEMA = TARIFICADOR.
 --     Sin DELETE: las llaves nunca se borran, se revocan con UPDATE.
 --   * El usuario Oracle de APItarifasOCI (S4, misma base) recibe SELECT
 --     sobre la tabla y UPDATE solo de la columna APIK_ULTIMOUSO (S8); nada
 --     mas (ni INSERT, ni DELETE, ni la secuencia). Usa el nombre calificado
 --     VEOLIA_SEG.AUGE_APIKEY (este script no le crea sinonimo).
---     Ese usuario todavia no esta definido: el bloque final tiene la
---     constante c_usuario_apitarifas con el marcador <USUARIO_APITARIFAS>.
---     REEMPLAZAR el marcador por el nombre del usuario (sin los < >) antes
---     de ejecutar; si se deja el marcador el script no otorga esos dos
---     permisos y lo avisa con DBMS_OUTPUT ("PENDIENTE"), y se puede volver
---     a ejecutar despues con el nombre. Si el usuario no existe falla con
---     ORA-20902 despues de crear lo demas, sin otorgarle nada.
+--     El bloque final tiene la constante c_usuario_apitarifas con el
+--     marcador <USUARIO_APITARIFAS>. REEMPLAZAR el marcador por el nombre
+--     del usuario (sin los < >) antes de ejecutar; si se deja el marcador
+--     el script no otorga esos permisos y lo avisa con DBMS_OUTPUT
+--     ("PENDIENTE"), y se puede volver a ejecutar despues con el nombre.
+--     Si el usuario no existe falla con ORA-20902 despues de crear lo
+--     demas, sin otorgarle nada.
+--   * Si APItarifasOCI usa TARIFICADOR, el mismo usuario Oracle que Veolia
+--     (la instalacion actual, odd/tasks/apikeys.md L16): reemplazar el
+--     marcador por TARIFICADOR. El bloque solo otorga
+--     GRANT UPDATE (APIK_ULTIMOUSO) ON VEOLIA_SEG.AUGE_APIKEY TO TARIFICADOR
+--     porque el SELECT ya se le otorgo arriba (no se repite). TARIFICADOR
+--     queda entonces con UPDATE de 5 columnas (las 4 de la revocacion y
+--     APIK_ULTIMOUSO): ver las verificaciones 4b y 6.
+--     Si usa otro usuario: SELECT y UPDATE (APIK_ULTIMOUSO) a ese usuario.
 --   * Si TARIFICADOR ya tiene un objeto (no sinonimo) llamado AUGE_APIKEY o
 --     SAUGE_APIKEY el script falla sin cambiar nada (ORA-20901).
 --
@@ -194,6 +203,9 @@ CREATE OR REPLACE SYNONYM TARIFICADOR.SAUGE_APIKEY FOR VEOLIA_SEG.SAUGE_APIKEY;
 -- >>> REEMPLAZAR <USUARIO_APITARIFAS> en la constante de abajo por el
 -- >>> usuario Oracle de APItarifasOCI (sin los < >). Con el marcador el
 -- >>> bloque no otorga nada y muestra "PENDIENTE".
+-- >>> Si APItarifasOCI usa TARIFICADOR (instalacion actual): poner
+-- >>> TARIFICADOR; el bloque solo otorga UPDATE (APIK_ULTIMOUSO), el
+-- >>> SELECT ya lo tiene. Con otro usuario: SELECT y UPDATE (APIK_ULTIMOUSO).
 DECLARE
     c_usuario_apitarifas CONSTANT VARCHAR2(128) := '<USUARIO_APITARIFAS>';
     v_usuario VARCHAR2(130);
@@ -209,9 +221,16 @@ BEGIN
         END IF;
 
         v_usuario := DBMS_ASSERT.ENQUOTE_NAME(UPPER(c_usuario_apitarifas), FALSE);
-        EXECUTE IMMEDIATE 'GRANT SELECT ON VEOLIA_SEG.AUGE_APIKEY TO ' || v_usuario;
+        -- TARIFICADOR ya tiene SELECT (GRANT SELECT, INSERT de arriba): no se repite.
+        IF UPPER(c_usuario_apitarifas) <> 'TARIFICADOR' THEN
+            EXECUTE IMMEDIATE 'GRANT SELECT ON VEOLIA_SEG.AUGE_APIKEY TO ' || v_usuario;
+        END IF;
         EXECUTE IMMEDIATE 'GRANT UPDATE (APIK_ULTIMOUSO) ON VEOLIA_SEG.AUGE_APIKEY TO ' || v_usuario;
-        DBMS_OUTPUT.PUT_LINE('Permisos de APItarifasOCI otorgados a ' || v_usuario || ': SELECT y UPDATE (APIK_ULTIMOUSO).');
+        IF UPPER(c_usuario_apitarifas) = 'TARIFICADOR' THEN
+            DBMS_OUTPUT.PUT_LINE('APItarifasOCI usa TARIFICADOR: SELECT ya otorgado; otorgado UPDATE (APIK_ULTIMOUSO).');
+        ELSE
+            DBMS_OUTPUT.PUT_LINE('Permisos de APItarifasOCI otorgados a ' || v_usuario || ': SELECT y UPDATE (APIK_ULTIMOUSO).');
+        END IF;
     END IF;
 END;
 /
@@ -245,27 +264,33 @@ SELECT TABLE_NAME, PRIVILEGE
 FROM DBA_TAB_PRIVS WHERE GRANTEE = 'TARIFICADOR' AND OWNER = 'VEOLIA_SEG' AND TABLE_NAME = 'SAUGE_APIKEY'
   AND PRIVILEGE <> 'SELECT';
 
--- Verificacion 4b: permisos por columna de TARIFICADOR: la primera
+-- Verificacion 4b: permisos por columna de TARIFICADOR. La primera
 -- consulta devuelve 4 filas, UPDATE de APIK_FECHAREVOCACION,
--- APIK_MOTIVOREVOCACION, APIK_REVOCADA y APIK_REVOCADAPOR; la segunda
--- debe devolver 0 filas (ninguna otra columna ni otro permiso).
+-- APIK_MOTIVOREVOCACION, APIK_REVOCADA y APIK_REVOCADAPOR; 5 filas si
+-- APItarifasOCI usa TARIFICADOR (ademas UPDATE de APIK_ULTIMOUSO, la
+-- instalacion actual). Si APItarifasOCI usa otro usuario y aparece
+-- APIK_ULTIMOUSO, detenerse y enviar el resultado. La segunda debe
+-- devolver 0 filas (ninguna otra columna ni otro permiso; acepta
+-- APIK_ULTIMOUSO por el caso de TARIFICADOR).
 SELECT COLUMN_NAME, PRIVILEGE
 FROM DBA_COL_PRIVS WHERE GRANTEE = 'TARIFICADOR' AND OWNER = 'VEOLIA_SEG' AND TABLE_NAME = 'AUGE_APIKEY'
 ORDER BY COLUMN_NAME, PRIVILEGE;
 SELECT COLUMN_NAME, PRIVILEGE
 FROM DBA_COL_PRIVS WHERE GRANTEE = 'TARIFICADOR' AND OWNER = 'VEOLIA_SEG' AND TABLE_NAME = 'AUGE_APIKEY'
-  AND (PRIVILEGE <> 'UPDATE' OR COLUMN_NAME NOT IN ('APIK_REVOCADA', 'APIK_FECHAREVOCACION', 'APIK_REVOCADAPOR', 'APIK_MOTIVOREVOCACION'));
+  AND (PRIVILEGE <> 'UPDATE' OR COLUMN_NAME NOT IN ('APIK_REVOCADA', 'APIK_FECHAREVOCACION', 'APIK_REVOCADAPOR', 'APIK_MOTIVOREVOCACION', 'APIK_ULTIMOUSO'));
 
 -- Verificacion 5: dos filas, los sinonimos apuntan a VEOLIA_SEG.
 SELECT OWNER, SYNONYM_NAME, TABLE_OWNER, TABLE_NAME
 FROM ALL_SYNONYMS WHERE OWNER = 'TARIFICADOR' AND SYNONYM_NAME IN ('AUGE_APIKEY', 'SAUGE_APIKEY')
 ORDER BY SYNONYM_NAME;
 
--- Verificacion 6 (APItarifasOCI): con el usuario ya reemplazado, la
--- primera consulta devuelve una fila (ese usuario, SELECT) y la segunda
--- una fila (ese usuario, APIK_ULTIMOUSO, UPDATE). Con el marcador ambas
--- devuelven 0 filas. Cualquier otro permiso: detenerse y enviar el
--- resultado.
+-- Verificacion 6 (APItarifasOCI con un usuario distinto de TARIFICADOR):
+-- con el usuario ya reemplazado, la primera consulta devuelve una fila
+-- (ese usuario, SELECT) y la segunda una fila (ese usuario,
+-- APIK_ULTIMOUSO, UPDATE). Con el marcador ambas devuelven 0 filas.
+-- Ambas devuelven 0 filas si APItarifasOCI usa TARIFICADOR (instalacion
+-- actual): sus permisos se ven en las verificaciones 3 y 4b. Cualquier
+-- otro permiso: detenerse y enviar el resultado.
 SELECT GRANTEE, TABLE_NAME, PRIVILEGE
 FROM DBA_TAB_PRIVS WHERE OWNER = 'VEOLIA_SEG' AND TABLE_NAME = 'AUGE_APIKEY' AND GRANTEE <> 'TARIFICADOR'
 ORDER BY GRANTEE, PRIVILEGE;
@@ -282,7 +307,10 @@ SELECT COUNT(*) AS LLAVES FROM VEOLIA_SEG.AUGE_APIKEY;
 -- configuradas. Respaldar antes la tabla si tiene filas, RT-1. Quitar
 -- primero los sinonimos: si quedaran apuntando a objetos borrados la
 -- API recibiria ORA-00980 en vez de ORA-00942. Las dos REVOKE de
--- APItarifasOCI solo si se otorgaron; reemplazar el marcador):
+-- APItarifasOCI solo si se otorgaron a otro usuario; reemplazar el
+-- marcador. Si APItarifasOCI usa TARIFICADOR, omitir las dos REVOKE de
+-- <USUARIO_APITARIFAS>: REVOKE UPDATE ... FROM TARIFICADOR ya retira
+-- tambien el UPDATE (APIK_ULTIMOUSO), y repetirla daria ORA-01927):
 -- DROP SYNONYM TARIFICADOR.AUGE_APIKEY;
 -- DROP SYNONYM TARIFICADOR.SAUGE_APIKEY;
 -- REVOKE SELECT ON VEOLIA_SEG.AUGE_APIKEY FROM <USUARIO_APITARIFAS>;
@@ -292,3 +320,13 @@ SELECT COUNT(*) AS LLAVES FROM VEOLIA_SEG.AUGE_APIKEY;
 -- REVOKE SELECT ON VEOLIA_SEG.SAUGE_APIKEY FROM TARIFICADOR;
 -- DROP TABLE VEOLIA_SEG.AUGE_APIKEY PURGE;
 -- DROP SEQUENCE VEOLIA_SEG.SAUGE_APIKEY;
+--
+-- Retirar solo el UPDATE (APIK_ULTIMOUSO) de TARIFICADOR, sin deshacer el
+-- despliegue (por ejemplo si APItarifasOCI pasa a otro usuario). Oracle
+-- no revoca UPDATE por columna (con lista de columnas da ORA-01750):
+-- REVOKE UPDATE ON la tabla retira el UPDATE de todas las columnas,
+-- tambien las 4 de la revocacion, asi que se vuelven a otorgar enseguida.
+-- Ejecutar las dos seguidas: entre una y otra Veolia no puede revocar
+-- llaves (ORA-01031). Despues, la verificacion 4b debe mostrar 4 filas.
+-- REVOKE UPDATE ON VEOLIA_SEG.AUGE_APIKEY FROM TARIFICADOR;
+-- GRANT UPDATE (APIK_REVOCADA, APIK_FECHAREVOCACION, APIK_REVOCADAPOR, APIK_MOTIVOREVOCACION) ON VEOLIA_SEG.AUGE_APIKEY TO TARIFICADOR;

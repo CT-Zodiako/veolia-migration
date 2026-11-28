@@ -8,7 +8,9 @@ namespace Veolia.Api.Tests;
 /// hex, unique), its 12-character prefix, client, optional expiry, revocation data and last use, with sequence
 /// SAUGE_APIKEY. TARIFICADOR (the Veolia API) sees it through private synonyms with SELECT, INSERT and UPDATE (keys are
 /// revoked, never deleted); the APItarifasOCI user, still unnamed (placeholder &lt;USUARIO_APITARIFAS&gt;), gets SELECT
-/// and UPDATE on APIK_ULTIMOUSO only. It never changes existing data and keeps a single-statement DBeaver version.
+/// and UPDATE on APIK_ULTIMOUSO only. L16: in the current installation APItarifasOCI connects as TARIFICADOR, so that
+/// case grants only UPDATE (APIK_ULTIMOUSO) (SELECT is already granted) and the verifications accept it. It never
+/// changes existing data and keeps a single-statement DBeaver version.
 /// </summary>
 public sealed class SeguridadAccesosApiKeysScriptTests
 {
@@ -17,6 +19,8 @@ public sealed class SeguridadAccesosApiKeysScriptTests
     private const string Tabla = "AUGE_APIKEY";
     private const string Secuencia = "SAUGE_APIKEY";
     private const string Marcador = "<USUARIO_APITARIFAS>";
+    private const string UltimoUsoTarificador = "GRANT UPDATE (APIK_ULTIMOUSO) ON VEOLIA_SEG.AUGE_APIKEY TO TARIFICADOR";
+    private const string ColumnasRevocacion = "'APIK_REVOCADA', 'APIK_FECHAREVOCACION', 'APIK_REVOCADAPOR', 'APIK_MOTIVOREVOCACION'";
 
     // S9, column by column.
     private static readonly string[] Columnas =
@@ -155,9 +159,14 @@ public sealed class SeguridadAccesosApiKeysScriptTests
         foreach (var sql in new[] { Sql(), Dbeaver() })
         {
             Assert.DoesNotMatch(@"\bGRANT\b[^;]*\b(ALL|ALTER|INDEX|REFERENCES|DELETE)\b", sql);
-            Assert.Single(Regex.Matches(sql, @"\bGRANT\b[^;']*\bUPDATE\b[^;']*TO TARIFICADOR;"));
             Assert.Contains(columnas, sql);
         }
+
+        // Literal UPDATE grants to TARIFICADOR: the main script has only the revocation columns (the APItarifasOCI
+        // grant goes through v_usuario); the DBeaver version adds the L16 manual step (APItarifasOCI as TARIFICADOR).
+        const string updateATarificador = @"\bGRANT\b[^;']*\bUPDATE\b[^;']*TO TARIFICADOR;";
+        Assert.Equal([columnas], Regex.Matches(Sql(), updateATarificador).Select(m => m.Value));
+        Assert.Equal([columnas, UltimoUsoTarificador + ";"], Regex.Matches(Dbeaver(), updateATarificador).Select(m => m.Value));
 
         Assert.Contains("nunca se borran", Prose(Raw(Script)));
     }
@@ -205,6 +214,31 @@ public sealed class SeguridadAccesosApiKeysScriptTests
         Assert.Contains($"FROM DBA_COL_PRIVS WHERE OWNER = 'VEOLIA_SEG' AND TABLE_NAME = '{Tabla}'", sql);
     }
 
+    // L16: APItarifasOCI connects as TARIFICADOR (current installation). The main block, with the placeholder replaced
+    // by TARIFICADOR, grants only UPDATE (APIK_ULTIMOUSO) (SELECT is already granted to TARIFICADOR, never repeated);
+    // for any other user it grants SELECT and UPDATE (APIK_ULTIMOUSO). The DBeaver version documents both cases.
+    [Fact]
+    public void ApiTarifasAsTarificador_GetsOnlyUpdateOfLastUse_WithoutRepeatingSelect()
+    {
+        var sql = Sql();
+        Assert.Contains("v_usuario := DBMS_ASSERT.ENQUOTE_NAME(UPPER(c_usuario_apitarifas), FALSE); "
+            + "IF UPPER(c_usuario_apitarifas) <> 'TARIFICADOR' THEN "
+            + "EXECUTE IMMEDIATE 'GRANT SELECT ON VEOLIA_SEG.AUGE_APIKEY TO ' || v_usuario; END IF; "
+            + "EXECUTE IMMEDIATE 'GRANT UPDATE (APIK_ULTIMOUSO) ON VEOLIA_SEG.AUGE_APIKEY TO ' || v_usuario;", sql);
+        Assert.Contains("'APItarifasOCI usa TARIFICADOR: SELECT ya otorgado; otorgado UPDATE (APIK_ULTIMOUSO).'", sql);
+        Assert.Contains("Si APItarifasOCI usa TARIFICADOR", Prose(Raw(Script)));
+
+        var dbeaver = Dbeaver();
+        var paso = dbeaver.IndexOf(UltimoUsoTarificador + ";", StringComparison.Ordinal);
+        var sinonimos = dbeaver.IndexOf("CREATE OR REPLACE SYNONYM TARIFICADOR.SAUGE_APIKEY", StringComparison.Ordinal);
+        var otroUsuario = dbeaver.IndexOf($"GRANT SELECT ON VEOLIA_SEG.{Tabla} TO {Marcador};", StringComparison.Ordinal);
+        Assert.True(sinonimos >= 0 && paso > sinonimos && otroUsuario > paso, "DBeaver: TARIFICADOR case after the synonyms, before the other-user GRANTs");
+        Assert.DoesNotContain($"GRANT SELECT ON VEOLIA_SEG.{Tabla} TO TARIFICADOR;", dbeaver);
+        var prosa = Prose(RawDbeaver());
+        Assert.Contains("Si APItarifasOCI usa TARIFICADOR", prosa);
+        Assert.Contains("instalacion actual", prosa);
+    }
+
     [Fact]
     public void Main_ChecksSchemaAndNameClashesFirst_AndCreatesEachObjectOnlyIfMissing()
     {
@@ -244,7 +278,14 @@ public sealed class SeguridadAccesosApiKeysScriptTests
         Assert.Contains("AND PRIVILEGE NOT IN ('INSERT', 'SELECT')", sql);
         // Column privileges of TARIFICADOR (A3): UPDATE of exactly the four revocation columns.
         Assert.Contains($"FROM DBA_COL_PRIVS WHERE GRANTEE = 'TARIFICADOR' AND OWNER = 'VEOLIA_SEG' AND TABLE_NAME = '{Tabla}'", sql);
-        Assert.Contains("AND (PRIVILEGE <> 'UPDATE' OR COLUMN_NAME NOT IN ('APIK_REVOCADA', 'APIK_FECHAREVOCACION', 'APIK_REVOCADAPOR', 'APIK_MOTIVOREVOCACION'))", sql);
+        // L16: the "0 rows" query accepts APIK_ULTIMOUSO (APItarifasOCI as TARIFICADOR); the first query then lists 5.
+        foreach (var (texto, prosa) in new[] { (sql, Prose(Raw(Script))), (Dbeaver(), Prose(RawDbeaver())) })
+        {
+            Assert.Contains($"AND (PRIVILEGE <> 'UPDATE' OR COLUMN_NAME NOT IN ({ColumnasRevocacion}, 'APIK_ULTIMOUSO'))", texto);
+            Assert.Contains("5 filas si APItarifasOCI usa TARIFICADOR", prosa);
+            Assert.Contains("0 filas si APItarifasOCI usa TARIFICADOR", prosa);
+        }
+
         // The APItarifasOCI check excludes TARIFICADOR's column grants.
         Assert.Contains($"FROM DBA_COL_PRIVS WHERE OWNER = 'VEOLIA_SEG' AND TABLE_NAME = '{Tabla}' AND GRANTEE <> 'TARIFICADOR'", sql);
         Assert.Contains($"FROM ALL_SYNONYMS WHERE OWNER = 'TARIFICADOR' AND SYNONYM_NAME IN ('{Tabla}', '{Secuencia}')", sql);
@@ -271,6 +312,15 @@ public sealed class SeguridadAccesosApiKeysScriptTests
 
         Assert.All(positions, position => Assert.True(position >= 0));
         Assert.Equal(positions.Order(), positions);
+
+        // L16: removing only the last-use grant of TARIFICADOR. Oracle revokes UPDATE for the whole table (ORA-01750
+        // for a column list), which also removes the revocation columns: they are granted again right after.
+        var parcial = $"-- REVOKE UPDATE ON VEOLIA_SEG.{Tabla} FROM TARIFICADOR;\n"
+            + $"-- GRANT UPDATE ({ColumnasRevocacion.Replace("'", "", StringComparison.Ordinal)}) ON VEOLIA_SEG.{Tabla} TO TARIFICADOR;";
+        Assert.True(comments.IndexOf(parcial, StringComparison.Ordinal) > positions[^1], "partial rollback after the full rollback");
+        var prosa = Prose(Raw(Script));
+        Assert.Contains("ORA-01750", prosa);
+        Assert.Contains($"Si APItarifasOCI usa TARIFICADOR, omitir las dos REVOKE de {Marcador}", prosa);
     }
 
     [Fact]
@@ -301,6 +351,12 @@ public sealed class SeguridadAccesosApiKeysScriptTests
         Assert.Contains($"dbeaver/{DbeaverScript}", order);
         Assert.Contains(Marcador, order);
         Assert.Contains("APIK_ULTIMOUSO", order);
+        // L16: the current installation (APItarifasOCI as TARIFICADOR) runs only the last-use grant.
+        var paso = order[step..];
+        Assert.Contains($"`{UltimoUsoTarificador}`", paso);
+        Assert.Contains("Si APItarifasOCI usa TARIFICADOR", paso);
+        Assert.Contains("5 filas si APItarifasOCI usa TARIFICADOR", paso);
+        Assert.Contains("0 filas si APItarifasOCI usa TARIFICADOR", paso);
 
         var errors = Section(readme, "## Si aparece un error ORA-");
         foreach (var code in new[] { "ORA-20900", "ORA-20901", "ORA-20902" })

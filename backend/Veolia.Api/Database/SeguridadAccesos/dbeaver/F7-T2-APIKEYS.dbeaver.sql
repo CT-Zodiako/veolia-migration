@@ -16,9 +16,11 @@
 -- Solo se guarda el SHA-256 de cada llave, nunca la llave (ver el
 -- encabezado del script principal). Las llaves no se borran: TARIFICADOR
 -- no recibe DELETE, y UPDATE solo de las cuatro columnas de la revocacion.
--- Los dos GRANT de APItarifasOCI llevan el marcador <USUARIO_APITARIFAS>:
--- REEMPLAZAR en el editor antes de ejecutarlos (ver el paso marcado
--- abajo); si todavia no se conoce el usuario, omitirlos.
+-- Permisos de APItarifasOCI (ver el paso marcado abajo): Si APItarifasOCI
+-- usa TARIFICADOR (la instalacion actual), ejecutar solo el GRANT UPDATE
+-- (APIK_ULTIMOUSO) a TARIFICADOR. Si usa otro usuario, los dos GRANT con
+-- el marcador <USUARIO_APITARIFAS>: REEMPLAZAR en el editor antes de
+-- ejecutarlos; si todavia no se conoce el usuario, omitirlos.
 -- Reversion: ver el script principal.
 -- ============================================================
 
@@ -78,11 +80,19 @@ CREATE OR REPLACE SYNONYM TARIFICADOR.AUGE_APIKEY FOR VEOLIA_SEG.AUGE_APIKEY;
 CREATE OR REPLACE SYNONYM TARIFICADOR.SAUGE_APIKEY FOR VEOLIA_SEG.SAUGE_APIKEY;
 
 -- >>> PASO MANUAL, permisos de APItarifasOCI (S4, S8): SELECT de la tabla
--- >>> y UPDATE solo de APIK_ULTIMOUSO. REEMPLAZAR <USUARIO_APITARIFAS> por
--- >>> el usuario Oracle de APItarifasOCI (sin los < >) en el editor, sin
--- >>> guardar el archivo, y ejecutar las dos sentencias de a una. Si
--- >>> todavia no se conoce el usuario, omitirlas: sin reemplazar fallan
--- >>> sin cambiar nada.
+-- >>> y UPDATE solo de APIK_ULTIMOUSO. Ejecutar SOLO UNO de los dos casos.
+-- >>>
+-- >>> Caso A, Si APItarifasOCI usa TARIFICADOR (la instalacion actual, el
+-- >>> mismo usuario Oracle que Veolia): ejecutar solo esta sentencia. El
+-- >>> SELECT ya se otorgo arriba (GRANT SELECT, INSERT): no repetirlo y
+-- >>> omitir los dos GRANT del caso B.
+GRANT UPDATE (APIK_ULTIMOUSO) ON VEOLIA_SEG.AUGE_APIKEY TO TARIFICADOR;
+
+-- >>> Caso B, APItarifasOCI usa otro usuario: omitir la sentencia del
+-- >>> caso A. REEMPLAZAR <USUARIO_APITARIFAS> por el usuario Oracle de
+-- >>> APItarifasOCI (sin los < >) en el editor, sin guardar el archivo, y
+-- >>> ejecutar las dos sentencias de a una. Si todavia no se conoce el
+-- >>> usuario, omitirlas: sin reemplazar fallan sin cambiar nada.
 GRANT SELECT ON VEOLIA_SEG.AUGE_APIKEY TO <USUARIO_APITARIFAS>;
 
 GRANT UPDATE (APIK_ULTIMOUSO) ON VEOLIA_SEG.AUGE_APIKEY TO <USUARIO_APITARIFAS>;
@@ -118,26 +128,31 @@ SELECT TABLE_NAME, PRIVILEGE
 FROM DBA_TAB_PRIVS WHERE GRANTEE = 'TARIFICADOR' AND OWNER = 'VEOLIA_SEG' AND TABLE_NAME = 'SAUGE_APIKEY'
   AND PRIVILEGE <> 'SELECT';
 
--- Verificacion 4b: permisos por columna de TARIFICADOR: la primera
+-- Verificacion 4b: permisos por columna de TARIFICADOR. La primera
 -- consulta devuelve 4 filas, UPDATE de APIK_FECHAREVOCACION,
--- APIK_MOTIVOREVOCACION, APIK_REVOCADA y APIK_REVOCADAPOR; la segunda
--- debe devolver 0 filas (ninguna otra columna ni otro permiso).
+-- APIK_MOTIVOREVOCACION, APIK_REVOCADA y APIK_REVOCADAPOR; 5 filas si
+-- APItarifasOCI usa TARIFICADOR (caso A: ademas UPDATE de APIK_ULTIMOUSO).
+-- En el caso B, si aparece APIK_ULTIMOUSO, detenerse y enviar el
+-- resultado. La segunda debe devolver 0 filas (ninguna otra columna ni
+-- otro permiso; acepta APIK_ULTIMOUSO por el caso A).
 SELECT COLUMN_NAME, PRIVILEGE
 FROM DBA_COL_PRIVS WHERE GRANTEE = 'TARIFICADOR' AND OWNER = 'VEOLIA_SEG' AND TABLE_NAME = 'AUGE_APIKEY'
 ORDER BY COLUMN_NAME, PRIVILEGE;
 
 SELECT COLUMN_NAME, PRIVILEGE
 FROM DBA_COL_PRIVS WHERE GRANTEE = 'TARIFICADOR' AND OWNER = 'VEOLIA_SEG' AND TABLE_NAME = 'AUGE_APIKEY'
-  AND (PRIVILEGE <> 'UPDATE' OR COLUMN_NAME NOT IN ('APIK_REVOCADA', 'APIK_FECHAREVOCACION', 'APIK_REVOCADAPOR', 'APIK_MOTIVOREVOCACION'));
+  AND (PRIVILEGE <> 'UPDATE' OR COLUMN_NAME NOT IN ('APIK_REVOCADA', 'APIK_FECHAREVOCACION', 'APIK_REVOCADAPOR', 'APIK_MOTIVOREVOCACION', 'APIK_ULTIMOUSO'));
 
 -- Verificacion 5: dos filas, los sinonimos apuntan a VEOLIA_SEG.
 SELECT OWNER, SYNONYM_NAME, TABLE_OWNER, TABLE_NAME
 FROM ALL_SYNONYMS WHERE OWNER = 'TARIFICADOR' AND SYNONYM_NAME IN ('AUGE_APIKEY', 'SAUGE_APIKEY')
 ORDER BY SYNONYM_NAME;
 
--- Verificacion 6 (APItarifasOCI): con los dos GRANT ejecutados, una fila
--- en cada consulta (el usuario con SELECT; el usuario con UPDATE de
--- APIK_ULTIMOUSO). Si se omitieron, 0 filas.
+-- Verificacion 6 (APItarifasOCI, caso B): con los dos GRANT ejecutados,
+-- una fila en cada consulta (el usuario con SELECT; el usuario con UPDATE
+-- de APIK_ULTIMOUSO). Si se omitieron, 0 filas. Tambien 0 filas si
+-- APItarifasOCI usa TARIFICADOR (caso A): sus permisos se ven en las
+-- verificaciones 3 y 4b.
 SELECT GRANTEE, TABLE_NAME, PRIVILEGE
 FROM DBA_TAB_PRIVS WHERE OWNER = 'VEOLIA_SEG' AND TABLE_NAME = 'AUGE_APIKEY' AND GRANTEE <> 'TARIFICADOR'
 ORDER BY GRANTEE, PRIVILEGE;
