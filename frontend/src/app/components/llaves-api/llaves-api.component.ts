@@ -12,6 +12,7 @@ import {
   OpcionVencimiento,
   agruparPorCliente,
   avisoVencimiento,
+  bytesUtf8,
   claveCliente,
   diasHasta,
   etiquetaEstado,
@@ -38,6 +39,7 @@ interface FormularioEmision {
   reemplaza: LlaveApi | null;
   clienteBloqueado: boolean;
   errorCliente: string;
+  errorDescripcion: string;
   errorFecha: string;
   errorServidor: string;
   enviando: boolean;
@@ -48,15 +50,23 @@ interface Revocacion {
   motivo: string;
   enviando: boolean;
   error: string;
+  /** 404/409: the key is no longer revocable; only "Cerrar" is left. */
+  terminada: boolean;
 }
 
 /** Example of the delivery modal: the key goes in an environment variable, never inside the command. */
 export const EJEMPLO_USO =
   'curl -H "X-Api-Key: $APITARIFAS_API_KEY" \\\n  "https://<servidor>/v1/publicaciones-tarifas?localidad=15001&anno=2026&mes=11"';
 
+// Server limits in UTF-8 bytes (VARCHAR2 columns, S9); same messages as the API (ApiKeysMensajes), roles-screen style.
 const MAX_CLIENTE = 100;
 const MAX_DESCRIPCION = 400;
 const MAX_MOTIVO = 400;
+const CLIENTE_LARGO = 'El nombre del cliente es demasiado largo: máximo 100 caracteres (las letras con tilde cuentan como 2)';
+const DESCRIPCION_LARGA = 'La descripción es demasiado larga: máximo 400 caracteres (las letras con tilde cuentan como 2)';
+const MOTIVO_LARGO = 'El motivo es demasiado largo: máximo 400 caracteres (las letras con tilde cuentan como 2)';
+/** Revoke answers after which the key is not revocable any more: the list is stale. */
+const REVOCAR_SIN_EFECTO = [404, 409];
 
 /**
  * odd/tasks/apikeys.md T4 (S1, S3, S5, S7, S8, S9): superadmin screen "Llaves de API" for the clients of APItarifasOCI,
@@ -279,18 +289,19 @@ export class LlavesApiComponent implements OnInit, OnDestroy {
 
     this.hoy = new Date();
     const cliente = f.cliente.trim();
-    f.errorCliente = !cliente ? 'Escribí el nombre del cliente.' : cliente.length > MAX_CLIENTE ? `Máximo ${MAX_CLIENTE} caracteres.` : '';
+    const descripcion = f.descripcion.trim();
+    f.errorCliente = !cliente ? 'Escribí el nombre del cliente.' : bytesUtf8(cliente) > MAX_CLIENTE ? CLIENTE_LARGO : '';
+    f.errorDescripcion = bytesUtf8(descripcion) > MAX_DESCRIPCION ? DESCRIPCION_LARGA : '';
     f.errorFecha = '';
     if (f.opcion === 'fecha') {
       f.errorFecha = !f.fecha ? 'Elegí la fecha de vencimiento.' : diasHasta(f.fecha, this.hoy) < 1 ? 'La fecha tiene que ser posterior a hoy.' : '';
     }
     f.errorServidor = '';
-    if (f.errorCliente || f.errorFecha) {
-      this.enfocar(f.errorCliente ? '#f-cliente' : '#f-fecha');
+    if (f.errorCliente || f.errorDescripcion || f.errorFecha) {
+      this.enfocar(f.errorCliente ? '#f-cliente' : f.errorDescripcion ? '#f-desc' : '#f-fecha');
       return;
     }
 
-    const descripcion = f.descripcion.trim().slice(0, MAX_DESCRIPCION);
     f.enviando = true;
     this.api.emitir({ cliente, descripcion: descripcion || null, vence: vencimientoPara(f.opcion, f.fecha, this.hoy) }).subscribe({
       next: (emitida) => {
@@ -393,7 +404,7 @@ export class LlavesApiComponent implements OnInit, OnDestroy {
   // ------------------------------------------------------------------ revoke
 
   abrirRevocar(llave: LlaveApi, motivo = ''): void {
-    this.revocacion = { llave, motivo, enviando: false, error: '' };
+    this.revocacion = { llave, motivo, enviando: false, error: '', terminada: false };
     this.enfocar('.accion-cancelar-revocar button');
   }
 
@@ -409,8 +420,13 @@ export class LlavesApiComponent implements OnInit, OnDestroy {
 
   confirmarRevocar(): void {
     const r = this.revocacion;
-    if (!r || r.enviando) return;
-    const motivo = r.motivo.trim().slice(0, MAX_MOTIVO);
+    if (!r || r.enviando || r.terminada) return;
+    const motivo = r.motivo.trim();
+    if (bytesUtf8(motivo) > MAX_MOTIVO) {
+      r.error = MOTIVO_LARGO;
+      this.enfocar('#dlg-motivo');
+      return;
+    }
     r.enviando = true;
     r.error = '';
     this.api.revocar(r.llave.id, motivo || null).subscribe({
@@ -421,7 +437,15 @@ export class LlavesApiComponent implements OnInit, OnDestroy {
       },
       error: (err: any) => {
         r.enviando = false;
-        r.error = this.mensajeServidor(err) || 'No se pudo revocar la llave. Sigue funcionando.';
+        if (REVOCAR_SIN_EFECTO.includes(err?.status)) {
+          // L13 A4: revoked or removed meanwhile: say so and refresh the cards so they stop showing it as active.
+          r.terminada = true;
+          r.error = this.mensajeServidor(err) || 'La llave ya no se puede revocar.';
+          this.cargar();
+          this.enfocar('.accion-cancelar-revocar button');
+        } else {
+          r.error = this.mensajeServidor(err) || 'No se pudo revocar la llave. Sigue funcionando.';
+        }
         this.cdr.markForCheck();
       }
     });
@@ -446,6 +470,7 @@ export class LlavesApiComponent implements OnInit, OnDestroy {
       opcion: '365',
       fecha: '',
       errorCliente: '',
+      errorDescripcion: '',
       errorFecha: '',
       errorServidor: '',
       enviando: false

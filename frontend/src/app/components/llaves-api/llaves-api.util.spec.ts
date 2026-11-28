@@ -1,6 +1,7 @@
 import { LlaveApi } from '../../services/llaves-api.service';
 import {
   agruparPorCliente,
+  bytesUtf8,
   diasHasta,
   etiquetaEstado,
   etiquetaUltimoUso,
@@ -42,6 +43,13 @@ describe('llaves-api.util', () => {
     ] as const)('%s → %s', (opcion, fecha, esperado) => {
       expect(vencimientoPara(opcion, fecha, HOY)).toBe(esperado);
     });
+  });
+
+  // L13 A4: the server limits are UTF-8 bytes; an accented letter counts as 2.
+  it('measures text in UTF-8 bytes', () => {
+    expect(bytesUtf8('Tunja')).toBe(5);
+    expect(bytesUtf8('Alcaldía')).toBe(9);
+    expect(bytesUtf8('')).toBe(0);
   });
 
   it('counts calendar days to a date, without the time', () => {

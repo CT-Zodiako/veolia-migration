@@ -153,6 +153,11 @@ export function vidaRestante(llave: LlaveApi, hoy: Date): number | null {
   return Math.min(100, Math.round((100 * resto) / total));
 }
 
+/** Length in UTF-8 bytes, the unit of the VARCHAR2 columns and of the server checks (an accented letter counts as 2). */
+export function bytesUtf8(texto: string): number {
+  return new TextEncoder().encode(texto ?? '').length;
+}
+
 export const prefijoVisible = (llave: { prefijo: string }) => `${llave.prefijo}…`;
 
 export function claveCliente(cliente: string): string {

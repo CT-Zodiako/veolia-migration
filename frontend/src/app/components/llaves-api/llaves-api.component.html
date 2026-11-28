@@ -322,7 +322,10 @@
           <span>Descripción y contacto <span class="opc">(opcional)</span></span>
           <textarea pTextarea id="f-desc" name="descripcion" rows="2" [maxlength]="maxDescripcion"
             placeholder="Para qué la usa y a quién avisar. Ej.: tarifas del sitio público; contacto del equipo web."
-            [(ngModel)]="f.descripcion"></textarea>
+            [attr.aria-invalid]="!!f.errorDescripcion" aria-describedby="f-desc-e" [(ngModel)]="f.descripcion"></textarea>
+          <span class="field-err" id="f-desc-e" aria-live="polite">
+            @if (f.errorDescripcion) {<i class="pi pi-exclamation-triangle" aria-hidden="true"></i>{{ f.errorDescripcion }}}
+          </span>
         </label>
 
         <fieldset>
@@ -470,7 +473,7 @@
         <label class="field">
           <span>Motivo <span class="opc">(opcional)</span></span>
           <textarea pTextarea id="dlg-motivo" name="motivo" rows="2" [maxlength]="maxMotivo"
-            placeholder="Ej.: terminó el contrato, la llave se expuso, reemplazo" [(ngModel)]="r.motivo"></textarea>
+            placeholder="Ej.: terminó el contrato, la llave se expuso, reemplazo" [disabled]="r.terminada" [(ngModel)]="r.motivo"></textarea>
           <span class="hint">Queda en el historial de la llave y en Auditoría.</span>
         </label>
         @if (r.error) {
@@ -478,10 +481,12 @@
         }
       </div>
       <div class="dlg-f">
-        <p-button class="accion-cancelar-revocar" label="Cancelar" severity="secondary" [outlined]="true" [disabled]="r.enviando"
-          (onClick)="cerrarRevocar()"></p-button>
-        <p-button class="accion-confirmar-revocar" label="Revocar llave" icon="pi pi-ban" severity="danger" [loading]="r.enviando"
-          (onClick)="confirmarRevocar()"></p-button>
+        <p-button class="accion-cancelar-revocar" [label]="r.terminada ? 'Cerrar' : 'Cancelar'" severity="secondary" [outlined]="true"
+          [disabled]="r.enviando" (onClick)="cerrarRevocar()"></p-button>
+        @if (!r.terminada) {
+          <p-button class="accion-confirmar-revocar" label="Revocar llave" icon="pi pi-ban" severity="danger" [loading]="r.enviando"
+            (onClick)="confirmarRevocar()"></p-button>
+        }
       </div>
     </div>
   </div>

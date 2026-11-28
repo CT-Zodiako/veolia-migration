@@ -230,6 +230,33 @@ describe('LlavesApiComponent (T4)', () => {
       expect(ctx.api.emitir).not.toHaveBeenCalled();
     });
 
+    // L13 A4: the server limits are UTF-8 bytes (client 100, description 400): a letter with an accent counts as 2.
+    it('counts the client and description in UTF-8 bytes, with the server message', async () => {
+      const ctx = setup();
+      ctx.clic('.accion-emitir button');
+      await ctx.escribir('#f-cliente', 'Á'.repeat(51));
+      await ctx.escribir('#f-desc', 'ñ'.repeat(201));
+      ctx.clic('.accion-confirmar-emitir button');
+      expect(ctx.texts('.field-err').filter(Boolean)).toEqual([
+        'El nombre del cliente es demasiado largo: máximo 100 caracteres (las letras con tilde cuentan como 2)',
+        'La descripción es demasiado larga: máximo 400 caracteres (las letras con tilde cuentan como 2)'
+      ]);
+      expect(ctx.api.emitir).not.toHaveBeenCalled();
+
+      await ctx.escribir('#f-cliente', 'Á'.repeat(50));
+      await ctx.escribir('#f-desc', 'ñ'.repeat(200));
+      ctx.clic('.accion-confirmar-emitir button');
+      expect(ctx.api.emitir).toHaveBeenCalledWith({ cliente: 'Á'.repeat(50), descripcion: 'ñ'.repeat(200), vence: '2027-11-27' });
+    });
+
+    it('accepts 100 plain characters in the client name', async () => {
+      const ctx = setup();
+      ctx.clic('.accion-emitir button');
+      await ctx.escribir('#f-cliente', 'a'.repeat(100));
+      ctx.clic('.accion-confirmar-emitir button');
+      expect(ctx.api.emitir).toHaveBeenCalledWith({ cliente: 'a'.repeat(100), descripcion: null, vence: '2027-11-27' });
+    });
+
     it('warns when the client already has an active key', async () => {
       const ctx = setup();
       ctx.clic('.accion-emitir button');
@@ -383,11 +410,61 @@ describe('LlavesApiComponent (T4)', () => {
     });
 
     it('keeps the dialog open with the server message when revoking fails', () => {
-      const ctx = setup({ revocar: vi.fn(() => throwError(() => ({ status: 409, error: { message: 'La llave ya estaba revocada.' } }))) });
+      const ctx = setup({ revocar: vi.fn(() => throwError(() => ({ status: 400, error: { message: 'El motivo es demasiado largo' } }))) });
       ctx.clic('.accion-revocar button', ctx.tarjeta('Portal web')!);
       ctx.clic('.accion-confirmar-revocar button');
-      expect(ctx.texts('.dialog-revocar .form-error')).toEqual(['La llave ya estaba revocada.']);
+      expect(ctx.texts('.dialog-revocar .form-error')).toEqual(['El motivo es demasiado largo']);
+      expect(ctx.el.querySelector('.accion-confirmar-revocar')).not.toBeNull();
       expect(ctx.api.listar).toHaveBeenCalledTimes(1);
+    });
+
+    // L13 A4: someone else revoked it meanwhile (409) or it no longer exists (404): say so and reload the list, so the
+    // card stops showing "Activa"; nothing left to confirm.
+    it.each([
+      [409, 'La llave de API ya está revocada'],
+      [404, 'La llave de API no existe']
+    ])('on %s shows the message, reloads the list and only offers Cerrar', (status, mensaje) => {
+      const revocada = LLAVES.map((k) => (k.id === 1
+        ? { ...k, estado: 'REVOCADA' as const, revocada: true, fechaRevocacion: '2026-11-27T10:00:00', revocadaPor: 'otro@veolia.com' }
+        : { ...k }));
+      const listar = vi.fn().mockReturnValueOnce(of(LLAVES.map((k) => ({ ...k })))).mockReturnValue(of(revocada));
+      const ctx = setup({ listar, revocar: vi.fn(() => throwError(() => ({ status, error: { message: mensaje } }))) });
+      ctx.clic('.accion-revocar button', ctx.tarjeta('Portal web')!);
+      ctx.clic('.accion-confirmar-revocar button');
+
+      expect(ctx.texts('.dialog-revocar .form-error')).toEqual([mensaje]);
+      expect(ctx.api.listar).toHaveBeenCalledTimes(2);
+      expect(ctx.el.querySelector('.accion-confirmar-revocar')).toBeNull();
+      expect(ctx.limpio(ctx.el.querySelector('.accion-cancelar-revocar'))).toBe('Cerrar');
+      const portal = ctx.tarjeta('Portal web')!;
+      expect(ctx.texts('article.cc .cabecera-tag')).toContain('Sin llave activa');
+      expect(portal.querySelector('.accion-revocar')).toBeNull();
+      ctx.clic('.accion-cancelar-revocar button');
+      expect(ctx.el.querySelector('.dialog-revocar')).toBeNull();
+    });
+
+    // L13 A4: the server counts UTF-8 bytes (VARCHAR2 400): a letter with an accent counts as 2.
+    it('refuses a reason over 400 UTF-8 bytes before calling the API', async () => {
+      const ctx = setup();
+      ctx.clic('.accion-revocar button', ctx.tarjeta('Portal web')!);
+      await ctx.escribir('#dlg-motivo', 'á'.repeat(201));
+      ctx.clic('.accion-confirmar-revocar button');
+      expect(ctx.texts('.dialog-revocar .form-error')).toEqual([
+        'El motivo es demasiado largo: máximo 400 caracteres (las letras con tilde cuentan como 2)'
+      ]);
+      expect(ctx.api.revocar).not.toHaveBeenCalled();
+      await ctx.escribir('#dlg-motivo', 'á'.repeat(200));
+      ctx.clic('.accion-confirmar-revocar button');
+      expect(ctx.api.revocar).toHaveBeenCalledWith(1, 'á'.repeat(200));
+    });
+
+    it('accepts the {message} answer of the API', () => {
+      const ctx = setup({ revocar: vi.fn(() => of({ message: 'Llave de API revocada' })) });
+      ctx.clic('.accion-revocar button', ctx.tarjeta('Portal web')!);
+      ctx.clic('.accion-confirmar-revocar button');
+      expect(ctx.el.querySelector('.dialog-revocar')).toBeNull();
+      expect(ctx.api.listar).toHaveBeenCalledTimes(2);
+      expect(ctx.notificaciones.success).toHaveBeenCalledWith('Llave ato_Qm7vAbCd… revocada. Deja de funcionar en hasta 1 minuto.');
     });
 
     it('cancelling does not call the API', () => {

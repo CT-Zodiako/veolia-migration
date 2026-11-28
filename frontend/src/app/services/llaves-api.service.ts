@@ -67,8 +67,9 @@ export class LlavesApiService {
     });
   }
 
-  revocar(id: number, motivo: string | null): Observable<unknown> {
-    return this.http.post(`${this.url}/${id}/revocar`, { motivo }, {
+  /** 200 {message}; 404 unknown key, 409 already revoked (both with {message}). */
+  revocar(id: number, motivo: string | null): Observable<{ message?: string } | null> {
+    return this.http.post<{ message?: string } | null>(`${this.url}/${id}/revocar`, { motivo }, {
       context: new HttpContext().set(EXPECTED_ERROR_STATUSES, RESPUESTAS_DE_PANTALLA_REVOCAR)
     });
   }
