@@ -1,4 +1,4 @@
-import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectorRef, inject } from '@angular/core';
 import { NavigationEnd, Router, RouterModule } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -12,6 +12,7 @@ import { ProfileComponent } from './profile/profile.component';
 import { SupportErrorLogPanelComponent } from '../shared/support-error-log-panel.component';
 import { AyudaFlotanteComponent } from '../shared/ayuda-flotante.component';
 import { RUTA_INICIO_SUPERADMIN } from '../../guards/super-admin-exclusivo.guard';
+import { PresenciaService } from '../../services/presencia.service';
 
 @Component({
   selector: 'app-layout',
@@ -28,7 +29,10 @@ import { RUTA_INICIO_SUPERADMIN } from '../../guards/super-admin-exclusivo.guard
   templateUrl: './layout.component.html',
   styleUrls: ['./layout.component.css']
 })
-export class LayoutComponent implements OnInit {
+export class LayoutComponent implements OnInit, OnDestroy {
+  // odd/tasks/conectados.md T3 (S7): this shell exists only while a session is open (AuthGuard); it is destroyed
+  // on logout or session end (navigation to /login) and created again after a new login.
+  private readonly presencia = inject(PresenciaService);
   menuGroups: MenuGroup[] = [];
   menuSections: MenuSection[] = [];
   /** AUGE_MENU groups of the last load; the superadmin group is added on top from the session flag. */
@@ -59,6 +63,7 @@ export class LayoutComponent implements OnInit {
     this.sistemaSeleccionadoId = this.authState.sistema()?.SIST_ID ?? null;
     this.loadMenu();
     this.loadSistemasDisponibles();
+    this.presencia.iniciar();
     // Navigation from outside the sidebar (dashboard cards, links) also opens the new page's parent.
     this.router.events?.subscribe((event) => {
       if (event instanceof NavigationEnd) this.expandirGrupoActivo();
@@ -70,6 +75,10 @@ export class LayoutComponent implements OnInit {
       this.loadMenu();
       this.cdr.detectChanges();
     });
+  }
+
+  ngOnDestroy(): void {
+    this.presencia.detener();
   }
 
   /** T8 (S6): Inicio of a superadmin is its Panel (exclusive profile); everyone else keeps "/". */

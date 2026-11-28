@@ -1,0 +1,28 @@
+{
+  "title": "Conectados ahora (Panel de Superadministrador)",
+  "brief": "Dentro del Panel actual (design/superadmin-panel/03, superadmin-panel.component): cuántos usuarios están conectados en vivo y quiénes. Tarjeta «Conectados ahora» con total, activos vs. inactivos, desglose por sistema, indicador «En vivo» y «Actualizado hace N s»; lista con nombre y correo, sistema, desde, última actividad en tiempo relativo, estado Activo / Inactivo, marca Superadmin y «Vos» para quien mira. Activo = usó Veolia en los últimos 5 min; Inactivo = pestaña abierta sin uso (S4). Orden: activos primero y después por última actividad (S7); se actualiza sola cada 30 s mientras la pestaña está visible y no depende del período ni de los filtros del Panel. Estados: muchos usuarios (34), pocos (3), nadie («Nadie conectado en este momento», se completa en alrededor de 1 minuto tras reiniciar la API), API caída con lectura previa (cifras atenuadas, «Sin conexión», Reintentar), API caída sin datos y cargando. Cada artboard trae conmutador de maqueta (o ?estado=muchos|pocos|nadie|error-previo|error-vacio|cargando), modo oscuro con el botón de tema (o ?tema=oscuro) y datos falsos (@example.com).",
+  "feature": "odd/tasks/conectados.md",
+  "artboards": [
+    {
+      "file": "01-tarjeta-pestana-en-vivo.html",
+      "title": "01 · Tarjeta en la fila de cifras + pestaña «En vivo»",
+      "tradeoff": "Lo más cercano a lo que ya existe: una quinta tarjeta junto a Ingresos, Fallidos, Usuarios y Cambios (con la aclaración «No depende del período ni de los filtros») y una pestaña nueva «En vivo» con la tabla simple del sistema: filtro por columna (nombre o correo, sistema, estado), paginador de 10 y una columna «Por sistema» con activos/inactivos y «Ver solo …». Escala bien a 30+ personas y es fácil de implementar con p-table, pero la lista queda abajo, a un clic y un scroll, y la tarjeta en vivo se mezcla con cifras del período",
+      "width": 1440,
+      "height": 1760
+    },
+    {
+      "file": "02-columna-lateral.html",
+      "title": "02 · Columna lateral siempre visible",
+      "tradeoff": "Monitoreo permanente: una columna fija de 360 px a la derecha con el total, activos/inactivos, chips por sistema que filtran, búsqueda y la lista agrupada (Activos abiertos, Inactivos plegados cuando son más de 12) con scroll propio; se ve mientras se usa el resto del Panel. A cambio achica el tablero (las 4 cifras pasan a 2 × 2 y las tablas quedan más angostas), la lista no tiene paginador y en pantallas chicas la columna baja al final con un atajo «Ver quiénes ↓» arriba",
+      "width": 1440,
+      "height": 1100
+    },
+    {
+      "file": "03-tarjeta-panel-lateral.html",
+      "title": "03 · Tarjeta ancha que se abre en panel lateral",
+      "tradeoff": "No cambia el diseño del Panel: la tarjeta ocupa 2 columnas en la fila de cifras (total, barra activos/inactivos, barras por sistema y los 5 más recientes) y «Ver los 34» abre un panel lateral no modal de 480 px con búsqueda, filtro Todos/Activos/Inactivos con conteos, sistema y la lista completa con Sistema, Desde y Última actividad por persona (Esc cierra y vuelve el foco a la tarjeta). Es la vista más detallada por persona, pero mientras está abierto tapa la parte derecha del tablero y no se puede mirar las dos cosas a la vez",
+      "width": 1440,
+      "height": 1000
+    }
+  ]
+}

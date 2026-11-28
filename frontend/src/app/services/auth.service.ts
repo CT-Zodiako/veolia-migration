@@ -106,6 +106,14 @@ export class AuthService {
   /** T4b (L16): emits when the session profile changes without a new login (own superadmin revocation). */
   readonly perfilSesionCambiado$ = new Subject<void>();
 
+  /** odd/tasks/conectados.md T3 (S7): emits when logout starts, before its request, so the presence heartbeat stops. */
+  readonly sesionCerrada$ = new Subject<void>();
+
+  /** Stored session token (same source as authTokenInterceptor and AuthGuard); null without a session. */
+  tokenSesion(): string | null {
+    return localStorage.getItem('jwtOken') || null;
+  }
+
   sisuIdSesion(): number | null {
     return this.authState.user()?.SISU_ID ?? null;
   }
@@ -198,6 +206,7 @@ export class AuthService {
 
   // F-AUTH-02: Logout
   logout(token: string): Observable<any> {
+    this.sesionCerrada$.next();
     return this.http.post(`${this.baseUrl}/logout`, {}, {
       headers: new HttpHeaders({
         'Content-Type': 'application/json',

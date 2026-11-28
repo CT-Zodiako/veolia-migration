@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "chosen": "03-tarjeta-panel-lateral.html",
+  "handoffs": {
+    "03-tarjeta-panel-lateral.html": {
+      "status": "in_progress",
+      "queued": false,
+      "sentAt": "2026-11-28T14:02:24.851Z",
+      "startedAt": "2026-11-28T14:02:49.986Z",
+      "implementedAt": null,
+      "feature": "odd/tasks/conectados.md",
+      "note": "T4 en curso: tarjeta ancha + panel lateral en /panel (backend y latido en paralelo)"
+    }
+  }
+}

@@ -8,6 +8,7 @@ import { AuthService } from '../../services/auth.service';
 import { routes } from '../../app.routes';
 import { AuthGuard } from '../../guards/auth.guard';
 import { RolesComponent } from '../roles/roles.component';
+import { PresenciaService } from '../../services/presencia.service';
 
 // Legacy: front-tarificador/src/App.vue (menu built on mount, App.vue:79-82),
 // service/MenuService.js (getMenu filters the static tree by getUserMenu MENU_IDs, MenuService.js:652-696),
@@ -41,17 +42,19 @@ function setup(opts: { url?: string; sistema?: object | null; usuario?: object |
     ...opts.auth
   };
   const router = { url: opts.url ?? '/', navigate: vi.fn(() => Promise.resolve(true)) };
+  const presencia = { iniciar: vi.fn(), detener: vi.fn() };
   TestBed.configureTestingModule({
     imports: [LayoutComponent],
     providers: [
       { provide: AuthService, useValue: authService },
-      { provide: Router, useValue: router }
+      { provide: Router, useValue: router },
+      { provide: PresenciaService, useValue: presencia }
     ]
   });
   TestBed.overrideComponent(LayoutComponent, { set: { template: '', imports: [] } });
   const fixture = TestBed.createComponent(LayoutComponent);
   fixture.detectChanges();
-  return { component: fixture.componentInstance, authService, router };
+  return { component: fixture.componentInstance, authService, router, presencia, fixture };
 }
 
 describe('LayoutComponent (legacy App.vue + MenuService.js)', () => {
@@ -276,6 +279,16 @@ describe('LayoutComponent (legacy App.vue + MenuService.js)', () => {
     expect(component.usuarioNombre).toBe('Usuario');
     expect(component.usuarioInicial).toBe('U');
   });
+
+  // odd/tasks/conectados.md T3 (S7): the authenticated shell owns the presence heartbeat lifecycle; it is
+  // destroyed on logout or session end (navigation to /login) and created again after a new login.
+  it('starts the presence heartbeat when the session shell opens and stops it when the shell closes', () => {
+    const { presencia, fixture } = setup();
+    expect(presencia.iniciar).toHaveBeenCalledTimes(1);
+    expect(presencia.detener).not.toHaveBeenCalled();
+    fixture.destroy();
+    expect(presencia.detener).toHaveBeenCalledTimes(1);
+  });
 });
 
 @Component({ standalone: true, template: '' })
@@ -306,7 +319,8 @@ describe('LayoutComponent shell (rendered)', () => {
             isSuperAdmin: vi.fn(() => esSuperAdmin),
             perfilSesionCambiado$: new Subject<void>()
           }
-        }
+        },
+        { provide: PresenciaService, useValue: { iniciar: vi.fn(), detener: vi.fn() } }
       ]
     });
     await TestBed.inject(Router).navigateByUrl(url);

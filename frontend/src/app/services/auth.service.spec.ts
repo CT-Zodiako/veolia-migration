@@ -180,3 +180,50 @@ describe('AuthService second-factor login contract', () => {
     expect(localStorage.getItem('jwtOken')).toBe('otra-sesion');
   });
 });
+
+// odd/tasks/conectados.md T3 (S7): the presence heartbeat reads the session token from AuthService and stops
+// as soon as logout starts, before the logout request, so no heartbeat re-adds the user after logout.
+describe('AuthService session hooks for the presence heartbeat', () => {
+  const base = `${environment.apiBaseUrl}/api/v1/auth`;
+
+  function setup() {
+    localStorage.clear();
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    return { service: TestBed.inject(AuthService), backend: TestBed.inject(HttpTestingController), state: TestBed.inject(AuthState) };
+  }
+
+  afterEach(() => localStorage.clear());
+
+  it('exposes the stored session token, or null without a session', () => {
+    const { service } = setup();
+    expect(service.tokenSesion()).toBeNull();
+    localStorage.setItem('jwtOken', 'tok-ana');
+    expect(service.tokenSesion()).toBe('tok-ana');
+    localStorage.setItem('jwtOken', '');
+    expect(service.tokenSesion()).toBeNull();
+  });
+
+  it('announces the session end when logout is called, before the logout request answers', () => {
+    const { service, backend } = setup();
+    let avisos = 0;
+    service.sesionCerrada$.subscribe(() => avisos++);
+    service.logout('tok').subscribe();
+    expect(avisos).toBe(1);
+    backend.expectOne(`${base}/logout`).flush({});
+    expect(avisos).toBe(1);
+    backend.verify();
+  });
+
+  it('keeps logout posting with the given token and clearing the session state', () => {
+    const { service, backend, state } = setup();
+    state.setToken('tok');
+    state.setUser({ SISU_ID: 9, SISU_NOMBRE: 'Ana', SISU_APELLIDO: 'P', SISU_CORREO: 'ana@veolia.com', SISU_ESTADO: 1 });
+    service.logout('tok').subscribe();
+    const req = backend.expectOne(`${base}/logout`);
+    expect(req.request.method).toBe('POST');
+    expect(req.request.headers.get('x-access-token')).toBe('tok');
+    req.flush({});
+    expect(state.isAuthenticated()).toBe(false);
+    backend.verify();
+  });
+});
