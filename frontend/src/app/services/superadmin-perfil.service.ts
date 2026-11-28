@@ -3,6 +3,7 @@ import { HttpClient, HttpContext } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { EXPECTED_ERROR_STATUSES } from '../interceptors/http-context.tokens';
+import { EstadoSegundoFactor } from './usuarios.service';
 
 /**
  * F6 exclusive superadmin screen (docs/requerimientos-seguridad-accesos.md §8 RF-F6-3..6;
@@ -10,6 +11,8 @@ import { EXPECTED_ERROR_STATUSES } from '../interceptors/http-context.tokens';
  * server refuses to revoke the last active superadmin (409) and audits every grant and revocation.
  * T8b (S6, L57 "Desde Superadministradores"): it also resets the password of, and deactivates or
  * reactivates, superadmin accounts; normal accounts stay with the admins in Usuarios (400).
+ * odd/tasks/doble-factor.md T5 (S7): the list carries each account's second-factor state, and a superadmin resets the
+ * second factor of another superadmin account (own account 400, normal account 400, nothing to reset 409).
  */
 export interface UsuarioPerfil {
   sisuId: number;
@@ -18,6 +21,9 @@ export interface UsuarioPerfil {
   correo: string;
   activo: boolean;
   superAdmin: boolean;
+  segundoFactor?: EstadoSegundoFactor | null;
+  /** AAAA-MM-DDTHH:mm:ss of the activation; null while pending or not enrolled. */
+  segundoFactorActivoDesde?: string | null;
 }
 
 /** T8b: the screen shows these answers (policy, target, last superadmin) with the server message, without a toast. */
@@ -45,6 +51,13 @@ export class SuperAdminPerfilService {
   restablecerClave(sisuId: number, password: string): Observable<{ message: string }> {
     return this.http.post<{ message: string }>(`${this.url}/restablecerClave`, { sisuId, password }, {
       context: new HttpContext().set(EXPECTED_ERROR_STATUSES, RESPUESTAS_DE_PANTALLA_CLAVE)
+    });
+  }
+
+  /** T5: the other superadmin account enrols again at its next login; audited by the server. */
+  restablecerSegundoFactor(sisuId: number): Observable<{ message: string }> {
+    return this.http.post<{ message: string }>(`${this.url}/restablecerSegundoFactor`, { sisuId }, {
+      context: new HttpContext().set(EXPECTED_ERROR_STATUSES, RESPUESTAS_DE_PANTALLA_ESTADO)
     });
   }
 

@@ -38,6 +38,7 @@ function setup(servicio: Partial<Record<keyof SuperAdminPerfilService, unknown>>
     otorgar: vi.fn(() => of({ message: 'Perfil de superadministrador otorgado' })),
     retirar: vi.fn(() => of({ message: 'Perfil de superadministrador retirado' })),
     restablecerClave: vi.fn(() => of({ message: 'Contraseña restablecida' })),
+    restablecerSegundoFactor: vi.fn(() => of({ message: 'Doble factor restablecido: deberá activarlo de nuevo en su próximo ingreso.' })),
     desactivar: vi.fn(() => of({ message: 'Superadministrador desactivado' })),
     reactivar: vi.fn(() => of({ message: 'Superadministrador reactivado' })),
     ...servicio
@@ -324,5 +325,82 @@ describe('SuperAdminPerfilComponent', () => {
 
     expect(perfil.desactivar).not.toHaveBeenCalled();
     expect(perfil.reactivar).not.toHaveBeenCalled();
+  });
+
+  // ---------- odd/tasks/doble-factor.md T5/T6 (S7, S8 artboard 03 section d): "Restablecer doble factor" ----------
+
+  // 303 (own, active), 304 (active), 305 (pending), 306 (superadmin without second factor), 44 (normal account).
+  const CON_FACTOR: UsuarioPerfil[] = [
+    { ...CUENTAS[0], segundoFactor: 'ACTIVO', segundoFactorActivoDesde: '2026-11-18T10:00:00' },
+    { ...CUENTAS[1], segundoFactor: 'ACTIVO', segundoFactorActivoDesde: '2026-11-20T23:30:00' },
+    { ...CUENTAS[2], segundoFactor: 'PENDIENTE', segundoFactorActivoDesde: null },
+    { sisuId: 306, nombre: 'Uma', apellido: 'Admin', correo: 'uma@veolia.com', activo: true, superAdmin: true, segundoFactor: 'SIN_ENROLAR', segundoFactorActivoDesde: null },
+    { ...CUENTAS[3], segundoFactor: 'ACTIVO', segundoFactorActivoDesde: '2026-11-19T09:00:00' }
+  ];
+
+  function setupSegundoFactor(servicio: Partial<Record<keyof SuperAdminPerfilService, unknown>> = {}) {
+    const ctx = setupCuentas({ listar: vi.fn(() => of(CON_FACTOR.map((u) => ({ ...u })))), ...servicio });
+    const filas = () => Array.from(ctx.el.querySelectorAll('tbody tr')) as HTMLTableRowElement[];
+    const celdas = () => filas().map((tr) => tr.querySelector('.segundo-factor-cell')?.textContent?.replace(/\s+/g, ' ').trim());
+    const botones = () => filas().map((tr) => tr.querySelector('.accion-segundo-factor button') as HTMLButtonElement | null);
+    return { ...ctx, celdas, botones };
+  }
+
+  it('shows the "Doble factor" column for superadmin accounts; normal accounts are managed in Usuarios', () => {
+    const { el, celdas } = setupSegundoFactor();
+
+    const headers = Array.from(el.querySelectorAll('thead tr:first-child th')).map((th) => th.textContent?.trim());
+    expect(headers).toEqual(['Nombre', 'Correo', 'Estado', 'Superadministrador', 'Doble factor', 'Acciones']);
+    expect(celdas()).toEqual(['Activo desde 18/11/2026', 'Activo desde 20/11/2026', 'Pendiente', 'Sin activar', 'Se gestiona en Usuarios']);
+  });
+
+  it('offers the reset on the other superadmin accounts with an active or pending second factor only', () => {
+    const { component, botones } = setupSegundoFactor();
+    const [propia, activa, pendiente, sinFactor, normal] = botones();
+
+    expect([propia?.disabled, activa?.disabled, pendiente?.disabled, sinFactor?.disabled]).toEqual([true, false, false, true]);
+    expect(normal).toBeNull();
+    expect(component.motivoSinRestablecer(CON_FACTOR[0])).toBe('No puede restablecer su propio doble factor: pídaselo a otro superadministrador.');
+    expect(component.motivoSinRestablecer(CON_FACTOR[3])).toBe('Sin doble factor activo ni pendiente: se le pedirá activarlo en su próximo ingreso.');
+    expect(component.motivoSinRestablecer(CON_FACTOR[1])).toBeNull();
+    expect(activa?.getAttribute('aria-label')).toBe('Restablecer doble factor de Sol Admin');
+  });
+
+  it('resets another superadmin account after a confirmation, shows the server message and reloads the list', () => {
+    const { component, perfil, confirmation } = setupSegundoFactor();
+
+    component.restablecerSegundoFactor(CON_FACTOR[1]);
+
+    expect(confirmation.confirm).toHaveBeenCalledWith(expect.objectContaining({ header: 'Restablecer doble factor', acceptLabel: 'Restablecer' }));
+    expect(confirmation.confirm.mock.calls[0][0].message).toBe('¿Seguro que desea restablecer el doble factor de la cuenta de superadministrador '
+      + 'Sol Admin (sol@veolia.com)? Su app autenticadora y sus códigos de recuperación dejarán de servir y deberá activarlo de nuevo en su próximo '
+      + 'ingreso. La acción queda registrada en la auditoría.');
+    expect(perfil.restablecerSegundoFactor).toHaveBeenCalledWith(304);
+    expect(component.exito).toBe('Doble factor restablecido: deberá activarlo de nuevo en su próximo ingreso.');
+    expect(perfil.listar).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not ask nor reset on the own account, a superadmin without second factor or a normal account', () => {
+    const { component, perfil, confirmation } = setupSegundoFactor();
+
+    component.restablecerSegundoFactor(CON_FACTOR[0]);
+    component.restablecerSegundoFactor(CON_FACTOR[3]);
+    component.restablecerSegundoFactor(CON_FACTOR[4]);
+
+    expect(confirmation.confirm).not.toHaveBeenCalled();
+    expect(perfil.restablecerSegundoFactor).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [400, 'El usuario no es superadministrador: su cuenta se administra desde Usuarios.'],
+    [409, 'El usuario no tiene doble factor activo ni pendiente: no hay nada que restablecer.']
+  ])('shows the server %s message when the second-factor reset is refused', (status, mensaje) => {
+    const { fixture, component, el } = setupSegundoFactor({ restablecerSegundoFactor: vi.fn(() => throwError(() => ({ status, error: { message: mensaje } }))) });
+
+    component.restablecerSegundoFactor(CON_FACTOR[2]);
+    fixture.detectChanges();
+
+    expect(el.querySelector('.error-message')?.textContent?.trim()).toBe(mensaje);
+    expect(component.exito).toBe('');
   });
 });

@@ -12,7 +12,13 @@ import { POLITICA_CLAVE_POR_DEFECTO, PoliticaClave, PoliticaClaveService, mensaj
 import { PasswordStrengthComponent } from '../shared/password-strength.component';
 import { from, map, mergeMap, catchError, of } from 'rxjs';
 import { RolDeUsuario, RolesService } from '../../services/roles.service';
+import {
+  EstadoSegundoFactor, EtiquetaSegundoFactor, MOTIVO_SIN_SEGUNDO_FACTOR, SegundoFactorUsuario, UsuariosService, etiquetaSegundoFactor
+} from '../../services/usuarios.service';
 
+// odd/tasks/doble-factor.md T5/T6 (S7): reasons of a disabled "Restablecer doble factor".
+const MOTIVO_PROPIA_CUENTA = 'No puede restablecer su propio doble factor: pídaselo a otro administrador.';
+const MOTIVO_NO_DISPONIBLE = 'Estado del doble factor no disponible';
 // F1 (odd/tasks/roles.md T4): the roles API answers per user only; a few requests at a time.
 const ROLES_EN_PARALELO = 4;
 
@@ -61,6 +67,11 @@ export class UsuariosComponent implements OnInit {
   rolesPorUsuario = new Map<number, RolDeUsuario[]>();
   rolesNoDisponibles = false;
 
+  // odd/tasks/doble-factor.md T5/T6 (S7, S8 artboard 03 section d): "Doble factor" column and reset action.
+  /** Enrolled users by SISU_ID; null while loading or when the states could not be read. */
+  segundoFactorPorUsuario: Map<number, SegundoFactorUsuario> | null = null;
+  segundoFactorNoDisponible = false;
+
   // Legacy GestionUsuarios.vue: "Contiene" filters on apellidos, nombres and correo.
   get filteredUsuarios(): Usuario[] {
     const filtros: Array<[keyof Usuario, string]> = [
@@ -82,7 +93,8 @@ export class UsuariosComponent implements OnInit {
     private confirmationService: ConfirmationService,
     private cdr: ChangeDetectorRef,
     private politicaClaveService: PoliticaClaveService,
-    private rolesService: RolesService
+    private rolesService: RolesService,
+    private usuariosService: UsuariosService
   ) {}
 
   ngOnInit(): void {
@@ -106,6 +118,7 @@ export class UsuariosComponent implements OnInit {
         this.usuarios = usuarios;
         this.loading = false;
         this.cargarRolesUsuarios();
+        this.cargarSegundoFactor();
         this.cdr.detectChanges();
       },
       error: (err: any) => {
@@ -145,6 +158,82 @@ export class UsuariosComponent implements OnInit {
       },
       error: () => {
         this.rolesNoDisponibles = true;
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  /** Second-factor state of every enrolled user; a failure leaves the column as "—" and never blocks the list. */
+  cargarSegundoFactor(): void {
+    this.usuariosService.estadosSegundoFactor().subscribe({
+      next: (estados) => {
+        this.segundoFactorPorUsuario = new Map((estados ?? []).map((e) => [e.sisuId, e]));
+        this.segundoFactorNoDisponible = false;
+        this.cdr.detectChanges();
+      },
+      error: () => {
+        this.segundoFactorPorUsuario = null;
+        this.segundoFactorNoDisponible = true;
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  /** ACTIVO | PENDIENTE | SIN_ENROLAR; null while loading or unavailable. */
+  estadoSegundoFactor(usuario: Usuario): EstadoSegundoFactor | null {
+    if (!this.segundoFactorPorUsuario || usuario.SISU_ID == null) return null;
+    return this.segundoFactorPorUsuario.get(usuario.SISU_ID)?.estado ?? 'SIN_ENROLAR';
+  }
+
+  etiquetaSegundoFactor(usuario: Usuario): EtiquetaSegundoFactor | null {
+    const estado = this.estadoSegundoFactor(usuario);
+    return estado ? etiquetaSegundoFactor(estado, this.segundoFactorPorUsuario?.get(usuario.SISU_ID!)?.activoDesde) : null;
+  }
+
+  /** Why the reset is not offered (own account, nothing to reset, unknown state); null when it is. */
+  motivoSinRestablecer(usuario: Usuario): string | null {
+    if (usuario.SISU_ID != null && usuario.SISU_ID === this.authService.sisuIdSesion()) return MOTIVO_PROPIA_CUENTA;
+    const estado = this.estadoSegundoFactor(usuario);
+    if (!estado) return MOTIVO_NO_DISPONIBLE;
+    return estado === 'SIN_ENROLAR' ? MOTIVO_SIN_SEGUNDO_FACTOR : null;
+  }
+
+  etiquetaAccionSegundoFactor(usuario: Usuario): string {
+    const motivo = this.motivoSinRestablecer(usuario);
+    return motivo
+      ? `Restablecer doble factor (no disponible: ${motivo})`
+      : `Restablecer doble factor de ${usuario.SISU_NOMBRE} ${usuario.SISU_APELLIDO}`;
+  }
+
+  restablecerSegundoFactor(usuario: Usuario): void {
+    if (!usuario.SISU_ID || this.motivoSinRestablecer(usuario)) return;
+    const sisuId = usuario.SISU_ID;
+
+    this.confirmationService.confirm({
+      header: 'Restablecer doble factor',
+      message: `¿Seguro que desea restablecer el doble factor de ${usuario.SISU_NOMBRE} ${usuario.SISU_APELLIDO} (${usuario.SISU_CORREO})? `
+        + 'Su app autenticadora y sus códigos de recuperación dejarán de servir y deberá activarlo de nuevo en su próximo ingreso. '
+        + 'La acción queda registrada en la auditoría.',
+      icon: 'pi pi-exclamation-triangle',
+      acceptLabel: 'Restablecer',
+      rejectLabel: 'Cancelar',
+      acceptButtonStyleClass: 'p-button-warn',
+      rejectButtonStyleClass: 'p-button-secondary p-button-text',
+      accept: () => this.confirmarRestablecerSegundoFactor(sisuId)
+    });
+  }
+
+  private confirmarRestablecerSegundoFactor(sisuId: number): void {
+    this.error = '';
+    this.success = '';
+    this.usuariosService.restablecerSegundoFactor(sisuId).subscribe({
+      next: (respuesta) => {
+        this.success = respuesta?.message || 'Doble factor restablecido';
+        this.cargarSegundoFactor();
+        this.cdr.detectChanges();
+      },
+      error: (err: any) => {
+        this.error = (typeof err?.error?.message === 'string' && err.error.message) || 'No se pudo restablecer el doble factor';
         this.cdr.detectChanges();
       }
     });

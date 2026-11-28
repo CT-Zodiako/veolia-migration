@@ -11,6 +11,7 @@ import { AsignacionSistemaComponent } from './asignacion-sistema/asignacion-sist
 import { ApsxUsuarioComponent } from './apsx-usuario/apsx-usuario.component';
 import { POLITICA_CLAVE_POR_DEFECTO, PoliticaClaveService } from '../../services/politica-clave.service';
 import { Rol, RolDeUsuario, RolesService } from '../../services/roles.service';
+import { SegundoFactorUsuario, UsuariosService } from '../../services/usuarios.service';
 
 const usuarios: Usuario[] = [
   { SISU_ID: 1, SISU_NOMBRE: 'Ana', SISU_APELLIDO: 'Zuluaga', SISU_CORREO: 'ana@veolia.com', SISU_ESTADO: 1 },
@@ -26,12 +27,21 @@ function render(opts: {
   resetPass?: () => unknown;
   listarRoles?: () => unknown;
   rolesDeUsuario?: (sisuId: number) => unknown;
+  estadosSegundoFactor?: () => unknown;
+  restablecerSegundoFactor?: (sisuId: number) => unknown;
+  sisuIdSesion?: number;
 } = {}) {
   const auth = {
     getAllUsers: vi.fn(opts.getAllUsers ?? (() => of(usuarios.map((u) => ({ ...u }))))),
     updateUsuario: vi.fn(opts.updateUsuario ?? (() => of({ rowsAffected: 1 }))),
     resetPass: vi.fn(opts.resetPass ?? (() => of('Nueva123'))),
-    registro: vi.fn(opts.registro ?? (() => of({ rowsAffected: 1 })))
+    registro: vi.fn(opts.registro ?? (() => of({ rowsAffected: 1 }))),
+    sisuIdSesion: vi.fn(() => opts.sisuIdSesion ?? 99)
+  };
+  // odd/tasks/doble-factor.md T5/T6: "Doble factor" column; by default nobody is enrolled.
+  const segundoFactor = {
+    estadosSegundoFactor: vi.fn(opts.estadosSegundoFactor ?? (() => of([]))),
+    restablecerSegundoFactor: vi.fn(opts.restablecerSegundoFactor ?? (() => of({ message: 'Doble factor restablecido: deberá activarlo de nuevo en su próximo ingreso.' })))
   };
   const confirmation = { confirm: vi.fn() };
   const politicaClave = { obtenerVigente: vi.fn(opts.obtenerVigente ?? (() => of({ ...POLITICA_CLAVE_POR_DEFECTO }))) };
@@ -45,6 +55,7 @@ function render(opts: {
     providers: [
       { provide: AuthService, useValue: auth },
       { provide: RolesService, useValue: roles },
+      { provide: UsuariosService, useValue: segundoFactor },
       { provide: ConfirmationService, useValue: confirmation },
       { provide: PoliticaClaveService, useValue: politicaClave }
     ]
@@ -55,7 +66,23 @@ function render(opts: {
   });
   const fixture = TestBed.createComponent(UsuariosComponent);
   fixture.detectChanges();
-  return { fixture, component: fixture.componentInstance, auth, confirmation, politicaClave, roles };
+  return { fixture, component: fixture.componentInstance, auth, confirmation, politicaClave, roles, segundoFactor };
+}
+
+// Sorted by surname: Arango (2), Méndez (3), Zuluaga (1).
+const ESTADOS: SegundoFactorUsuario[] = [
+  { sisuId: 1, estado: 'ACTIVO', activoDesde: '2026-11-20T14:05:00' },
+  { sisuId: 3, estado: 'PENDIENTE', activoDesde: null }
+];
+
+function celdasSegundoFactor(fixture: ReturnType<typeof render>['fixture']): string[] {
+  const filas = fixture.nativeElement.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>;
+  return Array.from(filas).map((tr) => tr.querySelector('.segundo-factor-cell')?.textContent?.replace(/\s+/g, ' ').trim() ?? '');
+}
+
+function botonesSegundoFactor(fixture: ReturnType<typeof render>['fixture']): (HTMLButtonElement | null)[] {
+  const filas = fixture.nativeElement.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>;
+  return Array.from(filas).map((tr) => tr.querySelector('.accion-segundo-factor button') as HTMLButtonElement | null);
 }
 
 function apellidos(fixture: ReturnType<typeof render>['fixture']): string[] {
@@ -276,7 +303,7 @@ describe('UsuariosComponent', () => {
     fixture.detectChanges();
 
     const headers = Array.from(fixture.nativeElement.querySelectorAll('thead tr:first-child th') as NodeListOf<HTMLElement>).map((th) => th.textContent?.trim());
-    expect(headers.slice(8)).toEqual(['Roles', 'Acciones']);
+    expect(headers.slice(8)).toEqual(['Roles', 'Doble factor', 'Acciones']);
     expect(roles.rolesDeUsuario).toHaveBeenCalledTimes(3);
     // Sorted by surname: Arango (2), Méndez (3), Zuluaga (1).
     const celdas = Array.from(fixture.nativeElement.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>).map((tr) => tr.cells[8]);
@@ -300,7 +327,7 @@ describe('UsuariosComponent', () => {
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('tbody .pi-shield')).toBeNull();
     expect(el.querySelector('app-roles-usuario-panel')).toBeNull();
-    expect(Array.from(el.querySelectorAll('tbody tr')).map((tr) => tr.querySelectorAll('.actions-cell button').length)).toEqual([2, 0]);
+    expect(Array.from(el.querySelectorAll('tbody tr')).map((tr) => tr.querySelectorAll('.actions-cell button').length)).toEqual([3, 0]);
 
     // The Permisos tab emits (rolesCambiados) with { sisuId, roles } after an assignment or removal.
     const permisos = el.querySelector('app-permisos') as HTMLElement;
@@ -311,5 +338,108 @@ describe('UsuariosComponent', () => {
     // Sorted by surname: Arango (2), Zuluaga (1).
     const celdas = Array.from(el.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>).map((tr) => tr.cells[8].textContent?.trim());
     expect(celdas).toEqual(['Sin roles', 'Consulta']);
+  }, RENDER_TIMEOUT);
+
+  // ---------- odd/tasks/doble-factor.md T5/T6 (S7, S8 artboard 03 section d): "Doble factor" column + reset ----------
+
+  it('shows the "Doble factor" column: Activo desde dd/mm/aaaa, Pendiente or Sin activar', () => {
+    const { fixture, segundoFactor } = render({ estadosSegundoFactor: () => of(ESTADOS) });
+
+    const headers = Array.from(fixture.nativeElement.querySelectorAll('thead tr:first-child th') as NodeListOf<HTMLElement>).map((th) => th.textContent?.trim());
+    expect(headers.slice(9)).toEqual(['Doble factor', 'Acciones']);
+    expect(segundoFactor.estadosSegundoFactor).toHaveBeenCalledTimes(1);
+    expect(celdasSegundoFactor(fixture)).toEqual(['Sin activar', 'Pendiente', 'Activo desde 20/11/2026']);
+  }, RENDER_TIMEOUT);
+
+  it('shows "—" in the column and disables the action when the states cannot be read, without blocking the list', () => {
+    const { fixture, component } = render({ estadosSegundoFactor: () => throwError(() => ({ status: 500 })) });
+
+    expect(celdasSegundoFactor(fixture)).toEqual(['—', '—', '—']);
+    expect(component.usuarios).toHaveLength(3);
+    expect(botonesSegundoFactor(fixture).every((b) => b?.disabled)).toBe(true);
+    expect(component.motivoSinRestablecer(component.usuarios[0])).toBe('Estado del doble factor no disponible');
+  }, RENDER_TIMEOUT);
+
+  it('enables the reset on active and pending users only; disabled with a reason on the own row and without second factor', () => {
+    const { fixture, component } = render({
+      estadosSegundoFactor: () => of([...ESTADOS, { sisuId: 2, estado: 'ACTIVO', activoDesde: '2026-11-21T08:00:00' }]),
+      sisuIdSesion: 2
+    });
+    const [arango, mendez, zuluaga] = botonesSegundoFactor(fixture);
+
+    // Arango (2) is the signed-in admin; Méndez (3) pending; Zuluaga (1) active.
+    expect([arango?.disabled, mendez?.disabled, zuluaga?.disabled]).toEqual([true, false, false]);
+    const por = (id: number) => component.usuarios.find((u) => u.SISU_ID === id)!;
+    expect(component.motivoSinRestablecer(por(2))).toBe('No puede restablecer su propio doble factor: pídaselo a otro administrador.');
+    expect(component.motivoSinRestablecer(por(1))).toBeNull();
+    expect(zuluaga?.getAttribute('aria-label')).toBe('Restablecer doble factor de Ana Zuluaga');
+    expect(arango?.getAttribute('aria-label')).toBe('Restablecer doble factor (no disponible: No puede restablecer su propio doble factor: pídaselo a otro administrador.)');
+
+    TestBed.resetTestingModule();
+    const sinFactor = render({ estadosSegundoFactor: () => of([]) });
+    expect(botonesSegundoFactor(sinFactor.fixture).every((b) => b?.disabled)).toBe(true);
+    expect(sinFactor.component.motivoSinRestablecer(sinFactor.component.usuarios[0]))
+      .toBe('Sin doble factor activo ni pendiente: se le pedirá activarlo en su próximo ingreso.');
+  }, RENDER_TIMEOUT);
+
+  it('has no reset action on protected (superadmin) rows', () => {
+    const { fixture } = render({
+      getAllUsers: () => of([{ ...usuarios[1], SISU_PROTEGIDO: 1 }, { ...usuarios[0] }]),
+      estadosSegundoFactor: () => of([{ sisuId: 2, estado: 'ACTIVO', activoDesde: '2026-11-21T08:00:00' }, ESTADOS[0]])
+    });
+
+    expect(botonesSegundoFactor(fixture).map((b) => !!b)).toEqual([false, true]);
+    expect(celdasSegundoFactor(fixture)).toEqual(['Activo desde 21/11/2026', 'Activo desde 20/11/2026']);
+  }, RENDER_TIMEOUT);
+
+  it('asks for a confirmation, then resets, shows the server message and reloads the column', () => {
+    const { fixture, component, confirmation, segundoFactor } = render({ estadosSegundoFactor: () => of(ESTADOS) });
+
+    component.restablecerSegundoFactor(component.usuarios.find((u) => u.SISU_ID === 1)!);
+    const confirmacion = confirmation.confirm.mock.calls[0][0] as Confirmation;
+    expect(confirmacion.header).toBe('Restablecer doble factor');
+    expect(confirmacion.message).toBe('¿Seguro que desea restablecer el doble factor de Ana Zuluaga (ana@veolia.com)? Su app autenticadora y sus '
+      + 'códigos de recuperación dejarán de servir y deberá activarlo de nuevo en su próximo ingreso. La acción queda registrada en la auditoría.');
+    expect(confirmacion.acceptLabel).toBe('Restablecer');
+    expect(segundoFactor.restablecerSegundoFactor).not.toHaveBeenCalled();
+
+    confirmacion.accept!();
+    fixture.detectChanges();
+
+    expect(segundoFactor.restablecerSegundoFactor).toHaveBeenCalledWith(1);
+    expect(component.success).toBe('Doble factor restablecido: deberá activarlo de nuevo en su próximo ingreso.');
+    expect(fixture.nativeElement.querySelector('.success-message')?.textContent?.trim()).toBe(component.success);
+    expect(segundoFactor.estadosSegundoFactor).toHaveBeenCalledTimes(2);
+  }, RENDER_TIMEOUT);
+
+  it('does not reset when the confirmation is rejected, nor from a disabled row', () => {
+    const { component, confirmation, segundoFactor } = render({ estadosSegundoFactor: () => of(ESTADOS), sisuIdSesion: 1 });
+
+    component.restablecerSegundoFactor(component.usuarios.find((u) => u.SISU_ID === 1)!);
+    component.restablecerSegundoFactor(component.usuarios.find((u) => u.SISU_ID === 2)!);
+    expect(confirmation.confirm).not.toHaveBeenCalled();
+
+    component.restablecerSegundoFactor(component.usuarios.find((u) => u.SISU_ID === 3)!);
+    (confirmation.confirm.mock.calls[0][0] as Confirmation).reject?.();
+    expect(segundoFactor.restablecerSegundoFactor).not.toHaveBeenCalled();
+  }, RENDER_TIMEOUT);
+
+  it.each([
+    [400, 'No puede restablecer su propio doble factor: pídaselo a otro administrador.'],
+    [403, 'Solo un superadministrador puede modificar, restablecer la contraseña o cambiar las asignaciones de otro superadministrador.'],
+    [409, 'El usuario no tiene doble factor activo ni pendiente: no hay nada que restablecer.']
+  ])('shows the server %s message when the reset is refused', (status, message) => {
+    const { fixture, component, confirmation } = render({
+      estadosSegundoFactor: () => of(ESTADOS),
+      restablecerSegundoFactor: () => throwError(() => ({ status, error: { message } }))
+    });
+
+    component.restablecerSegundoFactor(component.usuarios.find((u) => u.SISU_ID === 1)!);
+    (confirmation.confirm.mock.calls[0][0] as Confirmation).accept!();
+    fixture.detectChanges();
+
+    expect(component.error).toBe(message);
+    expect(component.success).toBe('');
+    expect(fixture.nativeElement.querySelector('.error-message')?.textContent?.trim()).toBe(message);
   }, RENDER_TIMEOUT);
 });

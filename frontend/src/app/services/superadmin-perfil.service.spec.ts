@@ -45,6 +45,20 @@ describe('SuperAdminPerfilService', () => {
     expect(message).toBe('Contraseña restablecida');
   });
 
+  // odd/tasks/doble-factor.md T5 (S7): second-factor reset of another superadmin account.
+  it('resets the second factor of a superadmin account, treating 400/404/409 as screen messages', () => {
+    const { service, http } = setup();
+    let message = '';
+    service.restablecerSegundoFactor(304).subscribe((r) => (message = r.message));
+
+    const req = http.expectOne(`${URL}/restablecerSegundoFactor`);
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({ sisuId: 304 });
+    expect(req.request.context.get(EXPECTED_ERROR_STATUSES)).toEqual([400, 404, 409]);
+    req.flush({ message: 'Doble factor restablecido: deberá activarlo de nuevo en su próximo ingreso.' });
+    expect(message).toBe('Doble factor restablecido: deberá activarlo de nuevo en su próximo ingreso.');
+  });
+
   it('deactivates and reactivates a superadmin account, treating 400/404/409 as screen messages', () => {
     const { service, http } = setup();
     service.desactivar(304).subscribe();

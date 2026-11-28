@@ -18,6 +18,34 @@
   flex-wrap: nowrap;
 }
 
+/* odd/tasks/doble-factor.md T5/T6 (artboard 03 section d): "Doble factor" column. */
+.segundo-factor-cell {
+  white-space: nowrap;
+}
+
+.dfa {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dfa-activo {
+  color: var(--color-text-success);
+}
+
+.dfa-pendiente {
+  color: var(--color-text-secondary);
+}
+
+.dfa-sin-activar,
+.dfa-usuarios {
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.accion-segundo-factor {
+  display: inline-flex;
+}
+
 /* T8b password reset dialog */
 .dialogo-clave .form-group {
   display: flex;

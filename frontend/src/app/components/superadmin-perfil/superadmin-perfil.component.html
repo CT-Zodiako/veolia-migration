@@ -9,7 +9,7 @@
       <small class="field-help">
         El perfil de superadministrador permite consultar y exportar los logs de acceso y la auditoría. No otorga
         funciones de administración. Siempre debe quedar al menos un superadministrador activo; cada cambio queda en la auditoría.
-        Desde aquí también puede restablecer la contraseña y desactivar o reactivar las cuentas de otros superadministradores.
+        Desde aquí también puede restablecer la contraseña y el doble factor, y desactivar o reactivar las cuentas de otros superadministradores.
       </small>
 
       <p-table [value]="filteredUsuarios" [loading]="cargando || procesando" [paginator]="true" [rows]="10" [tableStyle]="{ 'min-width': '100%' }">
@@ -19,6 +19,7 @@
             <th>Correo</th>
             <th>Estado</th>
             <th>Superadministrador</th>
+            <th>Doble factor</th>
             <th>Acciones</th>
           </tr>
           <tr class="filter-row">
@@ -26,6 +27,7 @@
                 (input)="nombreFilter = $any($event.target).value" /></th>
             <th><input pInputText type="text" class="column-filter-input" placeholder="Buscar"
                 (input)="correoFilter = $any($event.target).value" /></th>
+            <th></th>
             <th></th>
             <th></th>
             <th></th>
@@ -39,12 +41,27 @@
             <td>
               <span class="perfil" [class.perfil-activo]="usuario.superAdmin">{{ usuario.superAdmin ? 'Sí' : 'No' }}</span>
             </td>
+            <td class="segundo-factor-cell">
+              @if (!usuario.superAdmin) {
+                <span class="dfa-usuarios" pTooltip="El doble factor de las cuentas que no son superadministrador lo restablece un administrador desde Usuarios">Se gestiona en Usuarios</span>
+              } @else if (etiquetaSegundoFactor(usuario); as dfa) {
+                <span class="dfa" [ngClass]="'dfa-' + dfa.clase">{{ dfa.texto }}</span>
+              } @else {
+                <span class="dfa-usuarios">—</span>
+              }
+            </td>
             <td class="actions-cell">
               <p-button *ngIf="usuario.superAdmin" class="accion-retirar" icon="pi pi-user-minus" severity="danger" size="small"
                 pTooltip="Retirar perfil" [disabled]="procesando" (onClick)="retirar(usuario)"></p-button>
               <p-button *ngIf="!usuario.superAdmin" class="accion-otorgar" icon="pi pi-user-plus" severity="success" size="small"
                 [pTooltip]="usuario.activo ? 'Otorgar perfil' : 'Solo se otorga a usuarios activos'"
                 [disabled]="procesando || !usuario.activo" (onClick)="otorgar(usuario)"></p-button>
+              <span *ngIf="usuario.superAdmin" class="accion-segundo-factor" [pTooltip]="motivoSinRestablecer(usuario) ?? 'Restablecer doble factor'">
+                <p-button icon="pi pi-mobile" severity="secondary" size="small" [outlined]="true"
+                  [ariaLabel]="etiquetaAccionSegundoFactor(usuario)"
+                  [disabled]="procesando || !!motivoSinRestablecer(usuario)"
+                  (onClick)="restablecerSegundoFactor(usuario)"></p-button>
+              </span>
               <ng-container *ngIf="esOtroSuperAdmin(usuario)">
                 <p-button class="accion-clave" icon="pi pi-key" severity="secondary" size="small"
                   pTooltip="Restablecer contraseña" ariaLabel="Restablecer contraseña" [disabled]="procesando"
@@ -59,7 +76,7 @@
         </ng-template>
         <ng-template pTemplate="emptymessage">
           <tr>
-            <td colspan="5">No hay usuarios para el filtro seleccionado.</td>
+            <td colspan="6">No hay usuarios para el filtro seleccionado.</td>
           </tr>
         </ng-template>
       </p-table>

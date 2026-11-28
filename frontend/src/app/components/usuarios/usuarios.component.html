@@ -36,6 +36,7 @@
                 <th>Último cambio</th>
                 <th>Desactivación</th>
                 <th>Roles</th>
+                <th>Doble factor</th>
                 <th>Acciones</th>
               </tr>
               <tr class="filter-row">
@@ -64,6 +65,7 @@
                     placeholder="Buscar"
                     (input)="correoFilter = $any($event.target).value" />
                 </th>
+                <th></th>
                 <th></th>
                 <th></th>
                 <th></th>
@@ -101,10 +103,23 @@
                     <span class="sin-roles" [attr.aria-label]="rolesNoDisponibles ? 'Roles no disponibles' : 'Cargando roles'">{{ rolesNoDisponibles ? '—' : '…' }}</span>
                   }
                 </td>
+                <td class="segundo-factor-cell">
+                  @if (etiquetaSegundoFactor(usuario); as dfa) {
+                    <span class="dfa" [ngClass]="'dfa-' + dfa.clase">{{ dfa.texto }}</span>
+                  } @else {
+                    <span class="sin-roles" [attr.aria-label]="segundoFactorNoDisponible ? 'Doble factor no disponible' : 'Cargando doble factor'">{{ segundoFactorNoDisponible ? '—' : '…' }}</span>
+                  }
+                </td>
                 <td class="actions-cell">
                   <ng-container *ngIf="!protegido(usuario); else soloSuperAdmin">
                     <p-button icon="pi pi-pencil" severity="info" size="small" (click)="editUsuario(usuario)"></p-button>
                     <p-button icon="pi pi-key" severity="warn" size="small" (click)="resetPassword(usuario)"></p-button>
+                    <span class="accion-segundo-factor" [pTooltip]="motivoSinRestablecer(usuario) ?? 'Restablecer doble factor'">
+                      <p-button icon="pi pi-mobile" severity="secondary" size="small" [outlined]="true"
+                        [ariaLabel]="etiquetaAccionSegundoFactor(usuario)"
+                        [disabled]="!!motivoSinRestablecer(usuario)"
+                        (onClick)="restablecerSegundoFactor(usuario)"></p-button>
+                    </span>
                   </ng-container>
                   <ng-template #soloSuperAdmin>
                     <i class="pi pi-lock protegido" pTooltip="Solo un superadministrador puede modificar este usuario"></i>

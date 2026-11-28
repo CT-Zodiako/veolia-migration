@@ -11,7 +11,11 @@ import { CommonPrimeNgModules } from '../../shared/primeng-imports';
 import { SuperAdminPerfilService, UsuarioPerfil } from '../../services/superadmin-perfil.service';
 import { POLITICA_CLAVE_POR_DEFECTO, PoliticaClave, PoliticaClaveService, mensajeRechazoClave } from '../../services/politica-clave.service';
 import { PasswordStrengthComponent } from '../shared/password-strength.component';
+import { EtiquetaSegundoFactor, MOTIVO_SIN_SEGUNDO_FACTOR, etiquetaSegundoFactor } from '../../services/usuarios.service';
 
+// odd/tasks/doble-factor.md T5/T6 (S7): reasons of a disabled "Restablecer doble factor".
+const MOTIVO_PROPIA_CUENTA = 'No puede restablecer su propio doble factor: pídaselo a otro superadministrador.';
+const MOTIVO_NO_DISPONIBLE = 'Estado del doble factor no disponible';
 /**
  * F6 exclusive superadmin screen (docs/requerimientos-seguridad-accesos.md §8 RF-F6-3..6;
  * odd/tasks/seguridad.md S1, S4): users with their superadmin flag; grant or revoke after a
@@ -20,6 +24,9 @@ import { PasswordStrengthComponent } from '../shared/password-strength.component
  * T8b (S1, S4, S6; L57 "Desde Superadministradores"): on the other superadmin accounts, "Restablecer contraseña"
  * (dialog with the active F2 policy hints and strength, client validation, server message) and "Desactivar" /
  * "Reactivar" after a confirmation. The own account keeps Cambiar contraseña; normal accounts stay in Usuarios.
+ * odd/tasks/doble-factor.md T5/T6 (S7, S8 artboard 03 section d): "Doble factor" column on the superadmin accounts and
+ * "Restablecer doble factor" on the other superadmin accounts with an active or pending second factor (own row: disabled
+ * with the reason); normal accounts are managed by the admins in Usuarios.
  */
 @Component({
   selector: 'app-superadmin-perfil',
@@ -201,6 +208,42 @@ export class SuperAdminPerfilComponent implements OnInit {
       acceptButtonStyleClass: 'p-button-success',
       rejectButtonStyleClass: 'p-button-secondary p-button-text',
       accept: () => this.aplicar(this.perfilService.reactivar(usuario.sisuId), false, 'No se pudo reactivar la cuenta')
+    });
+  }
+
+  /** Superadmin rows only; normal accounts show "Se gestiona en Usuarios". */
+  etiquetaSegundoFactor(usuario: UsuarioPerfil): EtiquetaSegundoFactor | null {
+    return usuario.segundoFactor ? etiquetaSegundoFactor(usuario.segundoFactor, usuario.segundoFactorActivoDesde) : null;
+  }
+
+  /** Why the reset is not offered on a superadmin row (own account, nothing to reset, unknown state); null when it is. */
+  motivoSinRestablecer(usuario: UsuarioPerfil): string | null {
+    if (usuario.sisuId === this.authService.sisuIdSesion()) return MOTIVO_PROPIA_CUENTA;
+    if (!usuario.segundoFactor) return MOTIVO_NO_DISPONIBLE;
+    return usuario.segundoFactor === 'SIN_ENROLAR' ? MOTIVO_SIN_SEGUNDO_FACTOR : null;
+  }
+
+  etiquetaAccionSegundoFactor(usuario: UsuarioPerfil): string {
+    const motivo = this.motivoSinRestablecer(usuario);
+    return motivo ? `Restablecer doble factor (no disponible: ${motivo})` : `Restablecer doble factor de ${usuario.nombre} ${usuario.apellido}`;
+  }
+
+  restablecerSegundoFactor(usuario: UsuarioPerfil): void {
+    if (!usuario.superAdmin || this.motivoSinRestablecer(usuario)) {
+      return;
+    }
+
+    this.confirmationService.confirm({
+      header: 'Restablecer doble factor',
+      message: `¿Seguro que desea restablecer el doble factor de la cuenta de superadministrador ${this.describir(usuario)}? `
+        + 'Su app autenticadora y sus códigos de recuperación dejarán de servir y deberá activarlo de nuevo en su próximo ingreso. '
+        + 'La acción queda registrada en la auditoría.',
+      icon: 'pi pi-exclamation-triangle',
+      acceptLabel: 'Restablecer',
+      rejectLabel: 'Cancelar',
+      acceptButtonStyleClass: 'p-button-warn',
+      rejectButtonStyleClass: 'p-button-secondary p-button-text',
+      accept: () => this.aplicar(this.perfilService.restablecerSegundoFactor(usuario.sisuId), false, 'No se pudo restablecer el doble factor')
     });
   }
 
