@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Veolia.Api.Infrastructure.Auth;
+using Veolia.Api.Modules.Auth.ApiKeys;
 using Veolia.Api.Modules.Auth.Asignaciones;
 using Veolia.Api.Modules.Auth.Auditoria;
 using Veolia.Api.Modules.Auth.Login;
@@ -18,8 +19,9 @@ namespace Veolia.Api.Modules.Auth;
 /// Auth module: login y selección de sistema, CRUD de usuarios y cambio/reset de
 /// clave, menú por permisos, asignaciones de APS/sistemas por usuario, perfil
 /// superadministrador (F6), política de contraseñas del Módulo de Seguridad (F2), logs de acceso (F4),
-/// auditoría de cambios (F5), panel de superadministración (superadmin-panel T2), roles (F1, odd/tasks/roles.md T3)
-/// y el doble factor (F3, odd/tasks/doble-factor.md T3 núcleo, T4 pasos del login) backed by the Oracle store. The module owns its controllers, repositories, contracts,
+/// auditoría de cambios (F5), panel de superadministración (superadmin-panel T2), roles (F1, odd/tasks/roles.md T3),
+/// el doble factor (F3, odd/tasks/doble-factor.md T3 núcleo, T4 pasos del login) y las llaves de API de APItarifasOCI
+/// (odd/tasks/apikeys.md T3) backed by the Oracle store. The module owns its controllers, repositories, contracts,
 /// contract mapper and DI registration.
 /// </summary>
 public static class AuthModule
@@ -40,6 +42,7 @@ public static class AuthModule
         services.AddScoped<ISuperAdminPerfilRepository, SuperAdminPerfilRepository>();
         services.AddScoped<IPanelRepository, PanelRepository>();
         services.AddScoped<IRolesRepository, RolesRepository>();
+        services.AddScoped<IApiKeysRepository, ApiKeysRepository>();
         // F3: the encryption key is read from configuration when first needed (Program.cs checks it at startup).
         services.AddSingleton(sp => new SegundoFactorCifrado(SegundoFactorClave.Read(sp.GetRequiredService<IConfiguration>())));
         services.AddOptions<SegundoFactorOpciones>()

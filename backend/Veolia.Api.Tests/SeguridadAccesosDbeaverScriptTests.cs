@@ -26,6 +26,8 @@ public sealed class SeguridadAccesosDbeaverScriptTests
         "F2-T9-MENU_205_DESACTIVAR.sql",
         // odd/tasks/doble-factor.md T2: second-factor tables in VEOLIA_SEG.
         "F3-T2-SEGUNDO_FACTOR.sql",
+        // odd/tasks/apikeys.md T2: API key table shared with APItarifasOCI in VEOLIA_SEG.
+        "F7-T2-APIKEYS.sql",
     ];
 
     public static TheoryData<string> MainScripts() => new(Deployment);

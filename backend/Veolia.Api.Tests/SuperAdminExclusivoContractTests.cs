@@ -44,6 +44,10 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
         string[] esperadas =
         [
             "GET api/v1/auth/allSistemas",
+            // odd/tasks/apikeys.md T3 (S1, S9): API keys of APItarifasOCI, superadmin section.
+            "GET api/v1/auth/apikeys",
+            "POST api/v1/auth/apikeys",
+            "POST api/v1/auth/apikeys/{id}/revocar",
             "GET api/v1/auth/auditoria",
             "GET api/v1/auth/auditoria/exportar",
             "GET api/v1/auth/auditoria/tipos",

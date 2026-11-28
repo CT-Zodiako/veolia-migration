@@ -26,16 +26,17 @@ public sealed class SeguridadAccesosT5ScriptTests
     private const string MenuRoles = "F1-T2b-MENU_ROLES.sql";
     private const string Menu205Desactivar = "F2-T9-MENU_205_DESACTIVAR.sql"; // T9 (S2, S6): optional, deactivates menu 205.
     private const string SegundoFactor = "F3-T2-SEGUNDO_FACTOR.sql"; // odd/tasks/doble-factor.md T2: 2FA tables in VEOLIA_SEG.
+    private const string ApiKeys = "F7-T2-APIKEYS.sql"; // odd/tasks/apikeys.md T2: API keys shared with APItarifasOCI.
     private const string RevokeNoteHeading = "## Opcional: retirar privilegios del usuario administrador";
     private const string AdminUser = "TARIFICADOR_ADMIN";
 
-    private static readonly string[] AllScripts = [F0, SuperAdmin, Seed, Politica, Menu, LogAcceso, Purga, Fechas, Auditoria, Roles, MenuRoles, Menu205Desactivar, SegundoFactor];
+    private static readonly string[] AllScripts = [F0, SuperAdmin, Seed, Politica, Menu, LogAcceso, Purga, Fechas, Auditoria, Roles, MenuRoles, Menu205Desactivar, SegundoFactor, ApiKeys];
 
     public static TheoryData<string> Scripts() => new(AllScripts);
 
     public static TheoryData<string> TarificadorScripts() => new([SuperAdmin, Seed, Menu, Fechas, MenuRoles, Menu205Desactivar]);
 
-    public static TheoryData<string> VeoliaSegTableScripts() => new([Politica, LogAcceso, Auditoria, SegundoFactor]);
+    public static TheoryData<string> VeoliaSegTableScripts() => new([Politica, LogAcceso, Auditoria, SegundoFactor, ApiKeys]);
 
     private static string Folder => Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Veolia.Api", "Database", "SeguridadAccesos");
 
@@ -73,7 +74,7 @@ public sealed class SeguridadAccesosT5ScriptTests
         .ToHashSet();
 
     [Fact]
-    public void F0SchemaScript_IsBack_AndOnlyTheThirteenScriptsExist()
+    public void F0SchemaScript_IsBack_AndOnlyTheFourteenScriptsExist()
     {
         Assert.True(File.Exists(Path.Combine(Folder, F0)), $"{F0} missing");
         Assert.Equal(
@@ -282,6 +283,7 @@ public sealed class SeguridadAccesosT5ScriptTests
     [InlineData(Auditoria, "AUGE_AUDITORIA")]
     [InlineData(SegundoFactor, "AUGE_SEGUNDOFACTOR")]
     [InlineData(SegundoFactor, "AUGE_CODIGORECUPERACION")]
+    [InlineData(ApiKeys, "AUGE_APIKEY")]
     public void NewTables_AreCreatedInVeoliaSeg_Idempotently_AfterCheckingTheSchemaAndNameClashes(string name, string table)
     {
         var sql = Executable(name);
@@ -300,6 +302,7 @@ public sealed class SeguridadAccesosT5ScriptTests
     [InlineData(LogAcceso, "SAUGE_LOGACCESO")]
     [InlineData(Auditoria, "SAUGE_AUDITORIA")]
     [InlineData(SegundoFactor, "SAUGE_CODIGORECUPERACION")]
+    [InlineData(ApiKeys, "SAUGE_APIKEY")]
     public void Sequences_AreCreatedInVeoliaSeg_Idempotently_AndVerified(string name, string sequence)
     {
         var sql = Executable(name);
@@ -346,6 +349,11 @@ public sealed class SeguridadAccesosT5ScriptTests
             ["SELECT ON VEOLIA_SEG.SAUGE_CODIGORECUPERACION TO TARIFICADOR", "SELECT, INSERT, UPDATE, DELETE ON VEOLIA_SEG.AUGE_CODIGORECUPERACION TO TARIFICADOR",
                 "SELECT, INSERT, UPDATE, DELETE ON VEOLIA_SEG.AUGE_SEGUNDOFACTOR TO TARIFICADOR"],
             Grants(SegundoFactor).OrderBy(grant => grant, StringComparer.Ordinal));
+        // odd/tasks/apikeys.md T2 (S9): keys are revoked (UPDATE), never deleted. The APItarifasOCI grants go to a
+        // user still unnamed and are not plain GRANT ... TO <user>; statements (SeguridadAccesosApiKeysScriptTests).
+        Assert.Equal(
+            ["SELECT ON VEOLIA_SEG.SAUGE_APIKEY TO TARIFICADOR", "SELECT, INSERT, UPDATE ON VEOLIA_SEG.AUGE_APIKEY TO TARIFICADOR"],
+            Grants(ApiKeys).OrderBy(grant => grant, StringComparer.Ordinal));
 
         foreach (var name in new[] { F0, SuperAdmin, Seed, Menu, Purga, Fechas, MenuRoles, Menu205Desactivar })
         {
@@ -382,6 +390,9 @@ public sealed class SeguridadAccesosT5ScriptTests
             ["TARIFICADOR.AUGE_CODIGORECUPERACION FOR VEOLIA_SEG.AUGE_CODIGORECUPERACION", "TARIFICADOR.AUGE_SEGUNDOFACTOR FOR VEOLIA_SEG.AUGE_SEGUNDOFACTOR",
                 "TARIFICADOR.SAUGE_CODIGORECUPERACION FOR VEOLIA_SEG.SAUGE_CODIGORECUPERACION"],
             Synonyms(SegundoFactor).OrderBy(synonym => synonym, StringComparer.Ordinal));
+        Assert.Equal(
+            ["TARIFICADOR.AUGE_APIKEY FOR VEOLIA_SEG.AUGE_APIKEY", "TARIFICADOR.SAUGE_APIKEY FOR VEOLIA_SEG.SAUGE_APIKEY"],
+            Synonyms(ApiKeys).OrderBy(synonym => synonym, StringComparer.Ordinal));
 
         foreach (var name in new[] { F0, SuperAdmin, Seed, Menu, Purga, Fechas, MenuRoles, Menu205Desactivar })
         {
@@ -394,6 +405,7 @@ public sealed class SeguridadAccesosT5ScriptTests
     [InlineData(LogAcceso, "AUGE_LOGACCESO", "'INSERT', 'SELECT'")]
     [InlineData(Auditoria, "AUGE_AUDITORIA", "'INSERT', 'SELECT'")]
     [InlineData(SegundoFactor, "AUGE_SEGUNDOFACTOR", "'DELETE', 'INSERT', 'SELECT', 'UPDATE'")]
+    [InlineData(ApiKeys, "AUGE_APIKEY", "'INSERT', 'SELECT', 'UPDATE'")]
     public void Verification_ChecksGrantsSynonymsAndNoExtraPrivilege(string name, string table, string allowed)
     {
         var sql = Executable(name);
@@ -435,6 +447,7 @@ public sealed class SeguridadAccesosT5ScriptTests
     [InlineData(LogAcceso, new[] { "AUGE_LOGACCESO" }, new[] { "SAUGE_LOGACCESO" }, new[] { "TRG_LOGACCESO_SOLO_INSERCION" })]
     [InlineData(Auditoria, new[] { "AUGE_AUDITORIA" }, new[] { "SAUGE_AUDITORIA" }, new[] { "TRG_AUDITORIA_SOLO_INSERCION" })]
     [InlineData(SegundoFactor, new[] { "AUGE_SEGUNDOFACTOR", "AUGE_CODIGORECUPERACION" }, new[] { "SAUGE_CODIGORECUPERACION" }, new string[0])]
+    [InlineData(ApiKeys, new[] { "AUGE_APIKEY" }, new[] { "SAUGE_APIKEY" }, new string[0])]
     public void Rollback_IsCommented_DropsSynonymsThenRevokesThenDropsObjects(string name, string[] tables, string[] sequences, string[] triggers)
     {
         var comments = Comments(name);
