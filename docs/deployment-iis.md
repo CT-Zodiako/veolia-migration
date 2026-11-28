@@ -28,7 +28,8 @@ Only a **push to `main`** can enter the protected `production` environment and e
    - There is no fallback in code. If the setting is missing or shorter than 32 characters, the API **refuses to start** with `Auth:JwtSecret is not configured or is shorter than 32 characters...` and the deployment smoke check on `/api/health` fails.
    - Set it **before deploying** the version that introduced this rule (S10 auth hardening), then recycle the `veolia-api` pool. Earlier versions signed tokens with a built-in default when the setting was absent, so after this deployment **every existing session is invalid and all users must log in again**. Changing the secret later has the same effect.
    - Session tokens expire 12 hours after login; expired tokens are rejected with 401 and the user must log in again.
-8. Allow outbound HTTPS from the runner to the GitHub Actions service and artifact storage endpoints, according to GitHub's current runner networking requirements. No inbound GitHub connection to IIS is needed. Allow the API server to reach the Oracle listener and any other required application services. Configure client-facing DNS, TLS certificates, firewall rules and IIS bindings independently.
+8. Configure `SegundoFactor__ClaveCifrado` **on the server** the same way (the two-factor encryption key, required since the `seguridad` release), keep the `veolia-api` pool on a single worker process on a single server, and keep the server clock synchronized. See [Release `seguridad`](#release-seguridad-prerequisites-before-merging-to-main) steps 1 and 2.
+9. Allow outbound HTTPS from the runner to the GitHub Actions service and artifact storage endpoints, according to GitHub's current runner networking requirements. No inbound GitHub connection to IIS is needed. Allow the API server to reach the Oracle listener and any other required application services. Configure client-facing DNS, TLS certificates, firewall rules and IIS bindings independently.
 
 Smoke tests use local HTTP, not the public load balancer or Oracle database. Production TLS, authentication, proxy behavior and database connectivity require separate acceptance checks. The default API check is `/api/health`, not `/api/health/db`.
 
@@ -40,9 +41,160 @@ Smoke tests use local HTTP, not the public load balancer or Oracle database. Pro
 - Create the **`production` environment** in Settings → Environments **before enabling production deployment**. Configure required reviewers, prevent self-review where available, and restrict deployment branches to `main`. The YAML environment name alone does not enable approval. Required-reviewer availability depends on the GitHub plan/repository visibility; verify it before using this pipeline.
 - No custom GitHub secrets are required. GitHub supplies its scoped Actions token for artifact access; repository permission is `contents: read`. **No Oracle secret belongs in GitHub Actions.** Runner registration credentials are used only during setup.
 
+## Release seguridad: prerequisites before merging to main
+
+Merging the `seguridad` branch into `main` deploys, in one workflow run, the security release: superadmin profile, password policy, access logs, audit, roles, mandatory two-factor authentication (TOTP), API keys for APItarifasOCI, and "Conectados ahora" (specs: `odd/tasks/seguridad.md`, `odd/tasks/doble-factor.md`, `odd/tasks/roles.md`, `odd/tasks/apikeys.md`, `odd/tasks/conectados.md`). Complete steps 1–3 **before** merging and step 4 when you merge. Without step 1 the new API does not start. Without step 3 the new API cannot complete logins or save user changes. Values in `<angle brackets>` are server facts that this repository does not record; fill them in before the release.
+
+### 1. Server configuration
+
+**New required setting: `SegundoFactor:ClaveCifrado`** (environment variable `SegundoFactor__ClaveCifrado`). Set it up like `Auth__JwtSecret`: either as a machine environment variable visible to the `veolia-api` pool, or as `SegundoFactor:ClaveCifrado` in the server-only `appsettings.Production.json` (`"SegundoFactor": { "ClaveCifrado": "..." }`). Never put it in the repository, the workflow, GitHub secrets, the API `web.config`, chat or tickets.
+
+- **What it is:** the AES-256-GCM key that encrypts each user's TOTP secret in `VEOLIA_SEG.AUGE_SEGUNDOFACTOR` (`backend/Veolia.Api/Modules/Auth/SegundoFactor/SegundoFactorCifrado.cs`).
+- **Format:** base64 of **exactly 32 random bytes** (44 characters). Surrounding whitespace is trimmed.
+- **No fallback:** `Program.cs` checks the key at startup. If the key is missing or not 32 bytes of base64, the API **refuses to start** with `SegundoFactor:ClaveCifrado is not configured or is not a base64 value of exactly 32 bytes...`, and the deployment smoke check on `/api/health` fails.
+- **Generate it on the IIS server** in an elevated Windows PowerShell session, interactively. Do not use the Actions runner, because GitHub keeps its logs. The value is never printed:
+
+  ```powershell
+  $b = New-Object byte[] 32
+  [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+  [Environment]::SetEnvironmentVariable('SegundoFactor__ClaveCifrado', [Convert]::ToBase64String($b), 'Machine')
+  [Array]::Clear($b, 0, $b.Length); Remove-Variable b
+  ```
+
+  Restart the relevant services/workers so the `veolia-api` pool sees the new variable (as for `ConnectionStrings__Oracle`). Check it without printing it. The command must output `32`:
+
+  ```powershell
+  [Convert]::FromBase64String([Environment]::GetEnvironmentVariable('SegundoFactor__ClaveCifrado', 'Machine')).Length
+  ```
+
+- **Back it up securely before the release.** To copy it into `<organisation password vault>` without displaying it, run `[Environment]::GetEnvironmentVariable('SegundoFactor__ClaveCifrado', 'Machine') | Set-Clipboard`, paste it into the vault, then clear the clipboard. Use a new key for production. Never reuse the key from the test or development environments.
+- **Never lose or change it.** Every enrolment is encrypted with this key, and this release has no key rotation. With a different key, authenticator codes stop working for **every** user. Each user's two-factor then has to be reset, and the user has to enroll again:
+  - Normal users and admins: an admin resets them in Usuarios › Doble factor.
+  - Superadmin accounts: another superadmin resets them in Superadministradores.
+  - Nobody can reset their own two-factor. If every admin and superadmin is locked out, recovery needs direct database work.
+
+**Optional settings.** The defaults apply when these are absent. A value below 1 stops the API at startup with `SegundoFactor:IntentosMaximos, VentanaIntentosMinutos and BloqueoMinutos must be at least 1.`
+
+| Setting (environment variable) | Default | Meaning |
+| --- | --- | --- |
+| `SegundoFactor__IntentosMaximos` | 5 | Failed second-factor codes before the second step locks |
+| `SegundoFactor__VentanaIntentosMinutos` | 10 | Window in which failures count |
+| `SegundoFactor__BloqueoMinutos` | 5 | Lock duration |
+
+**Unchanged settings.** `ConnectionStrings__Oracle` and `Auth__JwtSecret` are still required. `Auth__JwtSecret` now also derives the keys of the 5-minute two-factor step tokens, so changing it also cancels logins in progress. The branch adds no other startup-validated setting: the only startup checks in `backend/Veolia.Api/Program.cs` are `AuthJwtSecret.EnsureConfigured` and `SegundoFactorClave.EnsureConfigured`, plus the `SegundoFactor` options validation in `Modules/Auth/AuthModule.cs`.
+
+**Oracle user of the API in production:** `<ORACLE_USER_OF_THE_API>`. The least-privilege grants of the scripts protect logs and audit only when the API connects as `TARIFICADOR`. If it connects as `TARIFICADOR_ADMIN`, read "Si la aplicación se conecta como TARIFICADOR_ADMIN" in the scripts README.
+
+**Server clock:** TOTP accepts only ±1 interval of 30 seconds, so the IIS server clock must be synchronized by NTP (Windows Time service; check with `w32tm /query /status`).
+
+### 2. Single API instance
+
+Two things live in the memory of the API process:
+
+- the two-factor login attempts between the password and the session: pending tokens and single-use proof tokens (`SegundoFactorSesiones`);
+- the presence list behind "Conectados ahora" (`PresenciaUsuarios`).
+
+With more than one worker process or server, a login whose steps reach different processes is refused, and "Conectados ahora" shows only part of the users. The failed-code counters and the two-factor lock are stored in Oracle (`AUGE_SEGUNDOFACTOR`), not in memory.
+
+- The `veolia-api` App Pool must run **one worker process**: Maximum Worker Processes (`processModel.maxProcesses`) = 1, no web garden.
+- The API must run on **one IIS server**. No load balancer may spread `/api` over several API servers: `<confirm with infrastructure>`. Supporting more instances would need sticky sessions plus a shared store, which this release does not include.
+- A pool restart, recycle or deployment empties this memory. Logins in progress go back to the password step, and "Conectados ahora" refills within about one minute.
+
+To check this in IIS Manager, open Application Pools › `veolia-api` › Advanced Settings › Process Model: **Maximum Worker Processes** must be `1`. To check it in elevated Windows PowerShell:
+
+```powershell
+Import-Module WebAdministration
+(Get-Item 'IIS:\AppPools\veolia-api').processModel.maxProcesses   # must print 1
+# to fix: Set-ItemProperty 'IIS:\AppPools\veolia-api' -Name processModel.maxProcesses -Value 1
+```
+
+### 3. Oracle scripts on the production database
+
+The scripts and their full instructions are in [`backend/Veolia.Api/Database/SeguridadAccesos/README.md`](../backend/Veolia.Api/Database/SeguridadAccesos/README.md) (in Spanish), with expected errors and verification queries. Run them on `<PRODUCTION_DB_SERVICE>` before the merge: the new code reads these tables at login and on every user change.
+
+- Without `SISU_SUPERADMIN` readable, the superadmin check fails closed and the normal API answers 503.
+- Without the F3 tables, nobody can pass the mandatory two-factor step.
+- Without the F5 scripts, every user, assignment or policy change fails without being applied.
+
+Rules:
+
+- Connect as **TARIFICADOR_ADMIN** (DBA role). Run **one script at a time**, in the order below, outside business hours: the scripts lock `TARIFICADOR.AUGE_SISUSUARIO`, the login table, for up to 30 seconds.
+- Run the scripts in SQL Developer with **Run Script (F5)**, files opened as UTF-8, or use the copies in [`dbeaver/`](../backend/Veolia.Api/Database/SeguridadAccesos/dbeaver/) **one statement at a time** (Cmd/Ctrl+Enter, never Alt+X). Running whole scripts in DBeaver failed on the test database.
+- After each script, check its verification queries before running the next one. On any `ORA-` error, stop and follow "Si aparece un error ORA-" in the README. Record each execution in [`BITACORA-BD.md`](../backend/Veolia.Api/Database/SeguridadAccesos/BITACORA-BD.md).
+
+| # | Script | Notes |
+| --- | --- | --- |
+| 0 | Backup (README "Antes de empezar: respaldo") | `BK_` copies of `AUGE_SISUSUARIO`, `AUGE_MENU`, `AUGE_USUAMENU`. They contain password hashes; drop them after verification (README section). |
+| 1 | `F0-T5-ESQUEMA_VEOLIA_SEG.sql` | Schema-only account `VEOLIA_SEG` (no password, tablespace `USERS`). Verifications 3 and 4 must be clean. |
+| 2 | `F6-T1-SISU_SUPERADMIN.sql` | Superadmin flag column in `TARIFICADOR.AUGE_SISUSUARIO`. |
+| 3 | `F2-T2-POLITICACLAVE.sql` | Password policy. |
+| 4 | `F2-T2-MENU_MODULO_SEGURIDAD.sql` | Menu 205 "Módulo de Seguridad". |
+| 5 | `F4-T3-LOGACCESO.sql` | Access log. |
+| 6 | `F5-T4-SISU_FECHAS.sql` | User date columns in `AUGE_SISUSUARIO`. |
+| 7 | `F5-T4-AUDITORIA.sql` | Audit. |
+| 8 | `F1-T2-ROLES.sql` | Role tables in TARIFICADOR. Creates no roles; every user keeps the same access. |
+| 9 | `F1-T2b-MENU_ROLES.sql` | Menu 206 "Roles", granted to the current holders of menu 204 "Usuarios". |
+| 10 | `F3-T2-SEGUNDO_FACTOR.sql` | Two-factor tables. |
+| 11 | `F7-T2-APIKEYS.sql` | API keys table `VEOLIA_SEG.AUGE_APIKEY`. **Case A** (APItarifasOCI connects as `TARIFICADOR`, as in the test installation): in the main script replace `<USUARIO_APITARIFAS>` in `c_usuario_apitarifas` with `TARIFICADOR`; in DBeaver run only the case A statement `GRANT UPDATE (APIK_ULTIMOUSO) ON VEOLIA_SEG.AUGE_APIKEY TO TARIFICADOR` and skip case B. Verification 4b then shows 5 rows. APItarifasOCI production Oracle user: `<APITARIFAS_ORACLE_USER>`. If it is another user, follow case B in the README. |
+| 12 | `F6-T1-SEED_SUPERADMIN.sql` | First superadmin: `DEFINE SUPERADMIN_SISU_ID = <SISU_ID>`. SQL Developer/SQL*Plus only (no DBeaver version). It works only while no superadmin exists, and the user must be active. |
+
+Not before the merge:
+
+- `F2-T9-MENU_205_DESACTIVAR.sql` is **optional** and runs **after** the API and frontend are deployed (README step 10). It only sets menu 205 inactive, because the screen moved to the superadmin section.
+- Do **not** run `F4-T3-LOGACCESO_PURGA.sql` (manual purge of logs older than 12 months; it needs client approval).
+- Do **not** create the test-only superadmin account used on the test database.
+
+**Superadmins: at least two real, dedicated accounts** (`<SUPERADMIN_1 e-mail / SISU_ID>`, `<SUPERADMIN_2 e-mail / SISU_ID>`):
+
+- The seed script loads only the first one. After the deployment, that superadmin signs in, enrolls the two-factor and grants the second one in Superadministradores.
+- Why two: the last active superadmin cannot be revoked or deactivated, and only another superadmin can reset a superadmin's password or two-factor. A lone superadmin who loses the password or the phone needs database recovery.
+- The superadmin profile is exclusive. These accounts see only the Superadministrador section (Panel, Logs de Acceso, Auditoría, Superadministradores, Módulo de Seguridad, Llaves de API) and get 403 on every normal screen. Use dedicated accounts with real e-mail addresses, not someone's everyday account.
+
+Run the scripts close to the merge. From script 4 (menu 205) and script 9 (menu 206) on, the current production frontend may already list the new menu items for admins until the new frontend is deployed.
+
+### 4. Merge: backend and frontend together, mandatory two-factor
+
+- Merge only after steps 1–3. The workflow deploys the API and the frontend in the same run. Never deploy only one of them: the current frontend cannot log in against the new two-factor login API. For a manual deployment, deploy the whole artifact (`api/` and `frontend/`).
+- **Every user** (normal users, admins and superadmins) must enroll in two-factor authentication at their **next login**: after a correct password, and before getting a session. No device is remembered, so every login asks for a code. **Tell users before the release** (`<release date/time and channel>`):
+  - Install an authenticator app on the phone: Google Authenticator, Microsoft Authenticator or any TOTP app.
+  - At login, scan the QR code (or type the key), then enter the first code.
+  - Store the **10 recovery codes** shown once. Each one works only once.
+  - After 5 wrong codes the second step locks for 5 minutes (defaults).
+  - If the phone is lost, ask an admin to reset the two-factor. Superadmins ask another superadmin.
+- The deployment restarts the pools. Logins in progress at that moment go back to the password step.
+
+### 5. APItarifasOCI coordination
+
+- **Order:** F7 (step 3) → Veolia release (this merge) → APItarifasOCI release.
+- Veolia superadmins issue and revoke keys in **Llaves de API** (`/llaves-api`):
+  - Only the SHA-256 of each key is stored, in `VEOLIA_SEG.AUGE_APIKEY`.
+  - The key (`ato_…`, sent in the `X-Api-Key` header) is shown once.
+  - Expiry is optional, and a key can be revoked at any time.
+- APItarifasOCI reads that table only after **its own release** (branch `feat/apikeys-bd` of its repository) with `ApiKeys:BaseDeDatos:Habilitada=true`, which defaults to `false`; its installer offers `-EnableDatabaseKeys`. Follow the deployment docs in that repository.
+- Its keys configured in `ApiKeys:Clientes` keep working. It refreshes database keys about every 60 seconds, so issuing and revoking need no restart.
+- Do not hand out Veolia-issued keys until APItarifasOCI is released with the setting enabled: before that, it rejects them.
+
+### 6. After the deployment: checks and rollback
+
+The `/api/health` smoke check only proves that the API process started. `/api/health/db` checks Oracle connectivity from the server. With real accounts in the browser, also check:
+
+1. **Normal user:** sign in with the password, then two-factor enrolment (QR code, manual key, recovery codes), then the session. Sign out and in again with a code. The menu shows the same items as before (roles do not change direct permissions).
+2. **First superadmin:** signs in with two-factor and lands on **Panel**. The sidebar shows only the Superadministrador section. **Conectados ahora** lists the signed-in users (refreshes every 30 s). Grant the second superadmin in **Superadministradores**, and check that the second one can sign in and enroll.
+3. **Llaves de API:** the screen loads. If you issue a test key, revoke it. Keys are revoked, never deleted, and both actions are audited.
+4. **Roles:** an admin (holder of menu 204) sees Configuración › **Roles** (`/roles`), and Usuarios shows the "Doble factor" column.
+5. **Logs de Acceso** and **Auditoría** show the logins, two-factor events and the superadmin grant.
+6. Optionally run `F2-T9-MENU_205_DESACTIVAR.sql`. When everything works, drop the `BK_` backup tables (scripts README).
+
+Rollback:
+
+- `.\deploy\deploy.ps1 -Rollback` restores the API and frontend files and their configuration from the latest snapshot. It **does not undo the Oracle scripts**, machine environment variables (`SegundoFactor__ClaveCifrado` stays) or IIS settings.
+- The previous release has no two-factor step, so users sign in with the password only until the release is deployed again. Enrolments stay in Oracle and remain valid on redeployment as long as the same `SegundoFactor__ClaveCifrado` is kept.
+- Leave the Oracle objects in place after an application rollback. Each script ends with a **commented rollback section**. Run it only as a deliberate decision, in reverse order (`F7` … `F0`; `F0` drops `VEOLIA_SEG` with everything in it, so it goes last). Back up any table that has rows first. Reverting F3, F7, F4 or F5 deletes enrolments, keys, access logs or audit history. The menu 205 deactivation is reverted with `MENU_ESTADO = 1`.
+- If APItarifasOCI is already reading database keys, set `ApiKeys:BaseDeDatos:Habilitada=false` there before reverting F7.
+
 ## First deployment
 
-1. Complete the prerequisites, create both site directories, and provision the frontend `web.config` and required server configuration (including `ConnectionStrings__Oracle` and `Auth__JwtSecret`). Verify the runner can control the pools and that its PowerShell execution policy permits the reviewed deployment script.
+1. Complete the prerequisites, create both site directories, and provision the frontend `web.config` and required server configuration (including `ConnectionStrings__Oracle`, `Auth__JwtSecret` and `SegundoFactor__ClaveCifrado`). Verify the runner can control the pools and that its PowerShell execution policy permits the reviewed deployment script.
 2. Merge the reviewed workflow/script changes into protected `main`. Inspect the Ubuntu build and the artifact SHA, then approve the production environment job.
 3. The script validates the package and directory separation, obtains a server-wide deployment lock, stops both pools with bounded retries, and snapshots both sites under `C:\inetpub\veolia-backups\<UTC timestamp>`. A `complete.json` marker is written only after both backups succeed.
 4. Robocopy mirrors application files, removing stale application files. Backend `appsettings*.json` and frontend `web.config`/`web.config.bak` are neither overwritten nor deleted. It then starts the pools with bounded retries and checks the frontend root and API `/api/health`, retrying while workers warm up.
