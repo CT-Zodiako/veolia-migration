@@ -80,10 +80,11 @@
     </section>
     <p class="sr-only" aria-live="polite">Resumen: {{ etiqueta() }}</p>
 
-    <!-- S2: tarjetas -->
-    <div class="kpi-cards" [class.cargando]="cargando()" [attr.aria-busy]="cargando()">
+    <!-- S2: tarjetas. "Conectados ahora" (odd/tasks/conectados.md T4) es en vivo: no depende de la consulta. -->
+    <div class="kpi-cards" [class.cargando]="cargando()">
+      <app-panel-conectados></app-panel-conectados>
       @let r = resumen();
-      <article class="card-section" aria-labelledby="l-ing">
+      <article class="card-section" aria-labelledby="l-ing" [attr.aria-busy]="cargando()">
         <div class="kpi-label"><span class="kpi-icon"><i class="pi pi-sign-in" aria-hidden="true"></i></span><span id="l-ing">Ingresos</span></div>
         <div class="kpi-value">{{ r ? fmt(r.ingresos.total) : '—' }}</div>
         @if (r) {
@@ -101,7 +102,7 @@
         <a class="kpi-link" routerLink="/logs-acceso">Ver en Logs de Acceso →</a>
       </article>
 
-      <article class="card-section" aria-labelledby="l-fal">
+      <article class="card-section" aria-labelledby="l-fal" [attr.aria-busy]="cargando()">
         <div class="kpi-label"><span class="kpi-icon danger"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i></span><span id="l-fal">Intentos fallidos</span></div>
         <div class="kpi-value">{{ r ? fmt(r.fallidos.total) : '—' }}</div>
         @if (r) {
@@ -121,7 +122,7 @@
         <a class="kpi-link" routerLink="/logs-acceso">Ver en Logs de Acceso →</a>
       </article>
 
-      <article class="card-section" aria-labelledby="l-usu">
+      <article class="card-section" aria-labelledby="l-usu" [attr.aria-busy]="cargando()">
         <div class="kpi-label"><span class="kpi-icon"><i class="pi pi-users" aria-hidden="true"></i></span><span id="l-usu">Usuarios activos únicos</span></div>
         <div class="kpi-value">{{ r ? fmt(r.usuariosActivos.total) : '—' }}</div>
         @if (r) {
@@ -136,7 +137,7 @@
         <a class="kpi-link" routerLink="/logs-acceso">Ver en Logs de Acceso →</a>
       </article>
 
-      <article class="card-section" aria-labelledby="l-cam">
+      <article class="card-section" aria-labelledby="l-cam" [attr.aria-busy]="cargando()">
         <div class="kpi-label"><span class="kpi-icon"><i class="pi pi-file-edit" aria-hidden="true"></i></span><span id="l-cam">Cambios auditados</span></div>
         <div class="kpi-value">{{ r ? fmt(r.cambiosAuditados.total) : '—' }}</div>
         @if (r) {

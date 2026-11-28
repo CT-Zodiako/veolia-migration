@@ -275,27 +275,39 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
     categoria: 'Superadministrador',
     audiencia: 'superadmin',
     titulo: 'Consultar el Panel de uso',
-    contenido: 'El Panel resume el uso del sistema en un período: tarjetas con indicadores, la actividad reciente, un mapa de calor del último año y pestañas con el detalle.',
+    contenido: 'El Panel resume el uso del sistema en un período: quién está conectado ahora, tarjetas con indicadores, la actividad reciente, un mapa de calor del último año y pestañas con el detalle.',
     ruta: '/panel',
     secciones: [
       {
         titulo: 'Qué muestra',
         parrafos: [
+          'Conectados ahora: cuántas personas tienen Veolia abierto en este momento, en todos los sistemas, cuántas están activas e inactivas y cuántas hay en cada sistema. Es en vivo: no depende del período ni de los filtros de la consulta.',
           'Tarjetas: Ingresos, Intentos fallidos (con el motivo principal), Usuarios activos únicos y Cambios auditados del período.',
           'Actividad reciente: los últimos eventos del período, accesos y cambios mezclados, los más recientes primero.',
           'Pestañas: Uso por día (mapa de calor con los ingresos de cada día de los últimos 12 meses, ingresos por hora y motivos de fallos), Sistemas, Usuarios, Lista de accesos y Cambios auditados.'
+        ]
+      },
+      {
+        titulo: 'Conectados ahora',
+        parrafos: [
+          'Cuenta a cada persona con una sesión abierta en Veolia: la página abierta avisa sola cada minuto que sigue ahí. Si alguien tiene varias pestañas o equipos, cuenta una sola vez.',
+          'Activo: usó Veolia en los últimos 5 minutos. Inactivo: tiene Veolia abierto pero no lo usa hace más de 5 minutos.',
+          'Quien cierra la pestaña o el navegador sale de la lista en hasta 5 minutos; quien cierra sesión, al instante.',
+          'La tarjeta se actualiza sola cada 30 segundos mientras tenés el Panel a la vista. "Ver los" abre al costado la lista completa: nombre y correo, sistema, desde cuándo está conectado y su última actividad (pasá el mouse sobre la hora para ver la fecha y hora exactas). Podés buscar por nombre o correo y filtrar por estado o por sistema; tu propia sesión aparece marcada como "Vos".'
         ]
       }
     ],
     pasos: [
       'En "Consulta", elegí el período con un rango rápido (Hoy, 7 días, 30 días o Este mes) o con Desde y Hasta; si querés, acotá las horas.',
       'Si necesitás, filtrá por Sistema o Tipo de usuario.',
-      'Revisá las tarjetas y la Actividad reciente.',
+      'Revisá las tarjetas y la Actividad reciente. Para ver quién está conectado, tocá "Ver los" en Conectados ahora; Esc cierra la lista.',
       'En Uso por día, elegí un día del mapa de calor para ver sus ingresos por hora.',
       'Abrí las otras pestañas para ver el detalle, o tocá "Ver en Logs de Acceso" o "Ver en Auditoría" para ir a la pantalla completa.'
     ],
     notas: [
       'Los cambios auditados no dependen de los filtros Sistema ni Tipo de usuario.',
+      'Conectados ahora se guarda solo en la memoria del servidor: si la API se reinicia, la lista queda vacía y se vuelve a completar sola en alrededor de 1 minuto.',
+      'Si el servidor no responde, Conectados ahora muestra "Sin conexión" con la última lectura correcta atenuada y vuelve a intentar cada 30 segundos (o tocá Reintentar).',
       'El Panel solo consulta: no modifica datos.'
     ]
   },

@@ -105,6 +105,7 @@ function setup(over: Partial<Record<keyof SuperadminPanelService, ReturnType<typ
     actividad: vi.fn(() => of(actividad())),
     accesos: vi.fn(() => of({ filas: [], total: 0, pagina: 1, tamanoPagina: 10 })),
     exportarAccesos: vi.fn(() => of({ archivo: new Blob(['x']), truncado: false })),
+    conectados: vi.fn(() => of({ ventanaMinutos: 5, generadoEn: '2026-11-26T15:42:30Z', total: 0, activos: 0, inactivos: 0, porSistema: [], usuarios: [] })),
     cambios: vi.fn(() => of({
       filas: [
         { id: 1, fecha: '2026-11-26T10:00:00', tipo: 'CLAVE_RESTABLECIDA', tipoEtiqueta: 'Contraseña restablecida por el administrador', actorSisuId: 1, actorCorreo: 'admin@example.com', objetivoSisuId: 44, objetivoCorreo: 'ana@example.com', campo: 'Contraseña', valorAnterior: 'secreto-viejo', valorNuevo: 'secreto-nuevo' },
@@ -177,6 +178,20 @@ describe('SuperadminPanelComponent', () => {
     expect(tarjetas[3]).toContain('Tipo más frecuente: Asignación de menús · 2');
     expect(texto('.rango')).toContain('Todos los sistemas · Del 20 al 26 de noviembre de 2026');
     expect(texto('.rango')).toContain('Datos actualizados hoy a las 10:42');
+  });
+
+  // odd/tasks/conectados.md T4 (S2, S8): the live card sits in the KPI row and does not follow the period query.
+  it('shows the "Conectados ahora" card in the KPI row without reloading it when the query changes', () => {
+    const { servicio, el, component, refrescar } = setup();
+    const tarjeta = el.querySelector('.kpi-cards > app-panel-conectados');
+    expect(tarjeta?.textContent).toContain('Conectados ahora');
+    expect(servicio.conectados).toHaveBeenCalledTimes(1);
+
+    component.cambiarSistema(3);
+    component.elegirRango('30d');
+    refrescar();
+    expect(servicio.conectados).toHaveBeenCalledTimes(1);
+    expect(servicio.conectados).toHaveBeenCalledWith();
   });
 
   it('offers Hoy / Últimos 7 días / Últimos 30 días / Este mes, without Horario laboral or a Consultar button', () => {

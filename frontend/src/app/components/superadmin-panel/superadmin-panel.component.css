@@ -279,16 +279,20 @@
   flex-wrap: wrap;
 }
 
-/* KPI cards (S2) */
+/* KPI cards (S2). Six columns: "Conectados ahora" (panel-conectados.component) spans two, the 4 period cards one each. */
 .kpi-cards {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 20px;
   margin-bottom: 20px;
+}
+
+.kpi-cards > article {
   transition: opacity 0.15s;
 }
 
-.kpi-cards.cargando {
+/* Only the period cards dim while the query loads; the live card has its own states. */
+.kpi-cards.cargando > article {
   opacity: 0.6;
 }
 
@@ -1121,8 +1125,14 @@ tr.faded td {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .kpi-cards {
+  .kpi-cards > article {
     transition: none;
+  }
+}
+
+@media (max-width: 1280px) {
+  .kpi-cards {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 

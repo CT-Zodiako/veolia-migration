@@ -29,6 +29,7 @@ import { LogAccesoFila, LogsAccesoPagina } from '../../services/logs-acceso.serv
 import { AuditoriaFila, AuditoriaPagina, AuditoriaService } from '../../services/auditoria.service';
 import { descargarArchivo, mensajeDeErrorBlob } from '../../services/descarga-archivo';
 import { PanelMapaCalorComponent } from './panel-mapa-calor.component';
+import { PanelConectadosComponent } from './panel-conectados.component';
 import {
   DIA_L,
   RANGOS_RAPIDOS,
@@ -74,7 +75,7 @@ const ESPERA_TEXTO_MS = 350;
 @Component({
   selector: 'app-superadmin-panel',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, ...CommonPrimeNgModules, PanelMapaCalorComponent],
+  imports: [CommonModule, FormsModule, RouterLink, ...CommonPrimeNgModules, PanelMapaCalorComponent, PanelConectadosComponent],
   templateUrl: './superadmin-panel.component.html',
   styleUrls: ['./superadmin-panel.component.css']
 })

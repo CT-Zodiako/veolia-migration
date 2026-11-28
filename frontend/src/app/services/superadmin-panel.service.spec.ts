@@ -1,9 +1,12 @@
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { environment } from '../../environments/environment';
-import { KEEP_ERROR_BODY } from '../interceptors/http-context.tokens';
-import { PanelConsulta, SIN_FILTROS_ACCESOS, SuperadminPanelService } from './superadmin-panel.service';
+import { EXPECTED_ERROR_STATUSES, KEEP_ERROR_BODY } from '../interceptors/http-context.tokens';
+import { httpErrorInterceptor } from '../interceptors/http-error.interceptor';
+import { NotificationService } from './notification.service';
+import { PanelConectados, PanelConsulta, SIN_FILTROS_ACCESOS, SuperadminPanelService } from './superadmin-panel.service';
 
 // odd/tasks/superadmin-panel.md T3 (S1-S3, S5). Contract: PanelController.cs (api/v1/auth/panel/*) and the
 // extended list endpoints LogAccesoController.cs / AuditoriaController.cs. The server checks the superadmin
@@ -103,5 +106,61 @@ describe('SuperadminPanelService', () => {
       desde: '2026-11-20', hasta: '2026-11-26', horaDesde: '7', horaHasta: '17',
       tipo: 'CLAVE_CAMBIADA', usuario: 'admin', objetivo: 'ana', pagina: '1', tamanoPagina: '10'
     });
+  });
+});
+
+// odd/tasks/conectados.md T4 (S2, S4, S7): GET api/v1/auth/panel/conectados, independent of the period query.
+// Its errors are handled by the card ("Sin conexión", Reintentar): the global toast never shows for them.
+describe('SuperadminPanelService.conectados', () => {
+  const RESPUESTA: PanelConectados = {
+    ventanaMinutos: 5,
+    generadoEn: '2026-11-28T15:00:00Z',
+    total: 1,
+    activos: 1,
+    inactivos: 0,
+    porSistema: [{ sistema: 'VEO-Regulator', cantidad: 1 }],
+    usuarios: [{
+      sisuId: 7, correo: 'ana@example.com', nombre: 'Ana Gómez', sistema: 'VEO-Regulator', desde: '2026-11-28T14:10:00Z',
+      ultimaSenal: '2026-11-28T14:59:40Z', ultimaActividad: '2026-11-28T14:59:40Z', estado: 'ACTIVO', esSuperAdmin: false
+    }]
+  };
+
+  afterEach(() => TestBed.inject(HttpTestingController).verify());
+
+  it('asks GET panel/conectados without period parameters and returns the reading', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const service = TestBed.inject(SuperadminPanelService);
+    let lectura: PanelConectados | undefined;
+    service.conectados().subscribe((r) => (lectura = r));
+
+    const req = TestBed.inject(HttpTestingController).expectOne(`${PANEL}/conectados`);
+    expect(req.request.method).toBe('GET');
+    expect(req.request.params.keys()).toEqual([]);
+    expect(req.request.context.get(EXPECTED_ERROR_STATUSES)).toEqual(expect.arrayContaining([0, 403, 404, 500, 502, 503, 504]));
+    req.flush(RESPUESTA);
+    expect(lectura).toEqual(RESPUESTA);
+  });
+
+  it('never shows the global toast when the call fails (API down or server error), and still reports the error', () => {
+    const notificaciones = { error: vi.fn(), success: vi.fn(), warn: vi.fn() };
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        provideHttpClient(withInterceptors([httpErrorInterceptor])),
+        provideHttpClientTesting(),
+        { provide: NotificationService, useValue: notificaciones }
+      ]
+    });
+    const service = TestBed.inject(SuperadminPanelService);
+    const http = TestBed.inject(HttpTestingController);
+    const errores: number[] = [];
+
+    service.conectados().subscribe({ error: (e: { status: number }) => errores.push(e.status) });
+    http.expectOne(`${PANEL}/conectados`).error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+    service.conectados().subscribe({ error: (e: { status: number }) => errores.push(e.status) });
+    http.expectOne(`${PANEL}/conectados`).flush({ message: 'boom' }, { status: 503, statusText: 'Service Unavailable' });
+
+    expect(errores).toEqual([0, 503]);
+    expect(notificaciones.error).not.toHaveBeenCalled();
   });
 });

@@ -165,6 +165,12 @@ describe('Contenido del Centro de documentación: seguridad', () => {
     expect(texto('Emitir y administrar las llaves de API')).toMatch(/hasta 1 minuto/);
     expect(texto('Emitir y administrar las llaves de API')).toMatch(/Sin uso todavía/);
     expect(texto('Qué ve y qué hace un superadministrador')).toMatch(/Llaves de API/);
+    // odd/tasks/conectados.md T4 (S2-S5): what "Conectados ahora" counts, the 5-minute window, Activo vs Inactivo, restart.
+    expect(texto('Consultar el Panel de uso')).toMatch(/Conectados ahora/);
+    expect(texto('Consultar el Panel de uso')).toMatch(/no depende del período ni de los filtros/);
+    expect(texto('Consultar el Panel de uso')).toMatch(/Activo.*últimos 5 minutos/);
+    expect(texto('Consultar el Panel de uso')).toMatch(/Inactivo.*más de 5 minutos/);
+    expect(texto('Consultar el Panel de uso')).toMatch(/reinicia.*1 minuto/);
   });
 
   it('contains no e-mail addresses', () => {

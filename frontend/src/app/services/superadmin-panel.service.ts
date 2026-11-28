@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
 import { Observable, map } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { KEEP_ERROR_BODY } from '../interceptors/http-context.tokens';
+import { EXPECTED_ERROR_STATUSES, KEEP_ERROR_BODY } from '../interceptors/http-context.tokens';
 import { LogsAccesoExportacion, LogsAccesoPagina } from './logs-acceso.service';
 import { AuditoriaPagina } from './auditoria.service';
 
@@ -221,6 +221,45 @@ export interface PanelActividad extends PanelDegradable {
   eventos: PanelEvento[];
 }
 
+/** odd/tasks/conectados.md S4/S7: ACTIVO = used Veolia within the window; INACTIVO = page open, no use for longer. */
+export type EstadoConectado = 'ACTIVO' | 'INACTIVO';
+
+/** One connected user (several tabs/devices merge into one entry). Timestamps ISO 8601 UTC. */
+export interface ConectadoUsuario {
+  sisuId: number;
+  correo: string;
+  nombre: string;
+  /** Current system of the session. */
+  sistema: string;
+  /** First heartbeat of the current presence. */
+  desde: string;
+  ultimaSenal: string;
+  /** Last heartbeat with activity (or the first heartbeat). */
+  ultimaActividad: string;
+  estado: EstadoConectado;
+  esSuperAdmin: boolean;
+}
+
+/** GET api/v1/auth/panel/conectados (odd/tasks/conectados.md S7): presence kept in the API memory, "now", never by period. */
+export interface PanelConectados {
+  ventanaMinutos: number;
+  /** Server time of the reading, ISO 8601 UTC. */
+  generadoEn: string;
+  total: number;
+  activos: number;
+  inactivos: number;
+  porSistema: Array<{ sistema: string; cantidad: number }>;
+  /** ACTIVO first, then by ultimaActividad desc. */
+  usuarios: ConectadoUsuario[];
+}
+
+/**
+ * Every failure of the live "Conectados ahora" reading (API down = status 0, any 4xx/5xx) is a state the card shows
+ * itself ("Sin conexión", Reintentar, polled every 30 s): declared as expected so httpErrorInterceptor never shows
+ * the global toast for it. A 401 still ends the session as for any other request.
+ */
+const ERRORES_CONECTADOS: number[] = [0, ...Array.from({ length: 200 }, (_, i) => 400 + i)];
+
 @Injectable({ providedIn: 'root' })
 export class SuperadminPanelService {
   private readonly http = inject(HttpClient);
@@ -280,6 +319,13 @@ export class SuperadminPanelService {
     params = this.texto(params, 'usuario', filtro.actor);
     params = this.texto(params, 'objetivo', filtro.objetivo);
     return this.get<AuditoriaPagina>(this.auditoria, params.set('pagina', String(pagina)).set('tamanoPagina', String(tamanoPagina)));
+  }
+
+  /** Who is connected right now (odd/tasks/conectados.md T4, S7); independent of the panel query. Errors never toast. */
+  conectados(): Observable<PanelConectados> {
+    return this.http.get<PanelConectados>(`${this.panel}/conectados`, {
+      context: new HttpContext().set(EXPECTED_ERROR_STATUSES, ERRORES_CONECTADOS)
+    });
   }
 
   private get<T>(url: string, params: HttpParams): Observable<T> {
