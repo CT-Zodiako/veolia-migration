@@ -80,7 +80,10 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
             // odd/tasks/conectados.md T2 (S7): presence heartbeat of any session, superadmins included.
             "POST api/v1/auth/presencia",
             "POST api/v1/auth/setChangePass",
+            // odd/tasks/doble-factor-por-usuario.md T3 (S4, S5): per-user second factor, superadmin section only.
+            "POST api/v1/auth/superadmin/activarDobleFactor",
             "POST api/v1/auth/superadmin/desactivar",
+            "POST api/v1/auth/superadmin/desactivarDobleFactor",
             "POST api/v1/auth/superadmin/otorgar",
             "POST api/v1/auth/superadmin/reactivar",
             "POST api/v1/auth/superadmin/restablecerClave",

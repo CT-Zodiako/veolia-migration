@@ -16,6 +16,9 @@ namespace Veolia.Api.Modules.Auth.SuperAdmin;
 /// admins in Usuarios, which stays closed to superadmins.
 /// odd/tasks/doble-factor.md T5 (S7): the list carries each account's second-factor state, and a superadmin resets the
 /// second factor of another superadmin account (same T8b rule, audited, RF-F4-4 access-log event).
+/// odd/tasks/doble-factor-por-usuario.md T3 (S4, S5, S7): the list also carries <c>dobleFactor</c> (SISU_DOBLEFACTOR = 1:
+/// the login asks this user for the second factor), and only here a superadmin turns it on or off for any user but
+/// themselves (activarDobleFactor / desactivarDobleFactor); admins have no such endpoint.
 /// </summary>
 [ApiController]
 [Route("api/v1/auth/superadmin")]
@@ -25,8 +28,14 @@ public class SuperAdminController(
     ISuperAdminAuthorization superAdminAuthorization,
     IPoliticaClaveRepository politicaClaveRepository,
     ISegundoFactorService segundoFactor,
-    ILogAccesoRegistrador logAcceso) : ControllerBase
+    ILogAccesoRegistrador logAcceso,
+    SegundoFactorSesiones sesiones) : ControllerBase
 {
+    /// <summary>
+    /// Every user: <c>{ sisuId, nombre, apellido, correo, activo, superAdmin, segundoFactor, segundoFactorActivoDesde,
+    /// dobleFactor }</c>. <c>segundoFactor</c> is the enrolment state (ACTIVO | PENDIENTE | SIN_ENROLAR); <c>dobleFactor</c>
+    /// is whether the login asks for it (doble-factor-por-usuario T3).
+    /// </summary>
     [HttpGet("usuarios")]
     public async Task<IActionResult> Usuarios(CancellationToken cancellationToken)
     {
@@ -111,6 +120,57 @@ public class SuperAdminController(
         }
 
         return SegundoFactorRestablecimiento.Respuesta(resultado, SegundoFactorRestablecimiento.PropioSuperAdmin);
+    }
+
+    /// <summary>
+    /// doble-factor-por-usuario T3 (S4): body <c>{ sisuId }</c>. Sets SISU_DOBLEFACTOR = 1; the enrolment is untouched (a
+    /// user who is not enrolled goes through the forced enrolment at the next login). 200 <c>{ message }</c> (also when it
+    /// was already on, with a "ya" message and nothing written); 400 own account or missing <c>sisuId</c>; 404 unknown user;
+    /// 403 not a superadmin.
+    /// </summary>
+    [HttpPost("activarDobleFactor")]
+    public Task<IActionResult> ActivarDobleFactor(CancellationToken cancellationToken)
+        => CambiarDobleFactorAsync(activo: true, cancellationToken);
+
+    /// <summary>
+    /// doble-factor-por-usuario T3 (S4 "Se borra"): body <c>{ sisuId }</c>. Sets SISU_DOBLEFACTOR = 0 and deletes the user's
+    /// enrolment and recovery codes in the same transaction, so turning it on again forces a new QR. Same answers as
+    /// <see cref="ActivarDobleFactor"/>; an applied change also writes the SEGUNDO_FACTOR_DESACTIVADO access event.
+    /// </summary>
+    [HttpPost("desactivarDobleFactor")]
+    public Task<IActionResult> DesactivarDobleFactor(CancellationToken cancellationToken)
+        => CambiarDobleFactorAsync(activo: false, cancellationToken);
+
+    private async Task<IActionResult> CambiarDobleFactorAsync(bool activo, CancellationToken cancellationToken)
+    {
+        var (rechazo, actorSisuId, request) = await AutorizarAsync<SuperAdminCambioRequest>(r => r.sisuId, cancellationToken);
+        if (rechazo is not null)
+        {
+            return rechazo;
+        }
+
+        var objetivo = request!.sisuId!.Value;
+        var cambio = await perfilRepository.CambiarDobleFactorAsync(objetivo, activo, actorSisuId, cancellationToken);
+        if (cambio.Resultado is CuentaSuperAdminResultado.Aplicado)
+        {
+            // Native review R3-002 of T2: a proof minted while the flag was off (or a step of the deleted enrolment) must
+            // not open a session after the change.
+            sesiones.RevocarDeUsuario(objetivo);
+            if (!activo)
+            {
+                await logAcceso.RegistrarAsync(LogAccesoCliente.Registro(HttpContext, LogAccesoEventos.SegundoFactorDesactivado, LogAccesoResultados.Exitoso,
+                    null, objetivo, null, cambio.ObjetivoSuperAdmin, null), cancellationToken);
+            }
+        }
+
+        return cambio.Resultado switch
+        {
+            CuentaSuperAdminResultado.Aplicado => Ok(new { message = activo ? SuperAdminMensajes.DobleFactorActivado : SuperAdminMensajes.DobleFactorDesactivado }),
+            CuentaSuperAdminResultado.SinCambio => Ok(new { message = activo ? SuperAdminMensajes.DobleFactorYaActivo : SuperAdminMensajes.DobleFactorYaInactivo }),
+            CuentaSuperAdminResultado.UsuarioNoEncontrado => NotFound(new { message = SuperAdminMensajes.UsuarioNoEncontrado }),
+            CuentaSuperAdminResultado.MismaCuenta => BadRequest(new { message = SuperAdminMensajes.DobleFactorPropio }),
+            _ => StatusCode(StatusCodes.Status403Forbidden, new { message = SuperAdminAuthorization.NotSuperAdminMessage })
+        };
     }
 
     [HttpPost("desactivar")]

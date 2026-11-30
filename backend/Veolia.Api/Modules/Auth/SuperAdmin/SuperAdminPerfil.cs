@@ -34,9 +34,18 @@ public enum CuentaSuperAdminResultado
 /// <summary>
 /// A row of the Superadministradores list. odd/tasks/doble-factor.md T5: <see cref="SegundoFactor"/> (ACTIVO | PENDIENTE |
 /// SIN_ENROLAR) and its activation date are filled by the controller from the second-factor store.
+/// odd/tasks/doble-factor-por-usuario.md T3 (S1, S5): <see cref="DobleFactor"/> is AUGE_SISUSUARIO.SISU_DOBLEFACTOR = 1, i.e.
+/// whether the login asks this user for the second factor (decided by the superadmin).
 /// </summary>
 public sealed record UsuarioPerfil(long SisuId, string Nombre, string Apellido, string Correo, bool Activo, bool SuperAdmin,
-    string? SegundoFactor = null, DateTime? SegundoFactorActivoDesde = null);
+    string? SegundoFactor = null, DateTime? SegundoFactorActivoDesde = null, bool DobleFactor = false);
+
+/// <summary>
+/// odd/tasks/doble-factor-por-usuario.md T3: outcome of turning a user's second factor on or off (Aplicado, SinCambio,
+/// UsuarioNoEncontrado, MismaCuenta, ActorNoSuperAdmin) and whether the target is a superadmin account (type of its
+/// access-log event).
+/// </summary>
+public sealed record CambioDobleFactorResultado(CuentaSuperAdminResultado Resultado, bool ObjetivoSuperAdmin = false);
 
 /// <summary>
 /// F6 superadmin screen store (docs/requerimientos-seguridad-accesos.md §8 RF-F6-3, -5, -6): lists the
@@ -53,6 +62,15 @@ public interface ISuperAdminPerfilRepository
 
     /// <summary>T8b: deactivates (<paramref name="activo"/> false) or reactivates a superadmin account; RF-F6-5 keeps one active superadmin.</summary>
     Task<CuentaSuperAdminResultado> CambiarEstadoAsync(long objetivoSisuId, bool activo, long actorSisuId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// odd/tasks/doble-factor-por-usuario.md T3 (S4, S7): sets SISU_DOBLEFACTOR of any user (normal or superadmin account,
+    /// active or not) except the actor's own account; turning it off also deletes the user's enrolment and recovery codes in
+    /// the same transaction; audited. Implemented by <see cref="SuperAdminPerfilRepository"/>; the default only exists so
+    /// test doubles written before T3 keep compiling.
+    /// </summary>
+    Task<CambioDobleFactorResultado> CambiarDobleFactorAsync(long objetivoSisuId, bool activo, long actorSisuId, CancellationToken cancellationToken)
+        => throw new NotSupportedException($"{GetType().Name} no implementa {nameof(CambiarDobleFactorAsync)}.");
 }
 
 public static class SuperAdminMensajes
@@ -83,6 +101,13 @@ public static class SuperAdminMensajes
     public const string YaActivo = "El superadministrador ya estaba activo";
     public const string ObjetivoNoSuperAdmin = "El usuario no es superadministrador: su cuenta se administra desde Usuarios.";
     public const string MismaCuentaClave = "Para su propia cuenta use Cambiar contraseña, que pide la contraseña actual.";
+
+    // odd/tasks/doble-factor-por-usuario.md T3 (S4): per-user second factor decided on the Superadministradores screen.
+    public const string DobleFactorActivado = "Doble factor activado: se pedirá en el próximo ingreso del usuario (si no está enrolado, deberá escanear el código QR).";
+    public const string DobleFactorDesactivado = "Doble factor desactivado: se borró su enrolamiento; si se activa de nuevo deberá escanear un nuevo código QR.";
+    public const string DobleFactorYaActivo = "El usuario ya tenía el doble factor activado";
+    public const string DobleFactorYaInactivo = "El usuario ya tenía el doble factor desactivado";
+    public const string DobleFactorPropio = "No puede cambiar su propio doble factor: pídaselo a otro superadministrador.";
 }
 
 /// <summary>

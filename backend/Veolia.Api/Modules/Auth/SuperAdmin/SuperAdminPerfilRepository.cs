@@ -4,6 +4,7 @@ using Dapper;
 using Microsoft.Extensions.Logging.Abstractions;
 using Veolia.Api.Infrastructure.Data;
 using Veolia.Api.Modules.Auth.Auditoria;
+using Veolia.Api.Modules.Auth.SegundoFactor;
 using Veolia.Api.Modules.Auth.Usuarios;
 
 namespace Veolia.Api.Modules.Auth.SuperAdmin;
@@ -14,6 +15,8 @@ namespace Veolia.Api.Modules.Auth.SuperAdmin;
 /// target, decide, update the flag and last-change date, write the audit row (RF-F6-6), commit. Any
 /// rejection rolls back without writing. T8b: the password reset and deactivation/reactivation of superadmin
 /// accounts follow the same lock order and reuse the users' shared writes (<see cref="UsuarioEscritura"/>).
+/// odd/tasks/doble-factor-por-usuario.md T3: the list carries SISU_DOBLEFACTOR, and the superadmin turns it on or off
+/// (<see cref="CambiarDobleFactorAsync"/>).
 /// </summary>
 public class SuperAdminPerfilRepository(IOracleConnectionFactory connectionFactory, ILogger<SuperAdminPerfilRepository> logger) : ISuperAdminPerfilRepository
 {
@@ -23,13 +26,20 @@ public class SuperAdminPerfilRepository(IOracleConnectionFactory connectionFacto
     }
 
     private const string ListarSql = @"
-SELECT SISU_ID, SISU_NOMBRES, SISU_APELLIDOS, SISU_CORREO, SISU_ESTADO, SISU_SUPERADMIN
+SELECT SISU_ID, SISU_NOMBRES, SISU_APELLIDOS, SISU_CORREO, SISU_ESTADO, SISU_SUPERADMIN, SISU_DOBLEFACTOR
 FROM AUGE_SISUSUARIO
 ORDER BY SISU_APELLIDOS, SISU_NOMBRES, SISU_ID";
 
     private const string ObjetivoSql = "SELECT SISU_ESTADO, SISU_SUPERADMIN FROM AUGE_SISUSUARIO WHERE SISU_ID = :id FOR UPDATE";
 
     private const string UpdateSql = "UPDATE AUGE_SISUSUARIO SET SISU_SUPERADMIN = :valor, SISU_FECHA_MODIFICACION = SYSDATE WHERE SISU_ID = :id";
+
+    // doble-factor-por-usuario T3 (F8-T1-SISU_DOBLEFACTOR.sql): the target's flag, read and written on its locked row.
+    private const string ObjetivoDobleFactorSql = "SELECT SISU_SUPERADMIN, SISU_DOBLEFACTOR FROM AUGE_SISUSUARIO WHERE SISU_ID = :id FOR UPDATE";
+
+    private const string UpdateDobleFactorSql = "UPDATE AUGE_SISUSUARIO SET SISU_DOBLEFACTOR = :valor, SISU_FECHA_MODIFICACION = SYSDATE WHERE SISU_ID = :id";
+
+    private const string CampoDobleFactorExigido = "Doble factor exigido";
 
     public async Task<IReadOnlyList<UsuarioPerfil>> ListarUsuariosAsync(CancellationToken cancellationToken)
     {
@@ -44,8 +54,79 @@ ORDER BY SISU_APELLIDOS, SISU_NOMBRES, SISU_ID";
                 Convert.ToString(values["SISU_APELLIDOS"]) ?? string.Empty,
                 Convert.ToString(values["SISU_CORREO"]) ?? string.Empty,
                 values["SISU_ESTADO"] is not null && Convert.ToInt32(values["SISU_ESTADO"]) == 1,
-                values["SISU_SUPERADMIN"] is not null && Convert.ToInt32(values["SISU_SUPERADMIN"]) == 1);
+                values["SISU_SUPERADMIN"] is not null && Convert.ToInt32(values["SISU_SUPERADMIN"]) == 1,
+                DobleFactor: values["SISU_DOBLEFACTOR"] is not null && Convert.ToInt32(values["SISU_DOBLEFACTOR"]) == 1);
         }).ToList();
+    }
+
+    /// <summary>
+    /// odd/tasks/doble-factor-por-usuario.md T3 (S4, S5, S7). The own account is refused before anything is read (like the
+    /// superadmin's second-factor reset). Then one transaction: to switch off, the user's enrolment row first (the reset's
+    /// lock order, bounded wait); the active superadmins (<see cref="SuperAdminBloqueo"/>, the actor re-checked on them);
+    /// the target row. Any user may be the target (normal or superadmin account, active or not). A value already set is
+    /// SinCambio and writes nothing. Otherwise the flag and last-change date are updated, switching off also deletes the
+    /// recovery codes and the enrolment (<see cref="SegundoFactorRepository.EliminarEnrolamientoAsync"/>; the user must scan
+    /// a new QR if it is switched on again), and each change gets its audit row; commit. Rejections roll back.
+    /// </summary>
+    public async Task<CambioDobleFactorResultado> CambiarDobleFactorAsync(long objetivoSisuId, bool activo, long actorSisuId, CancellationToken cancellationToken)
+    {
+        if (objetivoSisuId == actorSisuId)
+        {
+            return new CambioDobleFactorResultado(CuentaSuperAdminResultado.MismaCuenta);
+        }
+
+        using var connection = await OpenConnectionAsync(cancellationToken);
+        using var transaction = connection.BeginTransaction();
+
+        var enrolamiento = activo ? null : await SegundoFactorRepository.BloquearEnrolamientoAsync(connection, transaction, objetivoSisuId, logger, cancellationToken);
+
+        var activos = await SuperAdminBloqueo.BloquearActivosAsync(connection, transaction, cancellationToken);
+        if (!activos.Contains(actorSisuId))
+        {
+            return new CambioDobleFactorResultado(CuentaSuperAdminResultado.ActorNoSuperAdmin);
+        }
+
+        var row = await connection.QueryFirstOrDefaultAsync(new CommandDefinition(ObjetivoDobleFactorSql, new { id = objetivoSisuId }, transaction, cancellationToken: cancellationToken));
+        if (row is null)
+        {
+            return new CambioDobleFactorResultado(CuentaSuperAdminResultado.UsuarioNoEncontrado);
+        }
+
+        var values = (IDictionary<string, object?>)row;
+        var objetivoSuperAdmin = values["SISU_SUPERADMIN"] is not null && Convert.ToInt32(values["SISU_SUPERADMIN"]) == 1;
+        var actual = values["SISU_DOBLEFACTOR"] is not null && Convert.ToInt32(values["SISU_DOBLEFACTOR"]) == 1;
+        if (actual == activo)
+        {
+            return new CambioDobleFactorResultado(CuentaSuperAdminResultado.SinCambio, objetivoSuperAdmin);
+        }
+
+        await connection.ExecuteAsync(new CommandDefinition(UpdateDobleFactorSql, new { valor = activo ? 1 : 0, id = objetivoSisuId }, transaction, cancellationToken: cancellationToken));
+        if (enrolamiento is not null)
+        {
+            await SegundoFactorRepository.EliminarEnrolamientoAsync(connection, transaction, objetivoSisuId, cancellationToken);
+        }
+
+        await AuditoriaEscritura.InsertarAsync(connection, transaction, new RegistroAuditoria(
+            activo ? AuditoriaTipos.SegundoFactorHabilitado : AuditoriaTipos.SegundoFactorDeshabilitado,
+            actorSisuId,
+            objetivoSisuId,
+            CampoDobleFactorExigido,
+            AuditoriaEscritura.SiNo(actual),
+            AuditoriaEscritura.SiNo(activo)), logger, cancellationToken);
+        if (enrolamiento is not null)
+        {
+            // Same row as the reset (RF-F3-8): the enrolment state before the delete.
+            await AuditoriaEscritura.InsertarAsync(connection, transaction, new RegistroAuditoria(
+                AuditoriaTipos.SegundoFactorRestablecido,
+                actorSisuId,
+                objetivoSisuId,
+                SegundoFactorService.CampoDobleFactor,
+                enrolamiento.Estado == SegundoFactorFila.EstadoActivo ? SegundoFactorService.ValorActivo : SegundoFactorService.ValorPendiente,
+                SegundoFactorService.ValorSinEnrolar), logger, cancellationToken);
+        }
+
+        transaction.Commit();
+        return new CambioDobleFactorResultado(CuentaSuperAdminResultado.Aplicado, objetivoSuperAdmin);
     }
 
     public async Task<CambioPerfilResultado> CambiarPerfilAsync(long objetivoSisuId, bool superAdmin, long actorSisuId, CancellationToken cancellationToken)

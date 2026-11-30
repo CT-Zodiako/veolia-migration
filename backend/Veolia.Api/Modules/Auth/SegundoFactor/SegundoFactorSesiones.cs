@@ -136,6 +136,22 @@ public sealed class SegundoFactorSesiones(IConfiguration configuration, TimeProv
         return EmitirComprobante(sisuId, id, ahora);
     }
 
+    /// <summary>
+    /// odd/tasks/doble-factor-por-usuario.md T3 (native review R3-002 of T2): drops every pending step and unspent proof of
+    /// the user, so nothing issued under the previous SISU_DOBLEFACTOR value (e.g. a flag-0 proof) or for a deleted
+    /// enrolment can still open a session. Called after the superadmin's change has committed.
+    /// </summary>
+    public void RevocarDeUsuario(long sisuId)
+    {
+        foreach (var entrada in intentos)
+        {
+            if (entrada.Value.SisuId == sisuId)
+            {
+                intentos.TryRemove(entrada);
+            }
+        }
+    }
+
     private static string NuevoIntento() => AuthJwt.EncodeBase64Url(RandomNumberGenerator.GetBytes(16));
 
     private string EmitirComprobante(long sisuId, string intento, DateTimeOffset ahora)

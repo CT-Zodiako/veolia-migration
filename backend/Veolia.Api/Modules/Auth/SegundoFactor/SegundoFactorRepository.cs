@@ -190,7 +190,16 @@ VALUES (SAUGE_CODIGORECUPERACION.NEXTVAL, :sisuId, :hash, 0, SYSTIMESTAMP)";
         return resultado;
     }
 
-    private async Task<SegundoFactorFila?> BloquearAsync(IDbConnection connection, IDbTransaction transaction, long sisuId, CancellationToken cancellationToken)
+    private Task<SegundoFactorFila?> BloquearAsync(IDbConnection connection, IDbTransaction transaction, long sisuId, CancellationToken cancellationToken)
+        => BloquearEnrolamientoAsync(connection, transaction, sisuId, logger, cancellationToken);
+
+    /// <summary>
+    /// Locks and reads the user's enrolment row in the caller's transaction (null if none), with the bounded wait of
+    /// every second-factor operation (409 <see cref="OcupadoMessage"/> past it). Also used by the superadmin's
+    /// per-user switch (odd/tasks/doble-factor-por-usuario.md T3), which keeps the same lock order: this row first.
+    /// </summary>
+    internal static async Task<SegundoFactorFila?> BloquearEnrolamientoAsync(IDbConnection connection, IDbTransaction transaction, long sisuId, ILogger logger,
+        CancellationToken cancellationToken)
     {
         try
         {
@@ -237,6 +246,16 @@ VALUES (SAUGE_CODIGORECUPERACION.NEXTVAL, :sisuId, :hash, 0, SYSTIMESTAMP)";
             valores["SEFA_INTENTOS_FALLIDOS"] is null ? 0 : Convert.ToInt32(valores["SEFA_INTENTOS_FALLIDOS"]),
             valores["SEFA_FECHA_ULTIMO_FALLO"] is null ? null : Convert.ToDateTime(valores["SEFA_FECHA_ULTIMO_FALLO"]),
             valores["SEFA_BLOQUEADO_HASTA"] is null ? null : Convert.ToDateTime(valores["SEFA_BLOQUEADO_HASTA"]));
+    }
+
+    /// <summary>
+    /// Deletes the user's recovery codes, then the enrolment row, in the caller's transaction (FK_CORE_SEFA has no
+    /// cascade: codes first). The reset (RF-F3-8) and the superadmin's switch-off (doble-factor-por-usuario T3, S4) use it.
+    /// </summary>
+    internal static async Task EliminarEnrolamientoAsync(IDbConnection connection, IDbTransaction transaction, long sisuId, CancellationToken cancellationToken)
+    {
+        await connection.ExecuteAsync(new CommandDefinition(BorrarCodigosSql, new { sisuId }, transaction, cancellationToken: cancellationToken));
+        await connection.ExecuteAsync(new CommandDefinition(BorrarSql, new { sisuId }, transaction, cancellationToken: cancellationToken));
     }
 
     private async Task<IDbConnection> AbrirAsync(CancellationToken cancellationToken)
@@ -310,12 +329,7 @@ VALUES (SAUGE_CODIGORECUPERACION.NEXTVAL, :sisuId, :hash, 0, SYSTIMESTAMP)";
             }
         }
 
-        // FK_CORE_SEFA has no cascade: codes first, then the enrolment row.
-        public async Task EliminarAsync()
-        {
-            await Ejecutar(BorrarCodigosSql, new { sisuId });
-            await Ejecutar(BorrarSql, new { sisuId });
-        }
+        public Task EliminarAsync() => EliminarEnrolamientoAsync(connection, transaction, sisuId, cancellationToken);
 
         public Task AuditarAsync(RegistroAuditoria registro) => AuditoriaEscritura.InsertarAsync(connection, transaction, registro, logger, cancellationToken);
 
