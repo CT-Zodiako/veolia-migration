@@ -48,9 +48,10 @@
 -- ============================================================
 
 SET SERVEROUTPUT ON
--- DDL_LOCK_TIMEOUT: el ALTER TABLE sobre AUGE_SISUSUARIO espera hasta
+-- DDL_LOCK_TIMEOUT: cada ALTER TABLE sobre AUGE_SISUSUARIO espera hasta
 -- 30 s a que terminen las transacciones en curso en vez de fallar de
--- inmediato (ORA-00054). Ejecutar fuera del horario laboral.
+-- inmediato (ORA-00054). Solo cubre los ALTER TABLE, no el UPDATE (ver
+-- la nota antes del UPDATE). Ejecutar fuera del horario laboral.
 WHENEVER SQLERROR EXIT SQL.SQLCODE ROLLBACK
 ALTER SESSION SET DDL_LOCK_TIMEOUT = 30;
 
@@ -97,6 +98,11 @@ FROM TARIFICADOR.AUGE_SISUSUARIO u
 WHERE u.SISU_DOBLEFACTOR = 0
   AND EXISTS (SELECT 1 FROM VEOLIA_SEG.AUGE_SEGUNDOFACTOR s WHERE s.SISU_ID = u.SISU_ID AND s.SEFA_ESTADO = 1);
 
+-- Bloqueos de fila: el UPDATE es un cambio de datos, no DDL, asi que
+-- DDL_LOCK_TIMEOUT no limita la espera del UPDATE: si un login en curso
+-- tiene bloqueada la fila de un usuario, el UPDATE espera sin error a
+-- que la libere. No interrumpirlo a la mitad: esperar a que termine y
+-- ejecutar el COMMIT. Ejecutar fuera del horario laboral.
 -- S3: los ya enrolados (segundo factor ACTIVO) siguen con doble factor.
 UPDATE TARIFICADOR.AUGE_SISUSUARIO u SET u.SISU_DOBLEFACTOR = 1
 WHERE u.SISU_DOBLEFACTOR = 0

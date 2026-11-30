@@ -21,8 +21,9 @@
 -- Reversion: ver el script principal.
 -- ============================================================
 
--- Espera hasta 30 s a que terminen las transacciones en curso sobre
--- AUGE_SISUSUARIO (si no, ORA-00054 sin cambios). Ejecutar primero, en
+-- Cada ALTER TABLE espera hasta 30 s a que terminen las transacciones
+-- en curso sobre AUGE_SISUSUARIO (si no, ORA-00054 sin cambios). No
+-- cubre el UPDATE (ver la nota antes del UPDATE). Ejecutar primero, en
 -- el mismo editor.
 ALTER SESSION SET DDL_LOCK_TIMEOUT = 30;
 
@@ -49,6 +50,11 @@ FROM TARIFICADOR.AUGE_SISUSUARIO u
 WHERE u.SISU_DOBLEFACTOR = 0
   AND EXISTS (SELECT 1 FROM VEOLIA_SEG.AUGE_SEGUNDOFACTOR s WHERE s.SISU_ID = u.SISU_ID AND s.SEFA_ESTADO = 1);
 
+-- Bloqueos de fila: el UPDATE es un cambio de datos, no DDL, asi que
+-- DDL_LOCK_TIMEOUT no limita la espera del UPDATE: si un login en curso
+-- tiene bloqueada la fila de un usuario, el UPDATE espera sin error a
+-- que la libere. No interrumpirlo a la mitad: esperar a que termine y
+-- ejecutar el COMMIT. Ejecutar fuera del horario laboral.
 -- Los ya enrolados (segundo factor ACTIVO) siguen con doble factor.
 -- Debe actualizar tantas filas como A_ACTIVAR.
 UPDATE TARIFICADOR.AUGE_SISUSUARIO u SET u.SISU_DOBLEFACTOR = 1

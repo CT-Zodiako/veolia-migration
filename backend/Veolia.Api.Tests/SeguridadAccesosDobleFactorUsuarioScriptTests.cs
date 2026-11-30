@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Veolia.Api.Modules.Auth.SegundoFactor;
 
 namespace Veolia.Api.Tests;
 
@@ -106,6 +107,50 @@ public sealed class SeguridadAccesosDobleFactorUsuarioScriptTests
         var prose = Prose(Raw(Script));
         Assert.Contains("COMMIT", prose);
         Assert.Contains("SEFA_ESTADO = 1", prose);
+    }
+
+    // T1b R3-001: the S3 predicate is the value F3 defines as "activo" (CK_SEFA_ESTADO and the SEFA_ESTADO column comment)
+    // and the one the API reads as Activo (SegundoFactorFila.EstadoActivo): a different encoding fails here.
+    [Fact]
+    public void DataStep_ActiveValue_IsTheF3AndApiDefinitionOfActivo_InBothVersions()
+    {
+        var f3 = Executable(Raw("F3-T2-SEGUNDO_FACTOR.sql"));
+        Assert.Contains("CONSTRAINT CK_SEFA_ESTADO CHECK (SEFA_ESTADO IN (0, 1))", f3);
+        var definition = Regex.Match(f3, @"COMMENT ON COLUMN VEOLIA_SEG\.AUGE_SEGUNDOFACTOR\.SEFA_ESTADO IS '(\d) = pendiente de confirmar, (\d) = activo");
+        Assert.True(definition.Success, "F3: the SEFA_ESTADO comment must define pendiente and activo");
+        Assert.Equal(SegundoFactorFila.EstadoPendiente, int.Parse(definition.Groups[1].Value));
+        Assert.Equal(SegundoFactorFila.EstadoActivo, int.Parse(definition.Groups[2].Value));
+
+        foreach (var sql in new[] { Sql(), Dbeaver() })
+        {
+            // Pre-check, UPDATE and verification 4.
+            var values = Regex.Matches(sql, @"\bSEFA_ESTADO\s*=\s*(\d+)").Select(m => int.Parse(m.Groups[1].Value)).ToList();
+            Assert.Equal(3, values.Count);
+            Assert.All(values, value => Assert.Equal(SegundoFactorFila.EstadoActivo, value));
+        }
+    }
+
+    // T1b R3-002: DDL_LOCK_TIMEOUT bounds only the ALTER TABLE; the UPDATE is DML and waits on row locks without limit.
+    [Fact]
+    public void UpdateRowLockWait_IsDocumented_InBothVersionsAndTheReadme()
+    {
+        foreach (var prose in new[] { Prose(Raw(Script)), Prose(RawDbeaver()) })
+        {
+            Assert.Contains("DDL_LOCK_TIMEOUT no limita la espera del UPDATE", prose);
+            Assert.Contains("login en curso", prose);
+            Assert.Contains("No interrumpirlo a la mitad", prose);
+        }
+
+        var readme = Raw("README.md");
+        var general = Assert.Single(readme.Split('\n'), line => line.StartsWith("- Se recomienda ejecutarlos fuera del horario laboral", StringComparison.Ordinal));
+        Assert.Contains("sus `ALTER TABLE` esperan hasta 30 segundos", general);
+        Assert.Contains("`DDL_LOCK_TIMEOUT` no limita la espera del `UPDATE` de `F8-T1-SISU_DOBLEFACTOR.sql`", general);
+        Assert.Contains("login en curso", general);
+
+        var step = Section(readme, "## Orden de ejecución");
+        step = step[step.IndexOf($"13. `{Script}`", StringComparison.Ordinal)..];
+        Assert.DoesNotContain("Fuera del horario laboral (`DDL_LOCK_TIMEOUT = 30`, ORA-00054).", step);
+        Assert.Contains("no lo interrumpa a la mitad", step);
     }
 
     // The column lives in TARIFICADOR's own table: no grant, no synonym.
