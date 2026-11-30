@@ -139,6 +139,47 @@ describe('AuthService second-factor login contract', () => {
     expect(r).toEqual({ sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }], segundoFactor: null });
   });
 
+  // odd/tasks/doble-factor-por-usuario.md T4a (S6, T2 contract L6): a user without second factor gets a proof
+  // minted by the server after the password check; it is handed to the screen as is.
+  it('returns the server-minted proof when the user has no second factor (requerido: false)', () => {
+    const { service, backend } = setupConInterceptor();
+    let r: unknown;
+    service.validateCredentials('ana@veolia.com', 'x').subscribe(v => (r = v));
+    backend.expectOne(`${base}/validate-credentials`).flush({
+      sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }],
+      segundoFactor: { requerido: false, segundoFactorToken: 'prueba-servidor', expiraEnSegundos: 300 }
+    });
+    expect(r).toEqual({
+      sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }],
+      segundoFactor: { requerido: false, segundoFactorToken: 'prueba-servidor', expiraEnSegundos: 300 }
+    });
+  });
+
+  it('keeps the pending step of a user with second factor (requerido: true) unchanged', () => {
+    const { service, backend } = setupConInterceptor();
+    let r: unknown;
+    service.validateCredentials('ana@veolia.com', 'x').subscribe(v => (r = v));
+    const paso = { requerido: true, token: 'paso', estado: 'SIN_ENROLAR', requiereEnrolamiento: true, expiraEnSegundos: 300 };
+    backend.expectOne(`${base}/validate-credentials`).flush({ sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }], segundoFactor: paso });
+    expect(r).toEqual({ sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }], segundoFactor: paso });
+  });
+
+  it('reports a missing or invalid second factor as null (no proof, or an object without segundoFactor)', () => {
+    const respuestas = [
+      { sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }] },
+      { sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }], segundoFactor: { requerido: false, expiraEnSegundos: 300 } },
+      { sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }], segundoFactor: { requerido: false, segundoFactorToken: '', expiraEnSegundos: 300 } },
+      { sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }], segundoFactor: { requerido: true, segundoFactorToken: 'prueba', expiraEnSegundos: 300 } }
+    ];
+    const { service, backend } = setupConInterceptor();
+    for (const respuesta of respuestas) {
+      let r: unknown;
+      service.validateCredentials('ana@veolia.com', 'x').subscribe(v => (r = v));
+      backend.expectOne(`${base}/validate-credentials`).flush(respuesta);
+      expect(r).toEqual({ sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }], segundoFactor: null });
+    }
+  });
+
   it('sends the proof in POST login', () => {
     const { service, backend } = setupConInterceptor();
     service.login({ correo: 'ana@veolia.com', pass: 'x', idSistema: 1, segundoFactorToken: 'prueba' }).subscribe();

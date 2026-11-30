@@ -49,6 +49,8 @@ export class LoginComponent implements OnDestroy {
   private comprobante: string | null = null;
   private pantallaSf: PantallaSegundoFactor | null = null;
   enrolFlow = false;
+  /** doble-factor-por-usuario S6: the user has the second factor off, so there is no step 3. */
+  private sinSegundoFactor = false;
   enPaso: PasoEnrolamiento = 1;
   claveManual = '';
   qrPath = '';
@@ -105,7 +107,7 @@ export class LoginComponent implements OnDestroy {
   }
 
   get totalPasos(): number {
-    return this.enrolFlow ? 5 : 4;
+    return this.enrolFlow ? 5 : this.sinSegundoFactor ? 3 : 4;
   }
 
   get bloqueado(): boolean {
@@ -233,6 +235,10 @@ export class LoginComponent implements OnDestroy {
           } else if (!segundoFactor) {
             this.credentialsValidated = false;
             this.error = 'No se pudo iniciar la verificación en dos pasos. Intentá de nuevo.';
+          } else if (segundoFactor.requerido === false) {
+            // doble-factor-por-usuario T4a (S6): second factor off; the server proof goes straight to login.
+            this.sinSegundoFactor = true;
+            this.irSistemas(segundoFactor.segundoFactorToken, null);
           } else {
             this.iniciarSegundoFactor(segundoFactor);
           }
@@ -602,6 +608,7 @@ export class LoginComponent implements OnDestroy {
     this.comprobante = null;
     this.pantallaSf = null;
     this.enrolFlow = false;
+    this.sinSegundoFactor = false;
     this.enPaso = 1;
     this.claveManual = '';
     this.qrPath = '';

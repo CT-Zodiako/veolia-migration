@@ -586,6 +586,66 @@ describe('LoginComponent (legacy views/Auth/Login.vue)', () => {
     });
   });
 
+  // odd/tasks/doble-factor-por-usuario.md T4a (S6): with the second factor off for the user, the password leads
+  // straight to the system step; login carries the proof the server minted after checking the password.
+  describe('second factor off for this user (doble-factor-por-usuario S6)', () => {
+    const SIN_SF = { requerido: false, segundoFactorToken: 'prueba-servidor', expiraEnSegundos: 300 };
+    const sinSegundoFactor = (overrides: Record<string, unknown> = {}) =>
+      validated({ validateCredentials: vi.fn(() => of({ sistemas: SISTEMAS, segundoFactor: SIN_SF })), ...overrides });
+
+    it('skips the code step and the enrolment and shows the system step (step 3 of 3)', () => {
+      const { component, el, segundoFactor } = sinSegundoFactor();
+      expect(component.pantalla).toBe('sistema');
+      expect(otpInputs(el)).toHaveLength(0);
+      expect(el.querySelector('#login-codigo-title, #login-enrol-title')).toBeNull();
+      expect(texto(el, '.login-count')).toBe('Paso 3 de 3');
+      expect(texto(el, '.step-num')).toBe('3 Destino');
+      expect(el.querySelector('.login-note')).toBeNull();
+      const labels = Array.from(el.querySelectorAll('.system-options .system-option-name')).map(b => b.textContent?.trim());
+      expect(labels).toEqual(['VEO-Regulator', 'SUI853']);
+      expect(segundoFactor.verificar).not.toHaveBeenCalled();
+      expect(segundoFactor.iniciarEnrolamiento).not.toHaveBeenCalled();
+    });
+
+    it('logs in with the server proof', () => {
+      const { component, authService, router } = sinSegundoFactor();
+      component.selectSistema(3);
+      expect(authService.login).toHaveBeenCalledWith({ correo: 'ana@veolia.com', pass: 'secreta', idSistema: 3, segundoFactorToken: 'prueba-servidor' });
+      expect(router.navigate).toHaveBeenCalledWith(['/']);
+    });
+
+    it('an expired server proof (login 401 SEGUNDO_FACTOR_REQUERIDO) returns to the password with the server message', () => {
+      const message = 'Complete la verificación en dos pasos para iniciar sesión.';
+      const { component, fixture, el, router } = sinSegundoFactor({
+        login: vi.fn(() => httpError(401, { status: 401, message, codigo: 'SEGUNDO_FACTOR_REQUERIDO' }))
+      });
+      component.selectSistema(1);
+      fixture.detectChanges();
+      expect(component.step).toBe(2);
+      expect(component.password).toBe('');
+      expect(texto(el, '.error-message')).toBe(message);
+      expect(router.navigate).not.toHaveBeenCalled();
+    });
+
+    it('keeps the code step when the second factor is on (requerido: true)', () => {
+      const { component, el, authService } = validated({
+        validateCredentials: vi.fn(() => of({ sistemas: SISTEMAS, segundoFactor: { requerido: true, ...PASO_ACTIVO } }))
+      });
+      expect(component.pantalla).toBe('codigo');
+      expect(texto(el, '.login-count')).toBe('Paso 3 de 4');
+      component.selectSistema(1);
+      expect(authService.login).not.toHaveBeenCalled();
+    });
+
+    it('editing the password drops the server proof', () => {
+      const { component, authService } = sinSegundoFactor();
+      component.onPasswordChange();
+      component.selectSistema(1);
+      expect(component.step).toBe(2);
+      expect(authService.login).not.toHaveBeenCalled();
+    });
+  });
+
   describe('second factor — forced enrolment (S3)', () => {
     it('starts the enrolment right after the password (step 3 of 5) and suggests neutral authenticator apps', () => {
       const { component, el, segundoFactor } = enrolando();

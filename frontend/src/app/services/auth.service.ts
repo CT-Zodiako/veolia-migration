@@ -14,10 +14,20 @@ export interface LoginRequest {
   segundoFactorToken?: string;
 }
 
-/** validate-credentials (T4): the systems plus the pending second-factor step; null when the API sent none. */
+/**
+ * odd/tasks/doble-factor-por-usuario.md T2/T4a (S6): second factor off for the user; the server minted this
+ * single-use proof after checking the password, and it goes straight to POST login.
+ */
+export interface SinSegundoFactor {
+  requerido: false;
+  segundoFactorToken: string;
+  expiraEnSegundos: number;
+}
+
+/** validate-credentials (T4): the systems plus the pending second-factor step (or the proof when it is off); null when the API sent none. */
 export interface ValidacionCredenciales {
   sistemas: Sistema[];
-  segundoFactor: PasoSegundoFactor | null;
+  segundoFactor: (PasoSegundoFactor & { requerido?: true }) | SinSegundoFactor | null;
 }
 
 export interface LoginResponse {
@@ -151,13 +161,17 @@ export class AuthService {
   }
 
   validateCredentials(correo: string, pass: string): Observable<ValidacionCredenciales> {
-    type Respuesta = Sistema[] | { sistemas?: Sistema[]; data?: Sistema[]; segundoFactor?: PasoSegundoFactor | null };
+    type Paso = Partial<PasoSegundoFactor> & { requerido?: boolean; segundoFactorToken?: string };
+    type Respuesta = Sistema[] | { sistemas?: Sistema[]; data?: Sistema[]; segundoFactor?: Paso | null };
     return this.http.post<Respuesta>(`${this.baseUrl}/validate-credentials`, { correo, pass }).pipe(
       map(response => {
         if (Array.isArray(response)) return { sistemas: response, segundoFactor: null };
         const sistemas = Array.isArray(response?.sistemas) ? response.sistemas : (Array.isArray(response?.data) ? response.data : []);
         const paso = response?.segundoFactor;
-        return { sistemas, segundoFactor: paso && typeof paso.token === 'string' && paso.token ? paso : null };
+        if (paso?.requerido === false) {
+          return { sistemas, segundoFactor: typeof paso.segundoFactorToken === 'string' && paso.segundoFactorToken ? paso as SinSegundoFactor : null };
+        }
+        return { sistemas, segundoFactor: paso && typeof paso.token === 'string' && paso.token ? paso as PasoSegundoFactor & { requerido?: true } : null };
       })
     );
   }
