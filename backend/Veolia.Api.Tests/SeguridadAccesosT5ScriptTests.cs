@@ -27,10 +27,11 @@ public sealed class SeguridadAccesosT5ScriptTests
     private const string Menu205Desactivar = "F2-T9-MENU_205_DESACTIVAR.sql"; // T9 (S2, S6): optional, deactivates menu 205.
     private const string SegundoFactor = "F3-T2-SEGUNDO_FACTOR.sql"; // odd/tasks/doble-factor.md T2: 2FA tables in VEOLIA_SEG.
     private const string ApiKeys = "F7-T2-APIKEYS.sql"; // odd/tasks/apikeys.md T2: API keys shared with APItarifasOCI.
+    private const string DobleFactorUsuario = "F8-T1-SISU_DOBLEFACTOR.sql"; // odd/tasks/doble-factor-por-usuario.md T1: per-user 2FA flag.
     private const string RevokeNoteHeading = "## Opcional: retirar privilegios del usuario administrador";
     private const string AdminUser = "TARIFICADOR_ADMIN";
 
-    private static readonly string[] AllScripts = [F0, SuperAdmin, Seed, Politica, Menu, LogAcceso, Purga, Fechas, Auditoria, Roles, MenuRoles, Menu205Desactivar, SegundoFactor, ApiKeys];
+    private static readonly string[] AllScripts = [F0, SuperAdmin, Seed, Politica, Menu, LogAcceso, Purga, Fechas, Auditoria, Roles, MenuRoles, Menu205Desactivar, SegundoFactor, ApiKeys, DobleFactorUsuario];
 
     public static TheoryData<string> Scripts() => new(AllScripts);
 
@@ -74,7 +75,7 @@ public sealed class SeguridadAccesosT5ScriptTests
         .ToHashSet();
 
     [Fact]
-    public void F0SchemaScript_IsBack_AndOnlyTheFourteenScriptsExist()
+    public void F0SchemaScript_IsBack_AndOnlyTheFifteenScriptsExist()
     {
         Assert.True(File.Exists(Path.Combine(Folder, F0)), $"{F0} missing");
         Assert.Equal(
@@ -355,7 +356,7 @@ public sealed class SeguridadAccesosT5ScriptTests
             ["SELECT ON VEOLIA_SEG.SAUGE_APIKEY TO TARIFICADOR", "SELECT, INSERT ON VEOLIA_SEG.AUGE_APIKEY TO TARIFICADOR"],
             Grants(ApiKeys).OrderBy(grant => grant, StringComparer.Ordinal));
 
-        foreach (var name in new[] { F0, SuperAdmin, Seed, Menu, Purga, Fechas, MenuRoles, Menu205Desactivar })
+        foreach (var name in new[] { F0, SuperAdmin, Seed, Menu, Purga, Fechas, MenuRoles, Menu205Desactivar, DobleFactorUsuario })
         {
             Assert.Empty(Grants(name));
         }
@@ -394,7 +395,7 @@ public sealed class SeguridadAccesosT5ScriptTests
             ["TARIFICADOR.AUGE_APIKEY FOR VEOLIA_SEG.AUGE_APIKEY", "TARIFICADOR.SAUGE_APIKEY FOR VEOLIA_SEG.SAUGE_APIKEY"],
             Synonyms(ApiKeys).OrderBy(synonym => synonym, StringComparer.Ordinal));
 
-        foreach (var name in new[] { F0, SuperAdmin, Seed, Menu, Purga, Fechas, MenuRoles, Menu205Desactivar })
+        foreach (var name in new[] { F0, SuperAdmin, Seed, Menu, Purga, Fechas, MenuRoles, Menu205Desactivar, DobleFactorUsuario })
         {
             Assert.Empty(Synonyms(name));
         }
