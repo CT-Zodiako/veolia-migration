@@ -461,7 +461,7 @@ describe('UsuariosComponent', () => {
     const sinFactor = render({ estadosSegundoFactor: () => of([]) });
     expect(botonesSegundoFactor(sinFactor.fixture).every((b) => b?.disabled)).toBe(true);
     expect(sinFactor.component.motivoSinRestablecer(sinFactor.component.usuarios[0]))
-      .toBe('Sin doble factor activo ni pendiente: se le pedirá activarlo en su próximo ingreso.');
+      .toBe('Sin doble factor activo ni pendiente: no hay nada que restablecer. Si un superadministrador le exige el doble factor, se le pedirá activarlo en su próximo ingreso.');
   }, RENDER_TIMEOUT);
 
   it('has no reset action on protected (superadmin) rows', () => {

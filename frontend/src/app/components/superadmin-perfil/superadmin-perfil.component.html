@@ -44,7 +44,7 @@
               <span class="perfil" [class.perfil-activo]="usuario.superAdmin">{{ usuario.superAdmin ? 'Sí' : 'No' }}</span>
             </td>
             <td class="segundo-factor-cell">
-              <span class="dfa-exigido" [class.dfa-exigido-si]="usuario.dobleFactor">{{ usuario.dobleFactor ? 'Exigido' : 'No exigido' }}</span>
+              <span class="dfa-exigido" [class.dfa-exigido-si]="usuario.dobleFactor === true">{{ etiquetaDobleFactorExigido(usuario) }}</span>
               ·
               @if (etiquetaSegundoFactor(usuario); as dfa) {
                 <span class="dfa" [ngClass]="'dfa-' + dfa.clase">{{ dfa.texto }}</span>
@@ -58,7 +58,7 @@
               <p-button *ngIf="!usuario.superAdmin" class="accion-otorgar" icon="pi pi-user-plus" severity="success" size="small"
                 [pTooltip]="usuario.activo ? 'Otorgar perfil' : 'Solo se otorga a usuarios activos'"
                 [disabled]="procesando || !usuario.activo" (onClick)="otorgar(usuario)"></p-button>
-              <span class="accion-doble-factor" [pTooltip]="motivoSinCambiarDobleFactor(usuario) ?? (usuario.dobleFactor ? 'Desactivar doble factor' : 'Activar doble factor')">
+              <span class="accion-doble-factor" [pTooltip]="motivoSinCambiarDobleFactor(usuario) ?? accionDobleFactor(usuario)">
                 <p-button [icon]="usuario.dobleFactor ? 'pi pi-lock-open' : 'pi pi-lock'" [severity]="usuario.dobleFactor ? 'danger' : 'success'"
                   size="small" [outlined]="true" [ariaLabel]="etiquetaAccionDobleFactor(usuario)"
                   [disabled]="procesando || !!motivoSinCambiarDobleFactor(usuario)"

@@ -27,7 +27,10 @@ export interface UsuarioPerfil {
   segundoFactor?: EstadoSegundoFactor | null;
   /** AAAA-MM-DDTHH:mm:ss of the activation; null while pending or not enrolled. */
   segundoFactorActivoDesde?: string | null;
-  /** SISU_DOBLEFACTOR = 1: the login asks this user for the second factor (decided by a superadmin; off by default). */
+  /**
+   * SISU_DOBLEFACTOR = 1: the login asks this user for the second factor (decided by a superadmin; off by default).
+   * Missing = unknown: the screen shows "—" and does not offer the on/off action.
+   */
   dobleFactor?: boolean;
 }
 

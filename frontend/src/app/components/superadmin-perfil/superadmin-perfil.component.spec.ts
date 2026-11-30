@@ -371,7 +371,7 @@ describe('SuperAdminPerfilComponent', () => {
     expect([propia?.disabled, activa?.disabled, pendiente?.disabled, sinFactor?.disabled]).toEqual([true, false, false, true]);
     expect(normal).toBeNull();
     expect(component.motivoSinRestablecer(CON_FACTOR[0])).toBe('No puede restablecer su propio doble factor: pídaselo a otro superadministrador.');
-    expect(component.motivoSinRestablecer(CON_FACTOR[3])).toBe('Sin doble factor activo ni pendiente: se le pedirá activarlo en su próximo ingreso.');
+    expect(component.motivoSinRestablecer(CON_FACTOR[3])).toBe('Sin doble factor activo ni pendiente: no hay nada que restablecer. Si un superadministrador le exige el doble factor, se le pedirá activarlo en su próximo ingreso.');
     expect(component.motivoSinRestablecer(CON_FACTOR[1])).toBeNull();
     expect(activa?.getAttribute('aria-label')).toBe('Restablecer doble factor de Sol Admin');
   });
@@ -506,6 +506,26 @@ describe('SuperAdminPerfilComponent', () => {
       expect(component.exito).toBe('');
       expect(component.accesoDenegado).toBe(false);
       expect(perfil.listar).toHaveBeenCalledTimes(1);
+    });
+
+    // T6 (review R2-001/R3-002): a row without `dobleFactor` is unknown, never "No exigido": the column shows "—" and the
+    // padlock is disabled with the reason (fail-closed), so nothing is turned on or off from a guess.
+    it('shows an unknown required state and disables the padlock when the server does not send dobleFactor', () => {
+      const { dobleFactor: _omitido, ...sinFlag } = CON_FACTOR[1];
+      const lista = [CON_FACTOR[0], sinFlag, CON_FACTOR[4]];
+      const { component, perfil, confirmation, celdas, toggles } = setupToggle({ listar: vi.fn(() => of(lista.map((u) => ({ ...u })))) });
+
+      expect(celdas()[1]).toBe('— · Activo desde 20/11/2026');
+      expect(toggles()[1]).toEqual({ disabled: true, etiqueta: 'Cambiar doble factor (no disponible: Estado del doble factor no disponible)', icono: 'lock' });
+      expect(component.motivoSinCambiarDobleFactor(sinFlag)).toBe('Estado del doble factor no disponible');
+      expect(celdas()[2]).toBe('Exigido · Activo desde 19/11/2026');
+      expect(toggles()[2]?.disabled).toBe(false);
+
+      component.cambiarDobleFactor(sinFlag);
+
+      expect(confirmation.confirm).not.toHaveBeenCalled();
+      expect(perfil.activarDobleFactor).not.toHaveBeenCalled();
+      expect(perfil.desactivarDobleFactor).not.toHaveBeenCalled();
     });
 
     it('shows the access denial when the server answers 403', () => {

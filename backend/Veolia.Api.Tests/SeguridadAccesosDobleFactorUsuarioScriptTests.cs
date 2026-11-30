@@ -276,7 +276,11 @@ public sealed class SeguridadAccesosDobleFactorUsuarioScriptTests
 
         var scripts = Subsection(guide, "### 3. Oracle scripts on the production database");
         Assert.Contains("- Without the F8 column `SISU_DOBLEFACTOR`, every login fails (ORA-00904): the API reads it on every login.", scripts);
-        Assert.True(scripts.IndexOf("| 13 |", StringComparison.Ordinal) > scripts.IndexOf("| 12 |", StringComparison.Ordinal), "F8 is row 13, after row 12");
+        var row12 = scripts.IndexOf("| 12 |", StringComparison.Ordinal);
+        var row13 = scripts.IndexOf("| 13 |", StringComparison.Ordinal);
+        Assert.True(row12 >= 0, "section 3: missing row 12");
+        Assert.True(row13 >= 0, "section 3: missing row 13");
+        Assert.True(row13 > row12, "F8 is row 13, after row 12");
 
         var after = Subsection(guide, "### 6. After the deployment: checks and rollback");
         Assert.Contains("Never revert F8 (drop `SISU_DOBLEFACTOR`) while the API of this release is live: every login would fail (ORA-00904). Roll back the API and frontend first.", after);

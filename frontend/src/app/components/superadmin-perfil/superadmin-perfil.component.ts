@@ -26,11 +26,11 @@ const MOTIVO_PROPIO_DOBLE_FACTOR = 'No puede cambiar su propio doble factor: pí
  * T8b (S1, S4, S6; L57 "Desde Superadministradores"): on the other superadmin accounts, "Restablecer contraseña"
  * (dialog with the active F2 policy hints and strength, client validation, server message) and "Desactivar" /
  * "Reactivar" after a confirmation. The own account keeps Cambiar contraseña; normal accounts stay in Usuarios.
- * odd/tasks/doble-factor.md T5/T6 (S7, S8 artboard 03 section d): "Doble factor" column on the superadmin accounts and
- * "Restablecer doble factor" on the other superadmin accounts with an active or pending second factor (own row: disabled
- * with the reason); normal accounts are managed by the admins in Usuarios.
+ * odd/tasks/doble-factor.md T5/T6 (S7, S8 artboard 03 section d): "Restablecer doble factor" on the other superadmin
+ * accounts with an active or pending second factor (own row: disabled with the reason); the second factor of normal
+ * accounts is reset by the admins in Usuarios.
  * odd/tasks/doble-factor-por-usuario.md T4b (S4, S5): the "Doble factor" column of every user says whether the login asks
- * for it ("Exigido" / "No exigido") and its enrolment state; a superadmin turns it on or off for any user but themselves
+ * for it ("Exigido" / "No exigido"; "—" when the server did not send it) and its enrolment state; a superadmin turns it on or off for any user but themselves
  * (own row disabled with the reason) after a confirmation; turning it off deletes the enrolment on the server. Only here:
  * the admins' Usuarios screen has no such action.
  */
@@ -200,7 +200,7 @@ export class SuperAdminPerfilComponent implements OnInit {
       rejectLabel: 'Cancelar',
       acceptButtonStyleClass: 'p-button-danger',
       rejectButtonStyleClass: 'p-button-secondary p-button-text',
-      accept: () => this.aplicar(this.perfilService.desactivar(usuario.sisuId), false, 'No se pudo desactivar la cuenta')
+      accept: () => this.aplicar(this.perfilService.desactivar(usuario.sisuId), /* propioRetiro */ false, 'No se pudo desactivar la cuenta')
     });
   }
 
@@ -213,7 +213,7 @@ export class SuperAdminPerfilComponent implements OnInit {
       rejectLabel: 'Cancelar',
       acceptButtonStyleClass: 'p-button-success',
       rejectButtonStyleClass: 'p-button-secondary p-button-text',
-      accept: () => this.aplicar(this.perfilService.reactivar(usuario.sisuId), false, 'No se pudo reactivar la cuenta')
+      accept: () => this.aplicar(this.perfilService.reactivar(usuario.sisuId), /* propioRetiro */ false, 'No se pudo reactivar la cuenta')
     });
   }
 
@@ -249,17 +249,33 @@ export class SuperAdminPerfilComponent implements OnInit {
       rejectLabel: 'Cancelar',
       acceptButtonStyleClass: 'p-button-warn',
       rejectButtonStyleClass: 'p-button-secondary p-button-text',
-      accept: () => this.aplicar(this.perfilService.restablecerSegundoFactor(usuario.sisuId), false, 'No se pudo restablecer el doble factor')
+      accept: () => this.aplicar(this.perfilService.restablecerSegundoFactor(usuario.sisuId), /* propioRetiro */ false, 'No se pudo restablecer el doble factor')
     });
   }
 
-  /** doble-factor-por-usuario T4b: why the on/off action is not offered (own account, refused by the server); null when it is. */
+  /** doble-factor-por-usuario T4b/T6: "Exigido" / "No exigido", or "—" when the server did not send the flag (unknown). */
+  etiquetaDobleFactorExigido(usuario: UsuarioPerfil): string {
+    if (typeof usuario.dobleFactor !== 'boolean') return '—';
+    return usuario.dobleFactor ? 'Exigido' : 'No exigido';
+  }
+
+  /**
+   * doble-factor-por-usuario T4b/T6: why the on/off action is not offered (own account, which the server also refuses; unknown
+   * flag, fail-closed); null when it is.
+   */
   motivoSinCambiarDobleFactor(usuario: UsuarioPerfil): string | null {
-    return usuario.sisuId === this.authService.sisuIdSesion() ? MOTIVO_PROPIO_DOBLE_FACTOR : null;
+    if (usuario.sisuId === this.authService.sisuIdSesion()) return MOTIVO_PROPIO_DOBLE_FACTOR;
+    return typeof usuario.dobleFactor === 'boolean' ? null : MOTIVO_NO_DISPONIBLE;
+  }
+
+  /** T6 (R2-004): the on/off action name, shared by the tooltip and the aria-label. */
+  accionDobleFactor(usuario: UsuarioPerfil): string {
+    if (typeof usuario.dobleFactor !== 'boolean') return 'Cambiar doble factor';
+    return usuario.dobleFactor ? 'Desactivar doble factor' : 'Activar doble factor';
   }
 
   etiquetaAccionDobleFactor(usuario: UsuarioPerfil): string {
-    const accion = usuario.dobleFactor ? 'Desactivar doble factor' : 'Activar doble factor';
+    const accion = this.accionDobleFactor(usuario);
     const motivo = this.motivoSinCambiarDobleFactor(usuario);
     return motivo ? `${accion} (no disponible: ${motivo})` : `${accion} de ${usuario.nombre} ${usuario.apellido}`;
   }
@@ -281,7 +297,7 @@ export class SuperAdminPerfilComponent implements OnInit {
         rejectLabel: 'Cancelar',
         acceptButtonStyleClass: 'p-button-danger',
         rejectButtonStyleClass: 'p-button-secondary p-button-text',
-        accept: () => this.aplicar(this.perfilService.desactivarDobleFactor(usuario.sisuId), false, 'No se pudo desactivar el doble factor')
+        accept: () => this.aplicar(this.perfilService.desactivarDobleFactor(usuario.sisuId), /* propioRetiro */ false, 'No se pudo desactivar el doble factor')
       });
       return;
     }
@@ -295,7 +311,7 @@ export class SuperAdminPerfilComponent implements OnInit {
       rejectLabel: 'Cancelar',
       acceptButtonStyleClass: 'p-button-success',
       rejectButtonStyleClass: 'p-button-secondary p-button-text',
-      accept: () => this.aplicar(this.perfilService.activarDobleFactor(usuario.sisuId), false, 'No se pudo activar el doble factor')
+      accept: () => this.aplicar(this.perfilService.activarDobleFactor(usuario.sisuId), /* propioRetiro */ false, 'No se pudo activar el doble factor')
     });
   }
 
