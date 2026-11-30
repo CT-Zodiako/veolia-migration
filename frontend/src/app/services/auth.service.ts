@@ -16,15 +16,19 @@ export interface LoginRequest {
 
 /**
  * odd/tasks/doble-factor-por-usuario.md T2/T4a (S6): second factor off for the user; the server minted this
- * single-use proof after checking the password, and it goes straight to POST login.
+ * single-use proof after checking the password, and it goes straight to POST login. Only the token is required and
+ * kept: the server enforces its expiry, so the screen never reads the `expiraEnSegundos` the API also sends.
  */
 export interface SinSegundoFactor {
   requerido: false;
   segundoFactorToken: string;
-  expiraEnSegundos: number;
 }
 
-/** validate-credentials (T4): the systems plus the pending second-factor step (or the proof when it is off); null when the API sent none. */
+/**
+ * validate-credentials (T4): the systems plus the pending second-factor step (or the proof when it is off).
+ * `segundoFactor` is null when the API sent none or sent one that cannot be used (a step without its token, or
+ * `requerido: false` without a proof); the login screen then refuses to continue.
+ */
 export interface ValidacionCredenciales {
   sistemas: Sistema[];
   segundoFactor: (PasoSegundoFactor & { requerido?: true }) | SinSegundoFactor | null;
@@ -169,7 +173,8 @@ export class AuthService {
         const sistemas = Array.isArray(response?.sistemas) ? response.sistemas : (Array.isArray(response?.data) ? response.data : []);
         const paso = response?.segundoFactor;
         if (paso?.requerido === false) {
-          return { sistemas, segundoFactor: typeof paso.segundoFactorToken === 'string' && paso.segundoFactorToken ? paso as SinSegundoFactor : null };
+          const segundoFactorToken = paso.segundoFactorToken;
+          return { sistemas, segundoFactor: typeof segundoFactorToken === 'string' && segundoFactorToken ? { requerido: false, segundoFactorToken } : null };
         }
         return { sistemas, segundoFactor: paso && typeof paso.token === 'string' && paso.token ? paso as PasoSegundoFactor & { requerido?: true } : null };
       })

@@ -43,7 +43,7 @@ Smoke tests use local HTTP, not the public load balancer or Oracle database. Pro
 
 ## Release seguridad: prerequisites before merging to main
 
-Merging the `seguridad` branch into `main` deploys, in one workflow run, the security release: superadmin profile, password policy, access logs, audit, roles, mandatory two-factor authentication (TOTP), API keys for APItarifasOCI, and "Conectados ahora" (specs: `odd/tasks/seguridad.md`, `odd/tasks/doble-factor.md`, `odd/tasks/roles.md`, `odd/tasks/apikeys.md`, `odd/tasks/conectados.md`). Complete steps 1–3 **before** merging and step 4 when you merge. Without step 1 the new API does not start. Without step 3 the new API cannot complete logins or save user changes. Values in `<angle brackets>` are server facts that this repository does not record; fill them in before the release.
+Merging the `seguridad` branch into `main` deploys, in one workflow run, the security release: superadmin profile, password policy, access logs, audit, roles, two-factor authentication (TOTP) decided per user by a superadmin, API keys for APItarifasOCI, and "Conectados ahora" (specs: `odd/tasks/seguridad.md`, `odd/tasks/doble-factor.md`, `odd/tasks/doble-factor-por-usuario.md`, `odd/tasks/roles.md`, `odd/tasks/apikeys.md`, `odd/tasks/conectados.md`). Complete steps 1–3 **before** merging and step 4 when you merge. Without step 1 the new API does not start. Without step 3 the new API cannot complete logins or save user changes. Values in `<angle brackets>` are server facts that this repository does not record; fill them in before the release.
 
 ### 1. Server configuration
 
@@ -113,7 +113,7 @@ Import-Module WebAdministration
 The scripts and their full instructions are in [`backend/Veolia.Api/Database/SeguridadAccesos/README.md`](../backend/Veolia.Api/Database/SeguridadAccesos/README.md) (in Spanish), with expected errors and verification queries. Run them on `<PRODUCTION_DB_SERVICE>` before the merge: the new code reads these tables at login and on every user change.
 
 - Without `SISU_SUPERADMIN` readable, the superadmin check fails closed and the normal API answers 503.
-- Without the F3 tables, nobody can pass the mandatory two-factor step.
+- Without the F3 tables, no user with two-factor on can pass the two-factor step, and F8 stops before any change.
 - Without the F8 column `SISU_DOBLEFACTOR`, every login fails (ORA-00904): the API reads it on every login.
 - Without the F5 scripts, every user, assignment or policy change fails without being applied.
 
@@ -154,10 +154,11 @@ Not before the merge:
 
 Run the scripts close to the merge. From script 4 (menu 205) and script 9 (menu 206) on, the current production frontend may already list the new menu items for admins until the new frontend is deployed.
 
-### 4. Merge: backend and frontend together, mandatory two-factor
+### 4. Merge: backend and frontend together, two-factor per user
 
 - Merge only after steps 1–3. The workflow deploys the API and the frontend in the same run. Never deploy only one of them: the current frontend cannot log in against the new two-factor login API. For a manual deployment, deploy the whole artifact (`api/` and `frontend/`).
-- **Every user** (normal users, admins and superadmins) must enroll in two-factor authentication at their **next login**: after a correct password, and before getting a session. No device is remembered, so every login asks for a code. **Tell users before the release** (`<release date/time and channel>`):
+- Two-factor is decided **per user** by a superadmin in **Superadministradores** ("Doble factor" column), and it is off by default. After F8, only the users whose two-factor was already active keep it on; everyone else signs in with the password only, with no enrolment. Nobody can change their own two-factor: another superadmin does it.
+- A user with two-factor on who is not enrolled must enroll at the **next login**: after a correct password, and before getting a session. No device is remembered, so every login asks for a code. Turning it off deletes the user's enrolment and recovery codes; turning it on again means scanning a new QR code. **Tell those users before turning it on** (`<release date/time and channel>`):
   - Install an authenticator app on the phone: Google Authenticator, Microsoft Authenticator or any TOTP app.
   - At login, scan the QR code (or type the key), then enter the first code.
   - Store the **10 recovery codes** shown once. Each one works only once.
@@ -180,12 +181,13 @@ Run the scripts close to the merge. From script 4 (menu 205) and script 9 (menu 
 
 The `/api/health` smoke check only proves that the API process started. `/api/health/db` checks Oracle connectivity from the server. With real accounts in the browser, also check:
 
-1. **Normal user:** sign in with the password, then two-factor enrolment (QR code, manual key, recovery codes), then the session. Sign out and in again with a code. The menu shows the same items as before (roles do not change direct permissions).
-2. **First superadmin:** signs in with two-factor and lands on **Panel**. The sidebar shows only the Superadministrador section. **Conectados ahora** lists the signed-in users (refreshes every 30 s). Grant the second superadmin in **Superadministradores**, and check that the second one can sign in and enroll.
-3. **Llaves de API:** the screen loads. If you issue a test key, revoke it. Keys are revoked, never deleted, and both actions are audited.
-4. **Roles:** an admin (holder of menu 204) sees Configuración › **Roles** (`/roles`), and Usuarios shows the "Doble factor" column.
-5. **Logs de Acceso** and **Auditoría** show the logins, two-factor events and the superadmin grant.
-6. Optionally run `F2-T9-MENU_205_DESACTIVAR.sql`. When everything works, drop the `BK_` backup tables (scripts README).
+1. **Normal user (two-factor off, the default):** sign in with the password only: no code or enrolment step, then the session. The menu shows the same items as before (roles do not change direct permissions).
+2. **Two-factor on:** in **Superadministradores**, turn on the two-factor of a test user. At its next login: password, then enrolment (QR code, manual key, recovery codes), then the session. Sign out and in again with a code. Turn it off again: the user signs in with the password only, and turning it on later asks for a new QR code.
+3. **First superadmin:** signs in (with a code only if its two-factor was already active when F8 ran) and lands on **Panel**. The sidebar shows only the Superadministrador section. **Conectados ahora** lists the signed-in users (refreshes every 30 s). Grant the second superadmin in **Superadministradores**, and check that the second one can sign in.
+4. **Llaves de API:** the screen loads. If you issue a test key, revoke it. Keys are revoked, never deleted, and both actions are audited.
+5. **Roles:** an admin (holder of menu 204) sees Configuración › **Roles** (`/roles`), and Usuarios shows the "Doble factor" column.
+6. **Logs de Acceso** and **Auditoría** show the logins, two-factor events (including the on/off changes) and the superadmin grant.
+7. Optionally run `F2-T9-MENU_205_DESACTIVAR.sql`. When everything works, drop the `BK_` backup tables (scripts README).
 
 Rollback:
 

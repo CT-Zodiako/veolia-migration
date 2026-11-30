@@ -16,6 +16,8 @@ import { EtiquetaSegundoFactor, MOTIVO_SIN_SEGUNDO_FACTOR, etiquetaSegundoFactor
 // odd/tasks/doble-factor.md T5/T6 (S7): reasons of a disabled "Restablecer doble factor".
 const MOTIVO_PROPIA_CUENTA = 'No puede restablecer su propio doble factor: pídaselo a otro superadministrador.';
 const MOTIVO_NO_DISPONIBLE = 'Estado del doble factor no disponible';
+// odd/tasks/doble-factor-por-usuario.md T4b (S4): same text as the server's 400 for the own account.
+const MOTIVO_PROPIO_DOBLE_FACTOR = 'No puede cambiar su propio doble factor: pídaselo a otro superadministrador.';
 /**
  * F6 exclusive superadmin screen (docs/requerimientos-seguridad-accesos.md §8 RF-F6-3..6;
  * odd/tasks/seguridad.md S1, S4): users with their superadmin flag; grant or revoke after a
@@ -27,6 +29,10 @@ const MOTIVO_NO_DISPONIBLE = 'Estado del doble factor no disponible';
  * odd/tasks/doble-factor.md T5/T6 (S7, S8 artboard 03 section d): "Doble factor" column on the superadmin accounts and
  * "Restablecer doble factor" on the other superadmin accounts with an active or pending second factor (own row: disabled
  * with the reason); normal accounts are managed by the admins in Usuarios.
+ * odd/tasks/doble-factor-por-usuario.md T4b (S4, S5): the "Doble factor" column of every user says whether the login asks
+ * for it ("Exigido" / "No exigido") and its enrolment state; a superadmin turns it on or off for any user but themselves
+ * (own row disabled with the reason) after a confirmation; turning it off deletes the enrolment on the server. Only here:
+ * the admins' Usuarios screen has no such action.
  */
 @Component({
   selector: 'app-superadmin-perfil',
@@ -211,7 +217,7 @@ export class SuperAdminPerfilComponent implements OnInit {
     });
   }
 
-  /** Superadmin rows only; normal accounts show "Se gestiona en Usuarios". */
+  /** Enrolment state of any row; null when the server did not send it. */
   etiquetaSegundoFactor(usuario: UsuarioPerfil): EtiquetaSegundoFactor | null {
     return usuario.segundoFactor ? etiquetaSegundoFactor(usuario.segundoFactor, usuario.segundoFactorActivoDesde) : null;
   }
@@ -244,6 +250,52 @@ export class SuperAdminPerfilComponent implements OnInit {
       acceptButtonStyleClass: 'p-button-warn',
       rejectButtonStyleClass: 'p-button-secondary p-button-text',
       accept: () => this.aplicar(this.perfilService.restablecerSegundoFactor(usuario.sisuId), false, 'No se pudo restablecer el doble factor')
+    });
+  }
+
+  /** doble-factor-por-usuario T4b: why the on/off action is not offered (own account, refused by the server); null when it is. */
+  motivoSinCambiarDobleFactor(usuario: UsuarioPerfil): string | null {
+    return usuario.sisuId === this.authService.sisuIdSesion() ? MOTIVO_PROPIO_DOBLE_FACTOR : null;
+  }
+
+  etiquetaAccionDobleFactor(usuario: UsuarioPerfil): string {
+    const accion = usuario.dobleFactor ? 'Desactivar doble factor' : 'Activar doble factor';
+    const motivo = this.motivoSinCambiarDobleFactor(usuario);
+    return motivo ? `${accion} (no disponible: ${motivo})` : `${accion} de ${usuario.nombre} ${usuario.apellido}`;
+  }
+
+  /** doble-factor-por-usuario T4b (S4): turns the user's second factor off when it is required, on otherwise. */
+  cambiarDobleFactor(usuario: UsuarioPerfil): void {
+    if (this.motivoSinCambiarDobleFactor(usuario)) {
+      return;
+    }
+
+    if (usuario.dobleFactor) {
+      this.confirmationService.confirm({
+        header: 'Desactivar doble factor',
+        message: `¿Seguro que desea desactivar el doble factor de ${this.describir(usuario)}? Ingresará solo con su contraseña. `
+          + 'Se borrará su enrolamiento (app autenticadora y códigos de recuperación): si se activa de nuevo, deberá escanear un nuevo código QR. '
+          + 'La acción queda registrada en la auditoría.',
+        icon: 'pi pi-exclamation-triangle',
+        acceptLabel: 'Desactivar',
+        rejectLabel: 'Cancelar',
+        acceptButtonStyleClass: 'p-button-danger',
+        rejectButtonStyleClass: 'p-button-secondary p-button-text',
+        accept: () => this.aplicar(this.perfilService.desactivarDobleFactor(usuario.sisuId), false, 'No se pudo desactivar el doble factor')
+      });
+      return;
+    }
+
+    this.confirmationService.confirm({
+      header: 'Activar doble factor',
+      message: `¿Seguro que desea activar el doble factor de ${this.describir(usuario)}? En cada ingreso se le pedirá el código de su app `
+        + 'autenticadora; si no está enrolado, deberá escanear el código QR en su próximo ingreso. La acción queda registrada en la auditoría.',
+      icon: 'pi pi-exclamation-triangle',
+      acceptLabel: 'Activar',
+      rejectLabel: 'Cancelar',
+      acceptButtonStyleClass: 'p-button-success',
+      rejectButtonStyleClass: 'p-button-secondary p-button-text',
+      accept: () => this.aplicar(this.perfilService.activarDobleFactor(usuario.sisuId), false, 'No se pudo activar el doble factor')
     });
   }
 

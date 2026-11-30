@@ -41,6 +41,8 @@ function setup(servicio: Partial<Record<keyof SuperAdminPerfilService, unknown>>
     restablecerSegundoFactor: vi.fn(() => of({ message: 'Doble factor restablecido: deberá activarlo de nuevo en su próximo ingreso.' })),
     desactivar: vi.fn(() => of({ message: 'Superadministrador desactivado' })),
     reactivar: vi.fn(() => of({ message: 'Superadministrador reactivado' })),
+    activarDobleFactor: vi.fn(() => of({ message: 'Doble factor activado: se pedirá en el próximo ingreso del usuario (si no está enrolado, deberá escanear el código QR).' })),
+    desactivarDobleFactor: vi.fn(() => of({ message: 'Doble factor desactivado: se borró su enrolamiento; si se activa de nuevo deberá escanear un nuevo código QR.' })),
     ...servicio
   };
   const politica = { obtenerVigente: vi.fn(politicaGet) };
@@ -329,13 +331,14 @@ describe('SuperAdminPerfilComponent', () => {
 
   // ---------- odd/tasks/doble-factor.md T5/T6 (S7, S8 artboard 03 section d): "Restablecer doble factor" ----------
 
-  // 303 (own, active), 304 (active), 305 (pending), 306 (superadmin without second factor), 44 (normal account).
+  // 303 (own, active), 304 (active), 305 (pending), 306 (superadmin without second factor), 44 (normal account);
+  // doble-factor-por-usuario: 303, 304 and 44 have it required (dobleFactor), 305 and 306 do not.
   const CON_FACTOR: UsuarioPerfil[] = [
-    { ...CUENTAS[0], segundoFactor: 'ACTIVO', segundoFactorActivoDesde: '2026-11-18T10:00:00' },
-    { ...CUENTAS[1], segundoFactor: 'ACTIVO', segundoFactorActivoDesde: '2026-11-20T23:30:00' },
-    { ...CUENTAS[2], segundoFactor: 'PENDIENTE', segundoFactorActivoDesde: null },
-    { sisuId: 306, nombre: 'Uma', apellido: 'Admin', correo: 'uma@veolia.com', activo: true, superAdmin: true, segundoFactor: 'SIN_ENROLAR', segundoFactorActivoDesde: null },
-    { ...CUENTAS[3], segundoFactor: 'ACTIVO', segundoFactorActivoDesde: '2026-11-19T09:00:00' }
+    { ...CUENTAS[0], segundoFactor: 'ACTIVO', segundoFactorActivoDesde: '2026-11-18T10:00:00', dobleFactor: true },
+    { ...CUENTAS[1], segundoFactor: 'ACTIVO', segundoFactorActivoDesde: '2026-11-20T23:30:00', dobleFactor: true },
+    { ...CUENTAS[2], segundoFactor: 'PENDIENTE', segundoFactorActivoDesde: null, dobleFactor: false },
+    { sisuId: 306, nombre: 'Uma', apellido: 'Admin', correo: 'uma@veolia.com', activo: true, superAdmin: true, segundoFactor: 'SIN_ENROLAR', segundoFactorActivoDesde: null, dobleFactor: false },
+    { ...CUENTAS[3], segundoFactor: 'ACTIVO', segundoFactorActivoDesde: '2026-11-19T09:00:00', dobleFactor: true }
   ];
 
   function setupSegundoFactor(servicio: Partial<Record<keyof SuperAdminPerfilService, unknown>> = {}) {
@@ -346,12 +349,19 @@ describe('SuperAdminPerfilComponent', () => {
     return { ...ctx, celdas, botones };
   }
 
-  it('shows the "Doble factor" column for superadmin accounts; normal accounts are managed in Usuarios', () => {
+  // doble-factor-por-usuario T4b (S4, S5): every row shows whether the login asks for the second factor and its enrolment.
+  it('shows in the "Doble factor" column whether it is required and the enrolment state of every user', () => {
     const { el, celdas } = setupSegundoFactor();
 
     const headers = Array.from(el.querySelectorAll('thead tr:first-child th')).map((th) => th.textContent?.trim());
     expect(headers).toEqual(['Nombre', 'Correo', 'Estado', 'Superadministrador', 'Doble factor', 'Acciones']);
-    expect(celdas()).toEqual(['Activo desde 18/11/2026', 'Activo desde 20/11/2026', 'Pendiente', 'Sin activar', 'Se gestiona en Usuarios']);
+    expect(celdas()).toEqual([
+      'Exigido · Activo desde 18/11/2026',
+      'Exigido · Activo desde 20/11/2026',
+      'No exigido · Pendiente',
+      'No exigido · Sin activar',
+      'Exigido · Activo desde 19/11/2026'
+    ]);
   });
 
   it('offers the reset on the other superadmin accounts with an active or pending second factor only', () => {
@@ -402,5 +412,112 @@ describe('SuperAdminPerfilComponent', () => {
 
     expect(el.querySelector('.error-message')?.textContent?.trim()).toBe(mensaje);
     expect(component.exito).toBe('');
+  });
+
+  // ---------- odd/tasks/doble-factor-por-usuario.md T4b (S4, S5): turn a user's second factor on or off ----------
+
+  describe('per-user second factor (doble-factor-por-usuario)', () => {
+    const PROPIO = 'No puede cambiar su propio doble factor: pídaselo a otro superadministrador.';
+
+    function setupToggle(servicio: Partial<Record<keyof SuperAdminPerfilService, unknown>> = {}) {
+      const ctx = setupSegundoFactor(servicio);
+      const toggles = () => Array.from(ctx.el.querySelectorAll('tbody tr')).map((tr) => {
+        const boton = tr.querySelector('.accion-doble-factor button') as HTMLButtonElement | null;
+        return boton && { disabled: boton.disabled, etiqueta: boton.getAttribute('aria-label'), icono: boton.querySelector('.pi-lock') ? 'lock' : boton.querySelector('.pi-lock-open') ? 'lock-open' : null };
+      });
+      return { ...ctx, toggles };
+    }
+
+    it('offers the on/off action on every row but the own account, where it is disabled with the reason', () => {
+      const { component, toggles } = setupToggle();
+
+      expect(toggles()).toEqual([
+        { disabled: true, etiqueta: `Desactivar doble factor (no disponible: ${PROPIO})`, icono: 'lock-open' },
+        { disabled: false, etiqueta: 'Desactivar doble factor de Sol Admin', icono: 'lock-open' },
+        { disabled: false, etiqueta: 'Activar doble factor de Tomas Admin', icono: 'lock' },
+        { disabled: false, etiqueta: 'Activar doble factor de Uma Admin', icono: 'lock' },
+        { disabled: false, etiqueta: 'Desactivar doble factor de Ada Lovelace', icono: 'lock-open' }
+      ]);
+      expect(component.motivoSinCambiarDobleFactor(CON_FACTOR[0])).toBe(PROPIO);
+      expect(component.motivoSinCambiarDobleFactor(CON_FACTOR[4])).toBeNull();
+    });
+
+    it('turns it on after a confirmation, shows the server message and reloads the list', () => {
+      const { component, perfil, confirmation } = setupToggle();
+
+      component.cambiarDobleFactor(CON_FACTOR[3]);
+
+      expect(confirmation.confirm).toHaveBeenCalledWith(expect.objectContaining({
+        header: 'Activar doble factor', acceptLabel: 'Activar', rejectLabel: 'Cancelar', icon: 'pi pi-exclamation-triangle'
+      }));
+      expect(confirmation.confirm.mock.calls[0][0].message).toBe('¿Seguro que desea activar el doble factor de Uma Admin (uma@veolia.com)? '
+        + 'En cada ingreso se le pedirá el código de su app autenticadora; si no está enrolado, deberá escanear el código QR en su próximo ingreso. '
+        + 'La acción queda registrada en la auditoría.');
+      expect(perfil.activarDobleFactor).toHaveBeenCalledWith(306);
+      expect(perfil.desactivarDobleFactor).not.toHaveBeenCalled();
+      expect(component.exito).toBe('Doble factor activado: se pedirá en el próximo ingreso del usuario (si no está enrolado, deberá escanear el código QR).');
+      expect(perfil.listar).toHaveBeenCalledTimes(2);
+    });
+
+    // S4 "Se borra": the confirmation warns that the enrolment is deleted and a new QR will be needed.
+    it('turns it off after a confirmation that warns the enrolment is deleted, shows the server message and reloads', () => {
+      const { component, perfil, confirmation } = setupToggle();
+
+      component.cambiarDobleFactor(CON_FACTOR[4]);
+
+      expect(confirmation.confirm).toHaveBeenCalledWith(expect.objectContaining({
+        header: 'Desactivar doble factor', acceptLabel: 'Desactivar', acceptButtonStyleClass: 'p-button-danger'
+      }));
+      expect(confirmation.confirm.mock.calls[0][0].message).toBe('¿Seguro que desea desactivar el doble factor de Ada Lovelace (ada@veolia.com)? '
+        + 'Ingresará solo con su contraseña. Se borrará su enrolamiento (app autenticadora y códigos de recuperación): si se activa de nuevo, '
+        + 'deberá escanear un nuevo código QR. La acción queda registrada en la auditoría.');
+      expect(perfil.desactivarDobleFactor).toHaveBeenCalledWith(44);
+      expect(perfil.activarDobleFactor).not.toHaveBeenCalled();
+      expect(component.exito).toBe('Doble factor desactivado: se borró su enrolamiento; si se activa de nuevo deberá escanear un nuevo código QR.');
+      expect(perfil.listar).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not ask nor change anything on the own account or when the confirmation is rejected', () => {
+      const { component, perfil, confirmation } = setupToggle();
+
+      component.cambiarDobleFactor(CON_FACTOR[0]);
+      expect(confirmation.confirm).not.toHaveBeenCalled();
+
+      confirmation.confirm.mockImplementation(() => undefined);
+      component.cambiarDobleFactor(CON_FACTOR[1]);
+      component.cambiarDobleFactor(CON_FACTOR[2]);
+
+      expect(perfil.activarDobleFactor).not.toHaveBeenCalled();
+      expect(perfil.desactivarDobleFactor).not.toHaveBeenCalled();
+      expect(perfil.listar).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      [400, 'No puede cambiar su propio doble factor: pídaselo a otro superadministrador.'],
+      [404, 'Usuario no encontrado'],
+      [409, 'Otra operación del doble factor de este usuario está en curso. Intente de nuevo en unos segundos.']
+    ])('shows the server %s message when the change is refused', (status, mensaje) => {
+      const { fixture, component, el, perfil } = setupToggle({ desactivarDobleFactor: vi.fn(() => throwError(() => ({ status, error: { message: mensaje } }))) });
+
+      component.cambiarDobleFactor(CON_FACTOR[1]);
+      fixture.detectChanges();
+
+      expect(el.querySelector('.error-message')?.textContent?.trim()).toBe(mensaje);
+      expect(component.exito).toBe('');
+      expect(component.accesoDenegado).toBe(false);
+      expect(perfil.listar).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows the access denial when the server answers 403', () => {
+      const mensaje = 'Acceso denegado: esta opción es exclusiva del superadministrador';
+      const { fixture, component, el } = setupToggle({ activarDobleFactor: vi.fn(() => throwError(() => ({ status: 403, error: { message: mensaje } }))) });
+
+      component.cambiarDobleFactor(CON_FACTOR[2]);
+      fixture.detectChanges();
+
+      expect(component.accesoDenegado).toBe(true);
+      expect(el.querySelector('p-table')).toBeNull();
+      expect(el.querySelector('.error-message')?.textContent?.trim()).toBe(mensaje);
+    });
   });
 });

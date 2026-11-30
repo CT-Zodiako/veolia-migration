@@ -173,6 +173,21 @@ describe('Contenido del Centro de documentación: seguridad', () => {
     expect(texto('Consultar el Panel de uso')).toMatch(/reinicia.*1 minuto/);
   });
 
+  // odd/tasks/doble-factor-por-usuario.md T4b (S2, S4, S5, S7): the second factor is no longer mandatory for every account;
+  // off by default, decided per user by a superadmin in Superadministradores, and turning it off deletes the enrolment.
+  it('states the per-user second-factor rule instead of a mandatory one', () => {
+    const texto = (titulo: string) => (articulo(titulo) ? textoDe(articulo(titulo)!) : '');
+    expect(articulos().filter(a => /obligatori[oa] para todas las cuentas/i.test(textoDe(a))).map(a => a.titulo)).toEqual([]);
+    expect(texto('Activar la verificación en dos pasos')).toMatch(/por defecto está desactivad[oa]/);
+    expect(texto('Activar la verificación en dos pasos')).toMatch(/superadministrador.*Superadministradores/);
+    expect(texto('Activar la verificación en dos pasos')).toMatch(/próximo ingreso/);
+    expect(texto('Restablecer el doble factor de un usuario')).toMatch(/desde Usuarios no se puede activar ni desactivar/);
+    expect(texto('Gestionar los superadministradores')).toMatch(/Activar doble factor.*Desactivar doble factor/);
+    expect(texto('Gestionar los superadministradores')).toMatch(/Por defecto el doble factor está desactivado/);
+    expect(texto('Gestionar los superadministradores')).toMatch(/Al desactivarlo se borra su enrolamiento.*nuevo código QR/);
+    expect(texto('Gestionar los superadministradores')).toMatch(/No podés cambiar tu propio doble factor/);
+  });
+
   it('contains no e-mail addresses', () => {
     const conCorreo = articulos().filter(a => /[\w.+-]+@[\w-]+\.[\w.]+/.test(textoDe(a)));
     expect(conCorreo.map(a => a.titulo)).toEqual([]);

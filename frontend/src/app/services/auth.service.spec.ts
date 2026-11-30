@@ -140,19 +140,22 @@ describe('AuthService second-factor login contract', () => {
   });
 
   // odd/tasks/doble-factor-por-usuario.md T4a (S6, T2 contract L6): a user without second factor gets a proof
-  // minted by the server after the password check; it is handed to the screen as is.
+  // minted by the server after the password check. Review R2-004 (T4b): only the token is handed to the screen; its
+  // expiry is enforced by the server, so expiraEnSegundos is neither required nor passed on.
   it('returns the server-minted proof when the user has no second factor (requerido: false)', () => {
     const { service, backend } = setupConInterceptor();
-    let r: unknown;
-    service.validateCredentials('ana@veolia.com', 'x').subscribe(v => (r = v));
-    backend.expectOne(`${base}/validate-credentials`).flush({
-      sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }],
-      segundoFactor: { requerido: false, segundoFactorToken: 'prueba-servidor', expiraEnSegundos: 300 }
-    });
-    expect(r).toEqual({
-      sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }],
-      segundoFactor: { requerido: false, segundoFactorToken: 'prueba-servidor', expiraEnSegundos: 300 }
-    });
+    for (const segundoFactor of [
+      { requerido: false, segundoFactorToken: 'prueba-servidor', expiraEnSegundos: 300 },
+      { requerido: false, segundoFactorToken: 'prueba-servidor' }
+    ]) {
+      let r: unknown;
+      service.validateCredentials('ana@veolia.com', 'x').subscribe(v => (r = v));
+      backend.expectOne(`${base}/validate-credentials`).flush({ sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }], segundoFactor });
+      expect(r).toStrictEqual({
+        sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }],
+        segundoFactor: { requerido: false, segundoFactorToken: 'prueba-servidor' }
+      });
+    }
   });
 
   it('keeps the pending step of a user with second factor (requerido: true) unchanged', () => {

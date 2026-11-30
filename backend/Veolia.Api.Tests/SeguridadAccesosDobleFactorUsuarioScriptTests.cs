@@ -26,6 +26,18 @@ public sealed class SeguridadAccesosDobleFactorUsuarioScriptTests
 
     private static string RawDbeaver() => File.ReadAllText(Path.Combine(Folder, "dbeaver", DbeaverScript));
 
+    // Repository root is four levels above Folder (backend/Veolia.Api/Database/SeguridadAccesos).
+    private static string RawDeploymentGuide() => File.ReadAllText(Path.Combine(Folder, "..", "..", "..", "..", "docs", "deployment-iis.md"));
+
+    // A "### " subsection of the deploy guide, up to the next heading of any level.
+    private static string Subsection(string text, string heading)
+    {
+        var start = text.IndexOf(heading, StringComparison.Ordinal);
+        Assert.True(start >= 0, $"missing '{heading}' section");
+        var next = text.IndexOf("\n#", start + 1, StringComparison.Ordinal);
+        return text[start..(next < 0 ? text.Length : next)];
+    }
+
     private static string Collapse(string text) => Regex.Replace(text, @"\s+", " ");
 
     // What SQL Developer / DBeaver run: line comments removed, whitespace collapsed.
@@ -247,6 +259,47 @@ public sealed class SeguridadAccesosDobleFactorUsuarioScriptTests
             Assert.Contains("Orden: primero este script, despues la API y el frontend juntos", prose);
             Assert.Contains("revertir primero la API", prose);
         }
+    }
+
+    // Native review R3-001 of T4a: the deploy guide (docs/deployment-iis.md) keeps the same F8 ordering note as the README:
+    // row 13 (script, then API and frontend together; ORA-00904; the new validate-credentials shape), the ORA-00904 bullet of
+    // section 3, and the rollback rule "never revert F8 while the API is live" of section 6.
+    [Fact]
+    public void DeploymentGuide_KeepsTheF8OrderingNote_Row13_Ora00904Bullet_AndRollbackRule()
+    {
+        var guide = RawDeploymentGuide();
+
+        var row = Assert.Single(guide.Split('\n'), line => line.StartsWith($"| 13 | `{Script}` |", StringComparison.Ordinal));
+        Assert.Contains("**Order: this script, then the API and frontend together.**", row);
+        Assert.Contains("every login fails (ORA-00904)", row);
+        Assert.Contains("`segundoFactor.requerido: false`", row);
+
+        var scripts = Subsection(guide, "### 3. Oracle scripts on the production database");
+        Assert.Contains("- Without the F8 column `SISU_DOBLEFACTOR`, every login fails (ORA-00904): the API reads it on every login.", scripts);
+        Assert.True(scripts.IndexOf("| 13 |", StringComparison.Ordinal) > scripts.IndexOf("| 12 |", StringComparison.Ordinal), "F8 is row 13, after row 12");
+
+        var after = Subsection(guide, "### 6. After the deployment: checks and rollback");
+        Assert.Contains("Never revert F8 (drop `SISU_DOBLEFACTOR`) while the API of this release is live: every login would fail (ORA-00904). Roll back the API and frontend first.", after);
+    }
+
+    // T4b (S2, S3, S7): the deploy guide no longer says every user must enroll at the next login; only users with the flag on
+    // are asked for the second factor, and after F8 only those already enrolled keep it.
+    [Fact]
+    public void DeploymentGuide_SaysTheSecondFactorIsPerUser_NotMandatoryForEveryone()
+    {
+        var guide = RawDeploymentGuide();
+        var merge = Subsection(guide, "### 4. Merge: backend and frontend together");
+        var after = Subsection(guide, "### 6. After the deployment: checks and rollback");
+
+        Assert.DoesNotContain("mandatory two-factor", merge);
+        Assert.DoesNotContain("**Every user** (normal users, admins and superadmins) must enroll", merge);
+        Assert.Contains("off by default", merge);
+        Assert.Contains("only the users whose two-factor was already active keep it on", merge);
+        Assert.Contains("Superadministradores", merge);
+        Assert.Contains("deletes the user's enrolment", merge);
+        Assert.Contains("sign in with the password only: no code or enrolment step", after);
+        Assert.DoesNotContain("sign in with the password, then two-factor enrolment", after);
+        Assert.DoesNotContain("check that the second one can sign in and enroll", after);
     }
 
     // Not run yet: a Pendiente step, no run row (rows are only real executions).

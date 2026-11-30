@@ -42,7 +42,19 @@
   font-size: 12px;
 }
 
-.accion-segundo-factor {
+/* odd/tasks/doble-factor-por-usuario.md T4b: whether the login asks for it. */
+.dfa-exigido {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.dfa-exigido-si {
+  color: var(--color-text-primary);
+}
+
+.accion-segundo-factor,
+.accion-doble-factor {
   display: inline-flex;
 }
 

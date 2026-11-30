@@ -49,7 +49,7 @@ export class LoginComponent implements OnDestroy {
   private comprobante: string | null = null;
   private pantallaSf: PantallaSegundoFactor | null = null;
   enrolFlow = false;
-  /** doble-factor-por-usuario S6: the user has the second factor off, so there is no step 3. */
+  /** doble-factor-por-usuario S6: the user has the second factor off: the code step disappears and the system step is 3 of 3. */
   private sinSegundoFactor = false;
   enPaso: PasoEnrolamiento = 1;
   claveManual = '';
@@ -106,8 +106,15 @@ export class LoginComponent implements OnDestroy {
     }
   }
 
+  /** Enrolment: email, password, QR, recovery codes, system. Second factor off: email, password, system. Otherwise 4. */
   get totalPasos(): number {
-    return this.enrolFlow ? 5 : this.sinSegundoFactor ? 3 : 4;
+    if (this.enrolFlow) {
+      return 5;
+    }
+    if (this.sinSegundoFactor) {
+      return 3;
+    }
+    return 4;
   }
 
   get bloqueado(): boolean {

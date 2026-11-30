@@ -10,6 +10,8 @@
         El perfil de superadministrador permite consultar y exportar los logs de acceso y la auditoría. No otorga
         funciones de administración. Siempre debe quedar al menos un superadministrador activo; cada cambio queda en la auditoría.
         Desde aquí también puede restablecer la contraseña y el doble factor, y desactivar o reactivar las cuentas de otros superadministradores.
+        Además decide a qué usuarios se les exige el doble factor al ingresar (por defecto no se exige); al desactivarlo se borra su
+        enrolamiento y, si se activa de nuevo, deberá escanear un nuevo código QR.
       </small>
 
       <p-table [value]="filteredUsuarios" [loading]="cargando || procesando" [paginator]="true" [rows]="10" [tableStyle]="{ 'min-width': '100%' }">
@@ -42,9 +44,9 @@
               <span class="perfil" [class.perfil-activo]="usuario.superAdmin">{{ usuario.superAdmin ? 'Sí' : 'No' }}</span>
             </td>
             <td class="segundo-factor-cell">
-              @if (!usuario.superAdmin) {
-                <span class="dfa-usuarios" pTooltip="El doble factor de las cuentas que no son superadministrador lo restablece un administrador desde Usuarios">Se gestiona en Usuarios</span>
-              } @else if (etiquetaSegundoFactor(usuario); as dfa) {
+              <span class="dfa-exigido" [class.dfa-exigido-si]="usuario.dobleFactor">{{ usuario.dobleFactor ? 'Exigido' : 'No exigido' }}</span>
+              ·
+              @if (etiquetaSegundoFactor(usuario); as dfa) {
                 <span class="dfa" [ngClass]="'dfa-' + dfa.clase">{{ dfa.texto }}</span>
               } @else {
                 <span class="dfa-usuarios">—</span>
@@ -56,6 +58,12 @@
               <p-button *ngIf="!usuario.superAdmin" class="accion-otorgar" icon="pi pi-user-plus" severity="success" size="small"
                 [pTooltip]="usuario.activo ? 'Otorgar perfil' : 'Solo se otorga a usuarios activos'"
                 [disabled]="procesando || !usuario.activo" (onClick)="otorgar(usuario)"></p-button>
+              <span class="accion-doble-factor" [pTooltip]="motivoSinCambiarDobleFactor(usuario) ?? (usuario.dobleFactor ? 'Desactivar doble factor' : 'Activar doble factor')">
+                <p-button [icon]="usuario.dobleFactor ? 'pi pi-lock-open' : 'pi pi-lock'" [severity]="usuario.dobleFactor ? 'danger' : 'success'"
+                  size="small" [outlined]="true" [ariaLabel]="etiquetaAccionDobleFactor(usuario)"
+                  [disabled]="procesando || !!motivoSinCambiarDobleFactor(usuario)"
+                  (onClick)="cambiarDobleFactor(usuario)"></p-button>
+              </span>
               <span *ngIf="usuario.superAdmin" class="accion-segundo-factor" [pTooltip]="motivoSinRestablecer(usuario) ?? 'Restablecer doble factor'">
                 <p-button icon="pi pi-mobile" severity="secondary" size="small" [outlined]="true"
                   [ariaLabel]="etiquetaAccionSegundoFactor(usuario)"

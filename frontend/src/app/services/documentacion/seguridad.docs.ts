@@ -11,7 +11,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
     categoria: 'Seguridad',
     audiencia: 'todos',
     titulo: 'Activar la verificación en dos pasos',
-    contenido: 'La verificación en dos pasos (doble factor) es obligatoria para todas las cuentas. La primera vez que ingresás después de validar tu contraseña, la aplicación te guía para vincular tu celular con una app autenticadora. Tarda unos 2 minutos.',
+    contenido: 'La verificación en dos pasos (doble factor) se pide solo a las cuentas que un superadministrador eligió desde Superadministradores: por defecto está desactivada. Si te la activan, en tu próximo ingreso, después de validar tu contraseña, la aplicación te guía para vincular tu celular con una app autenticadora. Tarda unos 2 minutos.',
     secciones: [
       {
         titulo: 'Para qué sirve',
@@ -39,7 +39,8 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       'El doble factor se activa recién cuando el primer código es válido. Hasta ese momento no se inicia ninguna sesión.',
       'Si tocás "Salir sin ingresar", en tu próximo ingreso la aplicación te vuelve a pedir que lo actives.',
       'El paso de verificación dura pocos minutos. Si pasa demasiado tiempo, vas a ver "Pasó demasiado tiempo" y tenés que volver a escribir tu contraseña.',
-      'No hay opción de "recordar este equipo": el código se pide en cada ingreso.'
+      'No hay opción de "recordar este equipo": el código se pide en cada ingreso.',
+      'Si no tenés el doble factor activado, ingresás solo con tu contraseña y elegís el sistema. Si un superadministrador te lo desactiva, se borra tu vinculación: si después te lo vuelve a activar, vas a tener que escanear un nuevo código QR.'
     ]
   },
   {
@@ -219,7 +220,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       {
         titulo: 'Qué indica la columna "Doble factor"',
         parrafos: [
-          '"Activo desde" y una fecha: el usuario lo tiene activo. "Pendiente": empezó a activarlo y no terminó. "Sin activar": todavía no lo activó y se le va a pedir en su próximo ingreso.'
+          '"Activo desde" y una fecha: el usuario lo tiene activo. "Pendiente": empezó a activarlo y no terminó. "Sin activar": todavía no lo activó; se le va a pedir en su próximo ingreso solo si un superadministrador le activó el doble factor.'
         ]
       }
     ],
@@ -234,8 +235,9 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       'La app autenticadora y los códigos de recuperación del usuario dejan de servir. La acción queda registrada en la auditoría.',
       'No podés restablecer el doble factor de tu propia cuenta: pedíselo a otro administrador.',
       'En las cuentas de superadministrador no podés hacerlo: lo hace otro superadministrador desde su sección.',
-      'Si el usuario no tiene el doble factor activo ni pendiente, el botón queda deshabilitado: se le va a pedir que lo active en su próximo ingreso.',
-      'Si el usuario olvidó la contraseña, usá la llave (reinicio de clave), no este botón.'
+      'Si el usuario no tiene el doble factor activo ni pendiente, el botón queda deshabilitado: no hay nada que restablecer.',
+      'Si el usuario olvidó la contraseña, usá la llave (reinicio de clave), no este botón.',
+      'Exigir o no el doble factor a un usuario lo decide un superadministrador desde Superadministradores: desde Usuarios no se puede activar ni desactivar.'
     ]
   },
 
@@ -261,7 +263,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       }
     ],
     pasos: [
-      'Ingresá con tu correo, tu contraseña y el código de tu app autenticadora.',
+      'Ingresá con tu correo, tu contraseña y, si tenés el doble factor activado, el código de tu app autenticadora.',
       'La aplicación te lleva directo al Panel.',
       'Usá el menú lateral para moverte entre las pantallas de la sección Superadministrador.'
     ],
@@ -357,13 +359,14 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
     categoria: 'Superadministrador',
     audiencia: 'superadmin',
     titulo: 'Gestionar los superadministradores',
-    contenido: 'En Superadministradores otorgás o retirás el perfil y, en las cuentas de otros superadministradores, restablecés la contraseña o el doble factor y las desactivás o reactivás. Recomendamos tener al menos dos superadministradores activos.',
+    contenido: 'En Superadministradores otorgás o retirás el perfil, decidís a qué usuarios se les pide el doble factor al ingresar y, en las cuentas de otros superadministradores, restablecés la contraseña o el doble factor y las desactivás o reactivás. Recomendamos tener al menos dos superadministradores activos.',
     ruta: '/superadministradores',
     secciones: [
       {
         titulo: 'Qué muestra la pantalla',
         parrafos: [
-          'La lista de usuarios con Nombre, Correo, Estado, Superadministrador (Sí o No), Doble factor y Acciones, con buscadores por nombre y por correo.'
+          'La lista de usuarios con Nombre, Correo, Estado, Superadministrador (Sí o No), Doble factor y Acciones, con buscadores por nombre y por correo.',
+          'La columna "Doble factor" indica si se le pide al ingresar ("Exigido" o "No exigido") y el estado de su vinculación: "Activo desde" y una fecha, "Pendiente" o "Sin activar".'
         ]
       }
     ],
@@ -373,9 +376,13 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       'Para quitarlo, tocá "Retirar perfil" y confirmá con "Retirar".',
       'En la fila de otro superadministrador, tocá "Restablecer contraseña", escribí la nueva contraseña dos veces (cumpliendo la política) y confirmá con "Restablecer".',
       'Para su doble factor, tocá el botón del celular ("Restablecer doble factor") y confirmá.',
-      'Para bloquear o habilitar su cuenta, tocá "Desactivar" o "Reactivar".'
+      'Para bloquear o habilitar su cuenta, tocá "Desactivar" o "Reactivar".',
+      'Para pedirle o dejar de pedirle el doble factor a cualquier usuario, tocá el botón del candado ("Activar doble factor" o "Desactivar doble factor") y confirmá.'
     ],
     notas: [
+      'Por defecto el doble factor está desactivado. Al activarlo, si el usuario no lo tiene vinculado, en su próximo ingreso va a tener que escanear el código QR.',
+      'Al desactivarlo se borra su enrolamiento (app autenticadora y códigos de recuperación): si se vuelve a activar, va a tener que escanear un nuevo código QR.',
+      'No podés cambiar tu propio doble factor: pedíselo a otro superadministrador. Solo se decide en esta pantalla, no en Usuarios.',
       'Siempre tiene que quedar al menos un superadministrador activo: el último no se puede retirar ni desactivar.',
       'Con un solo superadministrador, si pierde la contraseña o el celular nadie puede ayudarlo desde la aplicación.',
       'Sobre tu propia cuenta no podés restablecer la contraseña (usá "Cambiar Clave") ni el doble factor (pedíselo a otro superadministrador).',
