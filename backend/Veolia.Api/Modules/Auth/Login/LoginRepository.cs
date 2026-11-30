@@ -166,7 +166,7 @@ ORDER BY s.SIST_NOMBRE";
         if (sistemaRow is null)
         {
             return new LoginRepositoryResult(LoginOutcomeKind.InvalidSystem, "Sistema no encontrado para el usuario",
-                Motivo: LoginMotivoFallo.SistemaNoAsignado, SisuIdIntento: sisuId);
+                Motivo: LoginMotivoFallo.SistemaNoAsignado, SisuIdIntento: sisuId, DobleFactorRequerido: validation.DobleFactorRequerido);
         }
 
         var sistema = ToDictionaryObject(sistemaRow);
@@ -177,7 +177,8 @@ ORDER BY s.SIST_NOMBRE";
             "OK",
             Usuario: user,
             Sistema: sistema,
-            AuthToken: authToken);
+            AuthToken: authToken,
+            DobleFactorRequerido: validation.DobleFactorRequerido);
     }
 
     public async Task<SwitchSistemaRepositoryResult> SwitchSistemaAsync(long sisuId, int idSistema, CancellationToken cancellationToken)

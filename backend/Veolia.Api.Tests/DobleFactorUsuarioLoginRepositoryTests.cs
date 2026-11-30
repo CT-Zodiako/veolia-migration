@@ -95,6 +95,27 @@ public sealed class DobleFactorUsuarioLoginRepositoryTests
         Assert.Equal(["SISU_ID", "SISU_NOMBRE", "SISU_APELLIDO", "SISU_CORREO", "SISU_ESTADO"], usuario.Keys.ToArray());
     }
 
+    // T3b (native review R1-001/R3-002 of T3): POST login reports the flag read with its own password check, with the
+    // same fail-closed reading, so the controller can refuse a proof minted without second factor once the flag is on.
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    [InlineData(null, true)]
+    public async Task Login_ReportsTheFlagItRead_OnSuccessAndOnInvalidSystem(int? bandera, bool requerido)
+    {
+        var db = new F4RecConnection();
+        db.Results.Enqueue(User(bandera));
+        db.Results.Enqueue(Sistema());
+        var sinSistema = new F4RecConnection();
+        sinSistema.Results.Enqueue(User(bandera));
+
+        var login = Assert.IsType<LoginRepositoryResult>(await Repository(db).LoginAsync("ana@veolia.com", Pass, 1, default));
+        var invalido = Assert.IsType<LoginRepositoryResult>(await Repository(sinSistema).LoginAsync("ana@veolia.com", Pass, 9, default));
+
+        Assert.Equal((LoginOutcomeKind.Success, requerido), (login.Kind, login.DobleFactorRequerido));
+        Assert.Equal((LoginOutcomeKind.InvalidSystem, requerido), (invalido.Kind, invalido.DobleFactorRequerido));
+    }
+
     private static LoginRepository Repository(F4RecConnection db)
         => new(new F4RecFactory(db), new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Auth:JwtSecret"] = TestJwt.Secret })

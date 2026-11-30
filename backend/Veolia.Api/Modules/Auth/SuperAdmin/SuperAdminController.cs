@@ -135,7 +135,9 @@ public class SuperAdminController(
     /// <summary>
     /// doble-factor-por-usuario T3 (S4 "Se borra"): body <c>{ sisuId }</c>. Sets SISU_DOBLEFACTOR = 0 and deletes the user's
     /// enrolment and recovery codes in the same transaction, so turning it on again forces a new QR. Same answers as
-    /// <see cref="ActivarDobleFactor"/>; an applied change also writes the SEGUNDO_FACTOR_DESACTIVADO access event.
+    /// <see cref="ActivarDobleFactor"/>; an applied change also writes the SEGUNDO_FACTOR_DESACTIVADO access event. Like
+    /// the reset, 409 <see cref="SegundoFactorRepository.OcupadoMessage"/> when another request holds the user's enrolment
+    /// row past the bounded wait: nothing written, revoked or logged (T3b).
     /// </summary>
     [HttpPost("desactivarDobleFactor")]
     public Task<IActionResult> DesactivarDobleFactor(CancellationToken cancellationToken)

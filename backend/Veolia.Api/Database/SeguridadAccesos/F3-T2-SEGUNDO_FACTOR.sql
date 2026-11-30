@@ -70,12 +70,13 @@
 --     CURRENT_SCHEMA = TARIFICADOR.
 --   * DELETE: no son tablas de auditoria ni de solo insercion (no
 --     tienen trigger). El restablecimiento por un administrador o
---     superadministrador (T5, RF-F3-8) y la desactivacion por el
---     usuario (RF-F3-7) son borrados: el restablecimiento borra
---     primero los codigos del usuario y despues su fila de
---     AUGE_SEGUNDOFACTOR (orden que exige FK_CORE_SEFA), en la misma
---     transaccion; el usuario debe enrolarse de nuevo en su siguiente
---     login (S3). Regenerar los codigos borra los anteriores
+--     superadministrador (T5, RF-F3-8) y la desactivacion del doble
+--     factor de un usuario por un superadministrador
+--     (odd/tasks/doble-factor-por-usuario.md T3) son borrados: el
+--     restablecimiento borra primero los codigos del usuario y despues
+--     su fila de AUGE_SEGUNDOFACTOR (orden que exige FK_CORE_SEFA), en
+--     la misma transaccion, y la desactivacion hace lo mismo; el
+--     usuario debe enrolarse de nuevo en su siguiente login (S3). Regenerar los codigos borra los anteriores
 --     (RF-F3-7). El historial de esos cambios queda en AUGE_AUDITORIA
 --     y AUGE_LOGACCESO, que siguen sin DELETE.
 --   * Si TARIFICADOR ya tiene un objeto (no sinonimo) con alguno de
@@ -88,7 +89,9 @@
 --     SEGUNDO_FACTOR              verificacion del codigo TOTP en el
 --                                 login (EXITOSO o FALLIDO).
 --     SEGUNDO_FACTOR_ACTIVADO     enrolamiento confirmado.
---     SEGUNDO_FACTOR_DESACTIVADO  desactivacion por el usuario.
+--     SEGUNDO_FACTOR_DESACTIVADO  desactivacion del doble factor de
+--                                 un usuario por un
+--                                 superadministrador.
 --     SEGUNDO_FACTOR_RESTABLECIDO restablecimiento por un
 --                                 administrador o superadministrador.
 --     CODIGOS_REGENERADOS         regeneracion de codigos.

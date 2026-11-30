@@ -35,8 +35,10 @@ public sealed record PasoSegundoFactor(string Intento, long SisuId, string Corre
 /// odd/tasks/doble-factor-por-usuario.md T2 (S6): for a user whose second factor is off (SISU_DOBLEFACTOR = 0) the
 /// server, right after it has validated the password, registers the attempt directly as completed
 /// (<see cref="EmitirComprobanteSinSegundoFactor"/>); that proof has the same purpose, lifetime and single use, and
-/// there is no pending token. The record lives in memory, so a restart fails closed (users go back to the password) and
-/// a multi-instance deployment needs sticky sessions or a shared store. Nothing here stores or logs a code, secret
+/// there is no pending token. T3b (native review R1-001/R3-002 of T3): such a proof is marked as minted without second
+/// factor and POST login honours it only while its own read of the flag is exactly 0; otherwise it is refused and
+/// dropped (the flag was switched on after the proof was minted). The record lives in memory, so a restart fails closed
+/// (users go back to the password) and a multi-instance deployment needs sticky sessions or a shared store. Nothing here stores or logs a code, secret
 /// or token.
 /// </para>
 /// </summary>
@@ -58,7 +60,8 @@ public sealed class SegundoFactorSesiones(IConfiguration configuration, TimeProv
         Completado
     }
 
-    private sealed record Intento(long SisuId, Fase Fase, DateTimeOffset Expira);
+    /// <param name="SinSegundoFactor">T3b: minted by <see cref="EmitirComprobanteSinSegundoFactor"/>, not by a verified code.</param>
+    private sealed record Intento(long SisuId, Fase Fase, DateTimeOffset Expira, bool SinSegundoFactor = false);
 
     private readonly ConcurrentDictionary<string, Intento> intentos = new(StringComparer.Ordinal);
     private long ultimaLimpieza;
@@ -132,7 +135,7 @@ public sealed class SegundoFactorSesiones(IConfiguration configuration, TimeProv
         var ahora = reloj.GetUtcNow();
         Limpiar(ahora);
         var id = NuevoIntento();
-        intentos[id] = new Intento(sisuId, Fase.Completado, ahora.Add(Vigencia));
+        intentos[id] = new Intento(sisuId, Fase.Completado, ahora.Add(Vigencia), SinSegundoFactor: true);
         return EmitirComprobante(sisuId, id, ahora);
     }
 
@@ -161,14 +164,20 @@ public sealed class SegundoFactorSesiones(IConfiguration configuration, TimeProv
             ["jti"] = intento
         }, ahora, Vigencia);
 
-    /// <summary>True when <paramref name="token"/> is a live, unspent proof of <paramref name="sisuId"/>; spends nothing.</summary>
-    public bool ComprobanteValido(string? token, long sisuId) => LeerComprobante(token, sisuId) is not null;
+    /// <summary>
+    /// True when <paramref name="token"/> is a live, unspent proof of <paramref name="sisuId"/>; spends nothing.
+    /// <paramref name="dobleFactorRequerido"/> is SISU_DOBLEFACTOR as read by this login (false only for an exact 0): a
+    /// proof minted without second factor is refused and dropped unless it is false (T3b).
+    /// </summary>
+    public bool ComprobanteValido(string? token, long sisuId, bool dobleFactorRequerido = true)
+        => LeerComprobante(token, sisuId, dobleFactorRequerido) is not null;
 
-    /// <summary>Spends a live proof of <paramref name="sisuId"/>; true only for the first caller.</summary>
-    public bool ConsumirComprobante(string? token, long sisuId)
-        => LeerComprobante(token, sisuId) is { } entrada && intentos.TryRemove(entrada);
+    /// <summary>Spends a live proof of <paramref name="sisuId"/>; true only for the first caller. Same
+    /// <paramref name="dobleFactorRequerido"/> rule as <see cref="ComprobanteValido"/>.</summary>
+    public bool ConsumirComprobante(string? token, long sisuId, bool dobleFactorRequerido = true)
+        => LeerComprobante(token, sisuId, dobleFactorRequerido) is { } entrada && intentos.TryRemove(entrada);
 
-    private KeyValuePair<string, Intento>? LeerComprobante(string? token, long sisuId)
+    private KeyValuePair<string, Intento>? LeerComprobante(string? token, long sisuId, bool dobleFactorRequerido)
     {
         var ahora = reloj.GetUtcNow();
         if (AuthJwtProposito.Leer(token, Secreto(), PropositoComprobante, ahora) is not { } payload
@@ -177,6 +186,12 @@ public sealed class SegundoFactorSesiones(IConfiguration configuration, TimeProv
             || !intentos.TryGetValue(id, out var intento)
             || intento.Fase != Fase.Completado || intento.SisuId != sisuId || ahora >= intento.Expira)
         {
+            return null;
+        }
+
+        if (intento.SinSegundoFactor && dobleFactorRequerido)
+        {
+            intentos.TryRemove(new KeyValuePair<string, Intento>(id, intento));
             return null;
         }
 

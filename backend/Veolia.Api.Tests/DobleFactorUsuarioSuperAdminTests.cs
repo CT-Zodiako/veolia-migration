@@ -247,19 +247,59 @@ public sealed class DobleFactorUsuarioSuperAdminTests(AuthApiSmokeFactory factor
         Assert.Equal((LogAccesoEventos.SegundoFactorDesactivado, (long?)Normal, false), (evento.Evento, evento.SisuId, evento.SuperAdmin));
     }
 
+    // T3b (native review R3-003 of T3): the deletes run even when the locking read found no enrolment (a no-op then), so
+    // an enrolment inserted after that read cannot survive with the flag at 0; only the flag change is audited.
     [Fact]
-    public async Task Desactivar_EndToEnd_NotEnrolled_SetsZero_AuditsTheFlagOnly()
+    public async Task Desactivar_EndToEnd_NotEnrolled_SetsZero_StillDeletes_AuditsTheFlagOnly()
     {
         var db = Db([TestJwt.SuperAdminSisuId], superAdmin: 0, flag: 1);
 
         var response = await PostAsync(Real(db), Desactivar, new { sisuId = Normal }, TestJwt.Build(TestJwt.SuperAdminSisuId));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal([SefaLockSql, LockSuperAdmins, ObjetivoSql, UpdateSql], db.Sqls.Take(4));
-        Assert.DoesNotContain(db.Sqls, s => s.StartsWith("DELETE", StringComparison.Ordinal));
+        Assert.Equal(DesactivadoMessage, await MessageAsync(response));
+        Assert.Equal([SefaLockSql, LockSuperAdmins, ObjetivoSql, UpdateSql, BorrarCodigosSql, BorrarSefaSql], db.Sqls.Take(6));
+        Assert.Equal(7, db.Commands.Count);
+        Assert.All(db.Commands.Where(c => c.Sql.StartsWith("DELETE", StringComparison.Ordinal)), c => Assert.Equal(Normal, Convert.ToInt64(c.Binds["sisuId"])));
         Assert.Equal(new RegistroAuditoria(AuditoriaTipos.SegundoFactorDeshabilitado, TestJwt.SuperAdminSisuId, Normal, "Doble factor exigido", "Sí", "No"),
             Assert.Single(db.Auditorias));
         Assert.Equal(["begin", "commit"], db.TransactionEvents);
+        Assert.All(db.CommandTransactions, t => Assert.NotNull(t));
+    }
+
+    // T3b (native review R4-001/R3-001 of T3): the enrolment row stays locked by another request past the bounded wait →
+    // the reset's 409 with its retry message; nothing else is read or written, rolled back, nothing logged, and the
+    // user's outstanding proofs and steps are not revoked.
+    [Theory]
+    [InlineData(30006)]
+    [InlineData(54)]
+    public async Task Desactivar_EnrolmentRowBusy_EndToEnd_Returns409_AndWritesRevokesAndLogsNothing(int ora)
+    {
+        var db = Db([TestJwt.SuperAdminSisuId], superAdmin: 0, flag: 1);
+        db.FailWith = sql => sql.EndsWith("FOR UPDATE WAIT 5", StringComparison.Ordinal) ? SuperAdminRepositoryFailClosedTests.MakeOra(ora) : null;
+        using var app = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.RemoveAll<ISuperAdminPerfilRepository>();
+            services.AddSingleton<ISuperAdminPerfilRepository>(new SuperAdminPerfilRepository(new AudRecFactory(db)));
+        }));
+        var client = app.CreateClient();
+        var sesiones = app.Services.GetRequiredService<SegundoFactorSesiones>();
+        var comprobante = sesiones.EmitirComprobanteSinSegundoFactor(Normal);
+        var paso = sesiones.IniciarPaso(Normal, "ada@veolia.com", false);
+        var antesLog = factory.LogAccesoRepository.Registros.Count;
+
+        var response = await PostAsync(client, Desactivar, new { sisuId = Normal }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var cuerpo = await response.Content.ReadAsStringAsync();
+        Assert.Equal(SegundoFactorRepository.OcupadoMessage, JsonDocument.Parse(cuerpo).RootElement.GetProperty("message").GetString());
+        Assert.DoesNotContain("ORA-", cuerpo, StringComparison.Ordinal);
+        Assert.Equal([SefaLockSql], db.Sqls);
+        Assert.Empty(db.Auditorias);
+        Assert.Equal(["begin", "rollback"], db.TransactionEvents);
+        Assert.Equal(antesLog, factory.LogAccesoRepository.Registros.Count);
+        Assert.True(sesiones.ComprobanteValido(comprobante, Normal, dobleFactorRequerido: false));
+        Assert.NotNull(sesiones.LeerPaso(paso));
     }
 
     // Already set: 200 with the "ya" message, only the locking reads ran, rolled back; a leftover pending enrolment of a
@@ -533,11 +573,11 @@ public sealed class DobleFactorUsuarioSuperAdminTests(AuthApiSmokeFactory factor
 
         public Task<object?> LoginAsync(string correo, string pass, int idSistema, CancellationToken cancellationToken)
         {
-            var (id, _) = Usuario(correo);
+            var (id, dobleFactor) = Usuario(correo);
             return Task.FromResult<object?>(new LoginRepositoryResult(LoginOutcomeKind.Success, "OK",
                 new Dictionary<string, object?> { ["SISU_ID"] = id, ["SISU_NOMBRE"] = "Ana", ["SISU_CORREO"] = correo },
                 new Dictionary<string, object> { ["SIST_ID"] = idSistema, ["SIST_NOMBRE"] = "Regulator" },
-                "header.payload.signature"));
+                "header.payload.signature", DobleFactorRequerido: dobleFactor));
         }
 
         public Task<object?> LogoutAsync(long sisuId, string token, CancellationToken cancellationToken) => throw new NotImplementedException();

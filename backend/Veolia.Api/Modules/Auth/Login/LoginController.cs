@@ -96,6 +96,7 @@ public class LoginController(
         // T4 (RF-F3-5): past the password, nothing comes out (session token, or which systems the user has)
         // without the second-factor proof of this user. Wrong credentials keep their identical 401 above and
         // never touch the proof. The proof is spent only when the session token is actually returned.
+        // doble-factor-por-usuario T3b: a proof minted without second factor needs the flag read by this login to be 0.
         var usuario = loginResult.Usuario as Dictionary<string, object?>;
         var emiteSesion = loginResult.Kind == LoginOutcomeKind.Success && loginResult.Usuario is not null
             && loginResult.Sistema is not null && !string.IsNullOrWhiteSpace(loginResult.AuthToken);
@@ -106,8 +107,8 @@ public class LoginController(
                 ? loginResult.SisuIdIntento
                 : usuario is not null && TryReadSisuId(usuario, out var leido) ? leido : null;
             var comprobado = sisuIdSesion is { } dueno && (emiteSesion
-                ? sesiones.ConsumirComprobante(request.segundoFactorToken, dueno)
-                : sesiones.ComprobanteValido(request.segundoFactorToken, dueno));
+                ? sesiones.ConsumirComprobante(request.segundoFactorToken, dueno, loginResult.DobleFactorRequerido)
+                : sesiones.ComprobanteValido(request.segundoFactorToken, dueno, loginResult.DobleFactorRequerido));
             if (!comprobado)
             {
                 await RegistrarLoginMotivoAsync(LogAccesoResultados.Fallido, LogAccesoMotivos.SegundoFactorInvalido, sisuIdSesion,

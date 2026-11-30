@@ -469,5 +469,8 @@ public sealed class SegundoFactorRestablecimientoContractTests(AuthApiSmokeFacto
 
         public Task<CuentaSuperAdminResultado> CambiarEstadoAsync(long objetivoSisuId, bool activo, long actorSisuId, CancellationToken cancellationToken)
             => throw new NotSupportedException();
+
+        public Task<CambioDobleFactorResultado> CambiarDobleFactorAsync(long objetivoSisuId, bool activo, long actorSisuId, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
     }
 }

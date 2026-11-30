@@ -66,11 +66,9 @@ public interface ISuperAdminPerfilRepository
     /// <summary>
     /// odd/tasks/doble-factor-por-usuario.md T3 (S4, S7): sets SISU_DOBLEFACTOR of any user (normal or superadmin account,
     /// active or not) except the actor's own account; turning it off also deletes the user's enrolment and recovery codes in
-    /// the same transaction; audited. Implemented by <see cref="SuperAdminPerfilRepository"/>; the default only exists so
-    /// test doubles written before T3 keep compiling.
+    /// the same transaction; audited.
     /// </summary>
-    Task<CambioDobleFactorResultado> CambiarDobleFactorAsync(long objetivoSisuId, bool activo, long actorSisuId, CancellationToken cancellationToken)
-        => throw new NotSupportedException($"{GetType().Name} no implementa {nameof(CambiarDobleFactorAsync)}.");
+    Task<CambioDobleFactorResultado> CambiarDobleFactorAsync(long objetivoSisuId, bool activo, long actorSisuId, CancellationToken cancellationToken);
 }
 
 public static class SuperAdminMensajes

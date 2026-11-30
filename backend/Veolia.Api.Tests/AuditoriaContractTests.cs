@@ -436,6 +436,9 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
             Calls.Enqueue($"Estado:{objetivoSisuId}:{activo}:{actorSisuId}");
             return Task.FromResult(CuentaSuperAdminResultado.Aplicado);
         }
+
+        public Task<CambioDobleFactorResultado> CambiarDobleFactorAsync(long objetivoSisuId, bool activo, long actorSisuId, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
     }
 
     /// <summary>Emulates the row lock of the real repository: one decision at a time on the current set.</summary>
@@ -476,6 +479,9 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
             => throw new NotSupportedException();
 
         public Task<CuentaSuperAdminResultado> CambiarEstadoAsync(long objetivoSisuId, bool activo, long actorSisuId, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
+
+        public Task<CambioDobleFactorResultado> CambiarDobleFactorAsync(long objetivoSisuId, bool activo, long actorSisuId, CancellationToken cancellationToken)
             => throw new NotSupportedException();
     }
 }

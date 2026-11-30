@@ -67,6 +67,11 @@ ORDER BY SISU_APELLIDOS, SISU_NOMBRES, SISU_ID";
     /// SinCambio and writes nothing. Otherwise the flag and last-change date are updated, switching off also deletes the
     /// recovery codes and the enrolment (<see cref="SegundoFactorRepository.EliminarEnrolamientoAsync"/>; the user must scan
     /// a new QR if it is switched on again), and each change gets its audit row; commit. Rejections roll back.
+    /// T3b (native review R3-003): switching off deletes even when the locking read found no enrolment (a no-op then), so
+    /// one inserted after that read cannot survive with the flag at 0; the SEGUNDO_FACTOR_RESTABLECIDO audit row is only
+    /// written for a row that was found. R4-001/R3-001: an enrolment row locked past the bounded wait throws the reset's
+    /// <see cref="Veolia.Api.Exceptions.ConflictException"/> (409 <see cref="SegundoFactorRepository.OcupadoMessage"/>)
+    /// before anything is written.
     /// </summary>
     public async Task<CambioDobleFactorResultado> CambiarDobleFactorAsync(long objetivoSisuId, bool activo, long actorSisuId, CancellationToken cancellationToken)
     {
@@ -101,7 +106,7 @@ ORDER BY SISU_APELLIDOS, SISU_NOMBRES, SISU_ID";
         }
 
         await connection.ExecuteAsync(new CommandDefinition(UpdateDobleFactorSql, new { valor = activo ? 1 : 0, id = objetivoSisuId }, transaction, cancellationToken: cancellationToken));
-        if (enrolamiento is not null)
+        if (!activo)
         {
             await SegundoFactorRepository.EliminarEnrolamientoAsync(connection, transaction, objetivoSisuId, cancellationToken);
         }

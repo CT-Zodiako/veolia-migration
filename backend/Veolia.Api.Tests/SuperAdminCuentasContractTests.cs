@@ -286,5 +286,8 @@ public sealed class SuperAdminCuentasContractTests(AuthApiSmokeFactory factory) 
             Calls.Enqueue($"Estado:{objetivoSisuId}:{activo}:{actorSisuId}");
             return Task.FromResult(Resultado);
         }
+
+        public Task<CambioDobleFactorResultado> CambiarDobleFactorAsync(long objetivoSisuId, bool activo, long actorSisuId, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
     }
 }

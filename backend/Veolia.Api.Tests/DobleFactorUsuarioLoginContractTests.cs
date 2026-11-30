@@ -146,6 +146,41 @@ public sealed class DobleFactorUsuarioLoginContractTests(AuthApiSmokeFactory fac
             AnaId, Ana, false, null, ClientIp, null), Assert.Single(e.Log.Registros));
     }
 
+    // ---------- T3b: flag switched on between the proof and the login ----------
+
+    // Native review R1-001/R3-002 of T3: activarDobleFactor commits after validate-credentials read the flag as 0 and the
+    // revocation runs before the proof is minted, so the proof survives. POST login reads the flag again with the
+    // password: not exactly 0 → a proof minted without second factor is refused (401 SEGUNDO_FACTOR_REQUERIDO, no
+    // session, also on a wrong system) and dropped, so it stays useless even if the flag reads 0 again.
+    [Fact]
+    public async Task FlagSwitchedOnAfterTheProofWasMinted_LoginIsRefused_AndTheProofIsDropped()
+    {
+        var e = Entorno();
+        var comprobante = await ComprobanteAsync(e, Ana);
+        var otro = await ComprobanteAsync(e, Ana);
+        e.Login.Banderas[AnaId] = true;
+
+        await AssertRequeridoAsync(await LoginAsync(e, Ana, comprobante));
+        await AssertRequeridoAsync(await PostAsync(e, "/api/v1/auth/login", new { correo = Ana, pass = Pass, idSistema = 9, segundoFactorToken = otro }));
+
+        e.Login.Banderas[AnaId] = false;
+        await AssertRequeridoAsync(await LoginAsync(e, Ana, comprobante));
+        await AssertRequeridoAsync(await LoginAsync(e, Ana, otro));
+
+        // Flag still 0: a new proof opens the session as before.
+        var vigente = await ComprobanteAsync(e, Ana);
+        Assert.Equal(HttpStatusCode.OK, (await LoginAsync(e, Ana, vigente)).StatusCode);
+
+        Assert.Equal(
+        [
+            new RegistroAcceso(LogAccesoEventos.Login, LogAccesoResultados.Fallido, LogAccesoMotivos.SegundoFactorInvalido, AnaId, Ana, false, 1, ClientIp, null),
+            new RegistroAcceso(LogAccesoEventos.Login, LogAccesoResultados.Fallido, LogAccesoMotivos.SegundoFactorInvalido, AnaId, Ana, false, 9, ClientIp, null),
+            new RegistroAcceso(LogAccesoEventos.Login, LogAccesoResultados.Fallido, LogAccesoMotivos.SegundoFactorInvalido, AnaId, Ana, false, 1, ClientIp, null),
+            new RegistroAcceso(LogAccesoEventos.Login, LogAccesoResultados.Fallido, LogAccesoMotivos.SegundoFactorInvalido, AnaId, Ana, false, 1, ClientIp, null),
+            new RegistroAcceso(LogAccesoEventos.Login, LogAccesoResultados.Exitoso, null, AnaId, Ana, false, 1, ClientIp, null)
+        ], e.Log.Registros.ToArray());
+    }
+
     // ---------- Flag 1: today's step, whatever the client claims ----------
 
     [Fact]
@@ -174,20 +209,21 @@ public sealed class DobleFactorUsuarioLoginContractTests(AuthApiSmokeFactory fac
 
     // ---------- helpers ----------
 
-    private sealed record Contexto(HttpClient Client, SegundoFactorReloj Reloj, SegundoFactorRepositorioMemoria Db, StubLogAccesoRepository Log);
+    private sealed record Contexto(HttpClient Client, SegundoFactorReloj Reloj, SegundoFactorRepositorioMemoria Db, StubLogAccesoRepository Log, LoginConBandera Login);
 
     private Contexto Entorno()
     {
         var reloj = new SegundoFactorReloj(Inicio);
         var db = new SegundoFactorRepositorioMemoria();
         var log = new StubLogAccesoRepository();
+        var login = new LoginConBandera();
         var client = factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureServices(services =>
             {
                 services.AddSingleton<IStartupFilter>(new IpFija(ClientIp));
                 services.RemoveAll<ILoginRepository>();
-                services.AddSingleton<ILoginRepository>(new LoginConBandera());
+                services.AddSingleton<ILoginRepository>(login);
                 services.RemoveAll<ISegundoFactorRepository>();
                 services.AddSingleton<ISegundoFactorRepository>(db);
                 services.RemoveAll<TimeProvider>();
@@ -196,7 +232,7 @@ public sealed class DobleFactorUsuarioLoginContractTests(AuthApiSmokeFactory fac
                 services.AddSingleton<ILogAccesoRepository>(log);
             });
         }).CreateClient();
-        return new Contexto(client, reloj, db, log);
+        return new Contexto(client, reloj, db, log, login);
     }
 
     private static async Task<string> ComprobanteAsync(Contexto e, string correo)
@@ -251,15 +287,24 @@ public sealed class DobleFactorUsuarioLoginContractTests(AuthApiSmokeFactory fac
         };
     }
 
-    /// <summary>Login outcomes plus SISU_DOBLEFACTOR, as LoginRepository reports them: Ana and the superadmin 0, Beto 1.</summary>
+    /// <summary>
+    /// Login outcomes plus SISU_DOBLEFACTOR, as LoginRepository reports them on validate-credentials and on login: Ana and
+    /// the superadmin 0, Beto 1 (<see cref="Banderas"/>, changeable by a test); only system 1 is assigned.
+    /// </summary>
     private sealed class LoginConBandera : ILoginRepository, ILoginMotivoRepository, ILoginDobleFactorRepository
     {
-        private static (long Id, bool DobleFactor) Usuario(string correo) => correo.Trim().ToLowerInvariant() switch
+        internal Dictionary<long, bool> Banderas { get; } = new() { [AnaId] = false, [BetoId] = true, [TestJwt.SuperAdminSisuId] = false };
+
+        private (long Id, bool DobleFactor) Usuario(string correo)
         {
-            Beto => (BetoId, true),
-            AuthApiSmokeFactory.SuperAdminCorreo => (TestJwt.SuperAdminSisuId, false),
-            _ => (AnaId, false)
-        };
+            var id = correo.Trim().ToLowerInvariant() switch
+            {
+                Beto => BetoId,
+                AuthApiSmokeFactory.SuperAdminCorreo => TestJwt.SuperAdminSisuId,
+                _ => AnaId
+            };
+            return (id, Banderas[id]);
+        }
 
         public Task<ValidacionDobleFactorResult> ValidarCredencialesDobleFactorAsync(string correo, string pass, CancellationToken cancellationToken)
         {
@@ -278,13 +323,16 @@ public sealed class DobleFactorUsuarioLoginContractTests(AuthApiSmokeFactory fac
 
         public Task<object?> LoginAsync(string correo, string pass, int idSistema, CancellationToken cancellationToken)
         {
-            var (id, _) = Usuario(correo);
+            var (id, dobleFactor) = Usuario(correo);
             return Task.FromResult<object?>(pass != Pass
                 ? new LoginRepositoryResult(LoginOutcomeKind.InvalidCredentials, CredencialesInvalidas, Motivo: LoginMotivoFallo.ClaveIncorrecta, SisuIdIntento: id)
-                : new LoginRepositoryResult(LoginOutcomeKind.Success, "OK",
-                    new Dictionary<string, object?> { ["SISU_ID"] = id, ["SISU_NOMBRE"] = "Ana", ["SISU_CORREO"] = correo },
-                    new Dictionary<string, object> { ["SIST_ID"] = idSistema, ["SIST_NOMBRE"] = "Regulator" },
-                    "header.payload.signature"));
+                : idSistema != 1
+                    ? new LoginRepositoryResult(LoginOutcomeKind.InvalidSystem, "Sistema no encontrado para el usuario",
+                        Motivo: LoginMotivoFallo.SistemaNoAsignado, SisuIdIntento: id, DobleFactorRequerido: dobleFactor)
+                    : new LoginRepositoryResult(LoginOutcomeKind.Success, "OK",
+                        new Dictionary<string, object?> { ["SISU_ID"] = id, ["SISU_NOMBRE"] = "Ana", ["SISU_CORREO"] = correo },
+                        new Dictionary<string, object> { ["SIST_ID"] = idSistema, ["SIST_NOMBRE"] = "Regulator" },
+                        "header.payload.signature", DobleFactorRequerido: dobleFactor));
         }
 
         public Task<object?> LogoutAsync(long sisuId, string token, CancellationToken cancellationToken) => throw new NotImplementedException();
