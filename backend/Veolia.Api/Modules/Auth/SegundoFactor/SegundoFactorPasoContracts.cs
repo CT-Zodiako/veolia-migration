@@ -19,11 +19,24 @@ public sealed record SegundoFactorCodigoRequest(string? codigoSecreto)
     }
 }
 
-/// <summary>"segundoFactor" of a successful validate-credentials: the pending token and what the user must do.</summary>
-public sealed record SegundoFactorPasoResponse(string Token, string Estado, bool RequiereEnrolamiento, int ExpiraEnSegundos);
+/// <summary>"segundoFactor" of a successful validate-credentials for a user with the second factor on
+/// (doble-factor-por-usuario T2, S6): requerido = true, the pending token and what the user must do.</summary>
+public sealed record SegundoFactorPasoResponse(string Token, string Estado, bool RequiereEnrolamiento, int ExpiraEnSegundos)
+{
+    public bool Requerido => true;
+}
 
-/// <summary>validate-credentials success (T4): the systems list plus the pending second-factor step.</summary>
-public sealed record ValidarCredencialesResponse(IReadOnlyList<object> Sistemas, SegundoFactorPasoResponse SegundoFactor);
+/// <summary>"segundoFactor" of a successful validate-credentials for a user with the second factor off
+/// (doble-factor-por-usuario T2, S6): requerido = false and the server-minted proof for POST login
+/// (same field names as the proof of the second-factor steps).</summary>
+public sealed record SegundoFactorNoRequeridoResponse(string SegundoFactorToken, int ExpiraEnSegundos)
+{
+    public bool Requerido => false;
+}
+
+/// <summary>validate-credentials success (T4): the systems list plus <see cref="SegundoFactorPasoResponse"/> or
+/// <see cref="SegundoFactorNoRequeridoResponse"/> (typed object so the runtime shape is serialized).</summary>
+public sealed record ValidarCredencialesResponse(IReadOnlyList<object> Sistemas, object SegundoFactor);
 
 public sealed record SegundoFactorEstadoResponse(string Estado, bool RequiereEnrolamiento);
 

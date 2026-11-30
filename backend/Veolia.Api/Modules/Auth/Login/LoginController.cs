@@ -8,11 +8,14 @@ using Veolia.Api.Modules.Auth.SegundoFactor;
 namespace Veolia.Api.Modules.Auth.Login;
 
 /// <summary>
-/// Session routes. odd/tasks/doble-factor.md T4 (S3, S6, RF-F3-5): the second factor is mandatory for every user
-/// and asked at every login. validate-credentials checks the password and, when correct, starts a login attempt:
-/// it returns the systems plus a short-lived pending token (<see cref="SegundoFactorSesiones"/>) and whether the user
-/// must enrol or type a code (SegundoFactorController). POST login still checks the password, inactive user and
-/// system exactly as before, and only issues the session token with a live, unspent second-factor proof of that
+/// Session routes. odd/tasks/doble-factor.md T4 (RF-F3-5) and odd/tasks/doble-factor-por-usuario.md T2 (S6): the
+/// second factor is decided per user by the superadmin (AUGE_SISUSUARIO.SISU_DOBLEFACTOR, read on the server with the
+/// password check; nothing the client sends changes it). validate-credentials checks the password and, when correct:
+/// flag on → starts a login attempt and returns the systems plus a short-lived pending token
+/// (<see cref="SegundoFactorSesiones"/>) and whether the user must enrol or type a code (SegundoFactorController),
+/// asked at every login; flag off → no step: the server mints the proof itself and returns it
+/// (<see cref="SegundoFactorNoRequeridoResponse"/>). POST login is the same for both: it checks the password,
+/// inactive user and system exactly as before, and only issues the session token with a live, unspent proof of that
 /// user (<see cref="LoginRequest.segundoFactorToken"/>), which it spends. switchSistema keeps working for an
 /// authenticated session without asking the code again.
 /// odd/tasks/conectados.md T2 (S7): logout also removes the user from the connected users
@@ -38,9 +41,14 @@ public class LoginController(
     public async Task<IActionResult> ValidateCredentials([FromBody] ValidateCredentialsRequest request, CancellationToken cancellationToken)
     {
         Response.Headers.CacheControl = "no-store";
-        var validacion = loginRepository is ILoginMotivoRepository conMotivo
-            ? await conMotivo.ValidarCredencialesAsync(request.correo, request.pass, cancellationToken)
-            : new ValidacionCredencialesResult(await loginRepository.ValidateCredentialsAsync(request.correo, request.pass, cancellationToken));
+        // doble-factor-por-usuario T2 (S6): a repository that cannot report the flag means "second factor required".
+        var (validacion, dobleFactorRequerido) = loginRepository switch
+        {
+            ILoginDobleFactorRepository conBandera => await conBandera.ValidarCredencialesDobleFactorAsync(request.correo, request.pass, cancellationToken),
+            ILoginMotivoRepository conMotivo => new(await conMotivo.ValidarCredencialesAsync(request.correo, request.pass, cancellationToken), true),
+            _ => new ValidacionDobleFactorResult(new ValidacionCredencialesResult(
+                await loginRepository.ValidateCredentialsAsync(request.correo, request.pass, cancellationToken)), true)
+        };
         if (validacion.Sistemas is null)
         {
             // F4 (RF-F4-2): first step of the login screen, so a rejected attempt is a failed login.
@@ -55,6 +63,14 @@ public class LoginController(
         {
             logger.LogError("validate-credentials aceptó la contraseña sin informar SISU_ID; no se puede iniciar el segundo factor.");
             return StatusCode(StatusCodes.Status500InternalServerError, contractMapper.MapLoginError(500, "Error de autenticación"));
+        }
+
+        // T2 (S6): second factor off → the password was just validated here, so the server mints the proof that
+        // POST login spends. No step, no enrolment, no second-factor event in the access log (none took place).
+        if (!dobleFactorRequerido)
+        {
+            return Ok(new ValidarCredencialesResponse(validacion.Sistemas, new SegundoFactorNoRequeridoResponse(
+                sesiones.EmitirComprobanteSinSegundoFactor(sisuId), SegundoFactorSesiones.VigenciaSegundos)));
         }
 
         var estado = await segundoFactor.ObtenerEstadoAsync(sisuId, cancellationToken);
@@ -318,6 +334,7 @@ public class LoginController(
 
 public sealed record ValidateCredentialsRequest(string correo, string pass);
 /// <param name="segundoFactorToken">T4: single-use proof returned by the second-factor step (verificar,
-/// enrolamiento/confirmar or recuperacion). The name contains "token" so the error log masks it (RequestBodyCapture).</param>
+/// enrolamiento/confirmar or recuperacion), or by validate-credentials itself for a user with the second factor off
+/// (doble-factor-por-usuario T2). The name contains "token" so the error log masks it (RequestBodyCapture).</param>
 public sealed record LoginRequest(string correo, string pass, int idSistema, string? segundoFactorToken = null);
 public sealed record SwitchSistemaRequest(int idSistema);

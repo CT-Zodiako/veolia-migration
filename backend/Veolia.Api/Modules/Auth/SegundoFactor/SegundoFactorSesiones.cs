@@ -31,7 +31,11 @@ public sealed record PasoSegundoFactor(string Intento, long SisuId, string Corre
 /// Replaying or skipping a step is impossible because a token is honoured only while this server-side record is in
 /// the matching phase: a pending token stops working once its attempt is completed; a proof stops working once
 /// spent; a proof whose attempt never completed (forged, or a pending token offered as proof) is refused; expired
-/// records are dropped. The record lives in memory, so a restart fails closed (users go back to the password) and
+/// records are dropped.
+/// odd/tasks/doble-factor-por-usuario.md T2 (S6): for a user whose second factor is off (SISU_DOBLEFACTOR = 0) the
+/// server, right after it has validated the password, registers the attempt directly as completed
+/// (<see cref="EmitirComprobanteSinSegundoFactor"/>); that proof has the same purpose, lifetime and single use, and
+/// there is no pending token. The record lives in memory, so a restart fails closed (users go back to the password) and
 /// a multi-instance deployment needs sticky sessions or a shared store. Nothing here stores or logs a code, secret
 /// or token.
 /// </para>
@@ -64,7 +68,7 @@ public sealed class SegundoFactorSesiones(IConfiguration configuration, TimeProv
     {
         var ahora = reloj.GetUtcNow();
         Limpiar(ahora);
-        var id = AuthJwt.EncodeBase64Url(RandomNumberGenerator.GetBytes(16));
+        var id = NuevoIntento();
         intentos[id] = new Intento(sisuId, Fase.Pendiente, ahora.Add(Vigencia));
         return AuthJwtProposito.Emitir(Secreto(), PropositoPaso, new Dictionary<string, object>
         {
@@ -116,12 +120,30 @@ public sealed class SegundoFactorSesiones(IConfiguration configuration, TimeProv
             return null;
         }
 
-        return AuthJwtProposito.Emitir(Secreto(), PropositoComprobante, new Dictionary<string, object>
-        {
-            ["sub"] = paso.SisuId,
-            ["jti"] = paso.Intento
-        }, ahora, Vigencia);
+        return EmitirComprobante(paso.SisuId, paso.Intento, ahora);
     }
+
+    /// <summary>
+    /// doble-factor-por-usuario T2 (S6): proof for a user whose second factor is off. Server only: call it solely after
+    /// the password of <paramref name="sisuId"/> was validated and SISU_DOBLEFACTOR read as 0 in this request.
+    /// </summary>
+    public string EmitirComprobanteSinSegundoFactor(long sisuId)
+    {
+        var ahora = reloj.GetUtcNow();
+        Limpiar(ahora);
+        var id = NuevoIntento();
+        intentos[id] = new Intento(sisuId, Fase.Completado, ahora.Add(Vigencia));
+        return EmitirComprobante(sisuId, id, ahora);
+    }
+
+    private static string NuevoIntento() => AuthJwt.EncodeBase64Url(RandomNumberGenerator.GetBytes(16));
+
+    private string EmitirComprobante(long sisuId, string intento, DateTimeOffset ahora)
+        => AuthJwtProposito.Emitir(Secreto(), PropositoComprobante, new Dictionary<string, object>
+        {
+            ["sub"] = sisuId,
+            ["jti"] = intento
+        }, ahora, Vigencia);
 
     /// <summary>True when <paramref name="token"/> is a live, unspent proof of <paramref name="sisuId"/>; spends nothing.</summary>
     public bool ComprobanteValido(string? token, long sisuId) => LeerComprobante(token, sisuId) is not null;

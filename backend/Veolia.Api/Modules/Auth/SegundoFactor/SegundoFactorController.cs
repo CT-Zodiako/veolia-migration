@@ -8,8 +8,10 @@ using Respuestas = Veolia.Api.Modules.Auth.SegundoFactor.SegundoFactorRespuestas
 namespace Veolia.Api.Modules.Auth.SegundoFactor;
 
 /// <summary>
-/// Second-factor login steps (odd/tasks/doble-factor.md T4; S3 mandatory for everyone, S5 lockout, S6 no trusted
-/// device, S7 single-purpose pending token; RF-F3-4/-5/-6, RF-F4-4). Anonymous for the session-token middleware
+/// Second-factor login steps (odd/tasks/doble-factor.md T4; S5 lockout, S6 no trusted device, S7 single-purpose
+/// pending token; RF-F3-4/-5/-6, RF-F4-4) for users whose second factor is on (odd/tasks/doble-factor-por-usuario.md
+/// S6, SISU_DOBLEFACTOR = 1; it replaces doble-factor.md S3 "mandatory for everyone"). A user with it off gets no
+/// pending token, so these routes are never reached in that login. Anonymous for the session-token middleware
 /// (Program.cs) but every action first requires the pending token issued by validate-credentials in the
 /// <see cref="CabeceraPaso"/> header; without a live one it answers 401 <see cref="Respuestas.PasoVencido"/>.
 /// A successful code, first enrolment code or recovery code returns the single-use proof that POST login requires.
