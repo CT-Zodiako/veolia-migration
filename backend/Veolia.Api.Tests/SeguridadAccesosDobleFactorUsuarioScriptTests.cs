@@ -221,6 +221,34 @@ public sealed class SeguridadAccesosDobleFactorUsuarioScriptTests
         Assert.Matches(@"(?m)^\| (?:[^|\n]*, )?ORA-20320[ ,|]", errors);
     }
 
+    // T5 (S6; review R3-001/R4-001/R4-002 on T2): from T2 on, every login SELECTs SISU_DOBLEFACTOR, so the script goes
+    // first, then API and frontend together (new validate-credentials shape for flag-0 users), and the column rollback
+    // is unsafe while that API is live.
+    [Fact]
+    public void DeploymentOrder_ScriptThenApiAndFrontend_AndRollbackAfterTheApi_InReadmeAndBothVersions()
+    {
+        var order = Section(Raw("README.md"), "## Orden de ejecución");
+        var start = order.IndexOf($"13. `{Script}`", StringComparison.Ordinal);
+        Assert.True(start >= 0, "README: missing step 13");
+        var end = order.IndexOf("\n\n", start, StringComparison.Ordinal);
+        var step = order[start..(end < 0 ? order.Length : end)];
+
+        Assert.Contains("cada login lee `SISU_DOBLEFACTOR`", step);
+        Assert.Contains("ORA-00904", step);
+        Assert.Contains("Orden: primero este script, después la API y el frontend juntos", step);
+        Assert.Contains("`segundoFactor.requerido: false`", step);
+        Assert.Contains("no es segura mientras esa API esté desplegada: revierta primero la API", step);
+        Assert.DoesNotContain("(la reversión es borrar la columna)", step);
+
+        foreach (var prose in new[] { Prose(Raw(Script)), Prose(RawDbeaver()) })
+        {
+            Assert.Contains("cada login lee SISU_DOBLEFACTOR", prose);
+            Assert.Contains("ORA-00904", prose);
+            Assert.Contains("Orden: primero este script, despues la API y el frontend juntos", prose);
+            Assert.Contains("revertir primero la API", prose);
+        }
+    }
+
     // Not run yet: a Pendiente step, no run row (rows are only real executions).
     [Fact]
     public void Bitacora_ListsTheScriptAsPending_WithoutARunRow()

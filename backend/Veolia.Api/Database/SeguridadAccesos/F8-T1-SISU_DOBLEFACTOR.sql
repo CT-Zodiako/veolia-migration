@@ -15,7 +15,7 @@
 -- (VEOLIA_SEG.AUGE_SEGUNDOFACTOR con SEFA_ESTADO = 1); los pendientes
 -- de confirmar (SEFA_ESTADO = 0) y los no enrolados quedan en 0.
 -- No cambia ninguna otra columna ni tabla: la reversion es borrar la
--- columna (abajo), sin respaldo nuevo.
+-- columna (abajo, ver DESPLIEGUE), sin respaldo nuevo.
 --
 -- La columna queda en la tabla de la aplicacion
 -- TARIFICADOR.AUGE_SISUSUARIO (no en VEOLIA_SEG), como
@@ -37,6 +37,16 @@
 -- siga desplegada (doble factor obligatorio) un usuario puede
 -- enrolarse con el indicador en 0: ejecutar el script (o repetirlo)
 -- justo antes de desplegar la API nueva (T2/T3).
+--
+-- DESPLIEGUE (T2-T4): desde T2 cada login lee SISU_DOBLEFACTOR, asi
+-- que si la API nueva corre sin la columna todo login falla
+-- (ORA-00904). Orden: primero este script, despues la API y el
+-- frontend juntos, nunca uno solo: para los usuarios con el indicador
+-- en 0 validate-credentials devuelve una respuesta nueva
+-- (segundoFactor.requerido: false) que solo entiende el frontend
+-- nuevo. La reversion (abajo) no es segura mientras esa API este
+-- desplegada: revertir primero la API (y el frontend) y solo despues
+-- la columna.
 --
 -- Ejecutar conectado como TARIFICADOR_ADMIN, el usuario
 -- administrador con rol DBA (SQL Developer Run Script F5 o, en
@@ -139,8 +149,9 @@ WHERE (u.SISU_DOBLEFACTOR = 1 AND s.SISU_ID IS NULL)
    OR (u.SISU_DOBLEFACTOR = 0 AND s.SISU_ID IS NOT NULL)
 ORDER BY u.SISU_ID;
 
--- Reversion (solo si se requiere deshacer el despliegue; con la API de
--- esta funcionalidad desplegada, el login volveria a fallar al leer la
--- columna):
+-- Reversion (solo si se requiere deshacer el despliegue): no es segura
+-- mientras la API de esta funcionalidad este desplegada (todo login
+-- fallaria con ORA-00904 al leer la columna); revertir primero la API
+-- (y el frontend) y solo despues ejecutar:
 -- ALTER TABLE TARIFICADOR.AUGE_SISUSUARIO DROP CONSTRAINT CK_SISU_DOBLEFACTOR;
 -- ALTER TABLE TARIFICADOR.AUGE_SISUSUARIO DROP COLUMN SISU_DOBLEFACTOR;

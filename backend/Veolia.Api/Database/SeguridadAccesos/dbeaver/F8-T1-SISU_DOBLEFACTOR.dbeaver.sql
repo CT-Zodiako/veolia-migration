@@ -18,7 +18,13 @@
 -- siguiente. Fuera del horario laboral: modifica la tabla del login.
 -- El UPDATE solo cambia filas en 0 con segundo factor ACTIVO: se puede
 -- repetir. No olvidar el COMMIT despues del UPDATE.
--- Reversion: ver el script principal.
+-- Despliegue: desde T2 cada login lee SISU_DOBLEFACTOR, asi que si la
+-- API nueva corre sin la columna todo login falla (ORA-00904). Orden:
+-- primero este script, despues la API y el frontend juntos, nunca uno
+-- solo (la API nueva devuelve a los usuarios en 0 una respuesta que
+-- solo entiende el frontend nuevo).
+-- Reversion: ver el script principal; no es segura mientras esa API
+-- este desplegada: revertir primero la API (y el frontend).
 -- ============================================================
 
 -- Cada ALTER TABLE espera hasta 30 s a que terminen las transacciones
