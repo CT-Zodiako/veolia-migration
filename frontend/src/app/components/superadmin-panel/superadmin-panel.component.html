@@ -362,10 +362,8 @@
                     <li app-bitacora-evento [fecha]="e.fecha" [relativo]="relativo(e.fecha)" [icono]="icono(e.tipo)" [etiqueta]="etiquetaEventoLista(e)"
                       [tono]="e.resultado === 'FALLIDO' ? 'peligro' : 'normal'" [lado]="e.ip || 'Sin IP'">
                       <span bitacora-frase><b>{{ e.correo || 'Cuenta sin identificar' }}</b>@if (e.superAdmin) {&ngsp;<span class="badge-superadmin"><i class="pi pi-shield" aria-hidden="true"></i>Superadmin</span>} {{ verbo(e) }}</span>
-                      @if (e.resultado === 'FALLIDO') {
-                        <span bitacora-meta class="resultado resultado-fallido"><i class="pi pi-times" aria-hidden="true"></i>Fallido</span>
-                        @if (e.motivoEtiqueta) {<span bitacora-meta>{{ e.motivoEtiqueta }}</span>}
-                      }
+                      @if (e.resultado === 'FALLIDO') {<span bitacora-meta class="resultado resultado-fallido"><i class="pi pi-times" aria-hidden="true"></i>Fallido</span>}
+                      @if (e.resultado === 'FALLIDO' && e.motivoEtiqueta) {<span bitacora-meta>{{ e.motivoEtiqueta }}</span>}
                       <span bitacora-meta>{{ sistemaDe(e) }}</span>
                     </li>
                   }

@@ -483,6 +483,19 @@ describe('SuperadminPanelComponent', () => {
       expect(textos('p-tabpanel[value="sistemas"] [bitacora-frase]')).toEqual(['ana@example.com no pudo iniciar sesión', 'root@example.com Superadmin inició sesión']);
       expect(panel.querySelectorAll('app-bitacora-dia')).toHaveLength(2);
     });
+
+    // NG8011: a multi-root @if around [bitacora-meta] is not projected into the meta line.
+    it('shows "Fallido" and the reason inside the meta line of a failed latest event', () => {
+      const { component, refrescar, textos } = setup();
+      component.irATab('sistemas');
+      refrescar();
+      const metas = textos('p-tabpanel[value="sistemas"] .it-m');
+      expect(metas[0]).toContain('Fallido');
+      expect(metas[0]).toContain('Contraseña incorrecta');
+      expect(metas[0]).toContain('en VEO-REGULATOR');
+      expect(metas[1]).not.toContain('Fallido');
+      expect(textos('p-tabpanel[value="sistemas"] .it-m .resultado-fallido')).toEqual(['Fallido']);
+    });
   });
 
   it('opens the access list with a user chip from the ranking', () => {
