@@ -44,7 +44,9 @@ public sealed record RolResumen(
 public sealed record RolDetalle(RolResumen Rol, IReadOnlyList<long> Items);
 
 /// <summary>A role held by a user (RF-F1-7, D1), with its items so the screen can tell the origin of each permission.</summary>
-public sealed record RolDeUsuario(long Id, string Nombre, string? Descripcion, bool Activo, IReadOnlyList<long> Items);
+/// <param name="Sistemas">roles-prevalecen S3/S4: systems (MENU_SISTEMA) of the role's active options, sorted; when the
+/// role is active it prevails over the user's individual permissions in each of them.</param>
+public sealed record RolDeUsuario(long Id, string Nombre, string? Descripcion, bool Activo, IReadOnlyList<long> Items, IReadOnlyList<int> Sistemas);
 
 /// <summary>A role as a chip of the Usuarios screen (T3b): name and state only.</summary>
 public sealed record RolChip(long Id, string Nombre, bool Activo);
@@ -61,7 +63,8 @@ public sealed record RolDatos(string Nombre, string? Descripcion, IReadOnlyList<
 /// <summary>
 /// F1 roles store (docs/requerimientos-seguridad-accesos.md §3, odd/tasks/roles.md T3): AUGE_ROL, AUGE_ROLMENU and
 /// AUGE_USUAROL (Database/SeguridadAccesos/F1-T2-ROLES.sql). Every change writes its AUGE_AUDITORIA rows (ROL_*) in
-/// the same transaction; removing a role never touches the direct permissions of AUGE_USUAMENU.
+/// the same transaction; assigning a role deactivates the user's individual permissions (AUGE_USUAMENU) outside their
+/// active roles in the role systems (roles-prevalecen S2); removing a role restores nothing.
 /// </summary>
 public interface IRolesRepository
 {

@@ -145,7 +145,8 @@ public class RolesController(
             .ToList());
     }
 
-    // RF-F1-7 (D1): the roles of a user, active or not, with their items.
+    // RF-F1-7 (D1): the roles of a user, active or not, with their items and the systems of their active options
+    // (roles-prevalecen S3/S4: an active role prevails in its systems).
     [HttpGet("usuarios/{sisuId:long}")]
     public async Task<IActionResult> RolesDeUsuario(long sisuId, CancellationToken cancellationToken)
     {
@@ -157,7 +158,7 @@ public class RolesController(
         var roles = await rolesRepository.RolesDeUsuarioAsync(sisuId, cancellationToken);
         return roles is null
             ? NotFound(new { message = RolesMensajes.UsuarioNoEncontrado })
-            : Ok(roles.Select(r => new RolDeUsuarioResponse(r.Id, r.Nombre, r.Descripcion, r.Activo ? 1 : 0, r.Activo, r.Items)).ToList());
+            : Ok(roles.Select(r => new RolDeUsuarioResponse(r.Id, r.Nombre, r.Descripcion, r.Activo ? 1 : 0, r.Activo, r.Items, r.Sistemas)).ToList());
     }
 
     // RF-F1-7: body { rolId }.
@@ -165,7 +166,7 @@ public class RolesController(
     public Task<IActionResult> Asignar(long sisuId, CancellationToken cancellationToken)
         => CambiarAsignacionAsync(sisuId, asignar: true, cancellationToken);
 
-    // RF-F1-7, S2: removes the role only; the user's direct permissions stay.
+    // RF-F1-7: removes the role only; the individual permissions it deactivated are not restored (roles-prevalecen S2).
     [HttpPost("usuarios/{sisuId:long}/retirar")]
     public Task<IActionResult> Retirar(long sisuId, CancellationToken cancellationToken)
         => CambiarAsignacionAsync(sisuId, asignar: false, cancellationToken);
@@ -297,7 +298,7 @@ public sealed record RolDetalleResponse(
     string? fechaDesactivacion,
     IReadOnlyList<long> items);
 
-public sealed record RolDeUsuarioResponse(long id, string nombre, string? descripcion, int estado, bool activo, IReadOnlyList<long> items);
+public sealed record RolDeUsuarioResponse(long id, string nombre, string? descripcion, int estado, bool activo, IReadOnlyList<long> items, IReadOnlyList<int> sistemas);
 
 public sealed record RolChipResponse(long id, string nombre, bool activo);
 

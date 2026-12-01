@@ -449,12 +449,15 @@ internal sealed class StubMenuRepository(ConcurrentQueue<string>? actores = null
         return Task.FromResult<IReadOnlyList<long>>([11, 22]);
     }
 
+    // roles-prevalecen S5: the target user has an active role with options of this system (refused by the repository).
+    internal const int SistemaConRol = 9;
+
     // superadmin-multisistema S5: menu assignment on a superadmin target is allowed (no L17 emulation).
-    public Task<object?> UptUserMenuAsync(long id, IReadOnlyList<long> options, int sistema, long actorSisuId, CancellationToken cancellationToken)
+    public Task<UptUserMenuResultado> UptUserMenuAsync(long id, IReadOnlyList<long> options, int sistema, long actorSisuId, CancellationToken cancellationToken)
     {
         Calls.Enqueue($"UptUserMenu:{id}");
         actores.Enqueue($"UptUserMenu:actor={actorSisuId}");
-        return Task.FromResult<object?>(new { rowsAffected = 2 });
+        return Task.FromResult(sistema == SistemaConRol ? new UptUserMenuResultado(0, RolPrevalece: true) : new UptUserMenuResultado(2, RolPrevalece: false));
     }
 
     public Task<IReadOnlyList<object>> GetMenuCatalogAsync(CancellationToken cancellationToken)
@@ -573,7 +576,7 @@ internal sealed class StubRolesRepository : IRolesRepository
         Calls.Enqueue($"RolesDeUsuario:{sisuId}");
         return Task.FromResult<IReadOnlyList<RolDeUsuario>?>(sisuId == NoExiste
             ? null
-            : [new RolDeUsuario(1, "Analistas", "Consulta SUI", true, [100, 201]), new RolDeUsuario(Inactivo, "Rol 9", null, false, [])]);
+            : [new RolDeUsuario(1, "Analistas", "Consulta SUI", true, [100, 201], [1]), new RolDeUsuario(Inactivo, "Rol 9", null, false, [], [])]);
     }
 
     // T3b: the chips of the Usuarios screen in one call; users without roles are omitted.

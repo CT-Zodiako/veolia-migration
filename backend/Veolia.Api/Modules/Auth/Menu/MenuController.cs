@@ -13,8 +13,9 @@ public class MenuController(
     IUserAdminAuthorization userAdminAuthorization) : ControllerBase
 {
     // superadmin-multisistema T2 (S3, S4): the superadmin mode has no normal menu items (the frontend shows only its
-    // static superadmin section); a normal-system session, superadmins included, gets the union of its direct
-    // permissions and active roles of that system. The mode comes from the token (the filter re-checked the profile).
+    // static superadmin section); a normal-system session, superadmins included, gets its effective menu of that system
+    // (roles-prevalecen S3: the active roles' options where they have any, else the direct permissions). The mode comes
+    // from the token (the filter re-checked the profile).
     [HttpPost("getUserMenu")]
     [PermitirSuperAdmin(SinPerfilVigente = true)] // T2: empty in the mode, so a revoked superadmin's layout still loads.
     public async Task<IActionResult> GetUserMenu(CancellationToken cancellationToken)
@@ -101,8 +102,11 @@ public class MenuController(
             return Unauthorized(new { message = "No Autorizado!" });
         }
 
-        var response = await menuRepository.UptUserMenuAsync(request.id, request.options, request.sistema, caller.SisuId, cancellationToken);
-        return Ok(response);
+        // roles-prevalecen S5: a system where an active role of the user has options is refused (409, nothing written).
+        var resultado = await menuRepository.UptUserMenuAsync(request.id, request.options, request.sistema, caller.SisuId, cancellationToken);
+        return resultado.RolPrevalece
+            ? Conflict(new { message = UptUserMenuResultado.RolPrevaleceMensaje })
+            : Ok(new { rowsAffected = resultado.RowsAffected });
     }
 
     [HttpPost("getMenuCatalog")]

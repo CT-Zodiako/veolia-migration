@@ -342,7 +342,9 @@ public sealed class RolesRepositoryTests
         Assert.Equal(new Dictionary<string, object?> { ["sisuId"] = 44L, ["rolId"] = 7L, ["actor"] = Actor }, insert.Binds);
         Assert.Contains(db.Commands, c => c.Sql == Collapse(AuditoriaEscritura.UltimoCambioSql) && Convert.ToInt64(c.Binds["sisuId"]) == 44);
         Assert.Equal(new RegistroAuditoria(AuditoriaTipos.RolAsignado, Actor, 44, "Rol 7 (Analistas)", "No", "Sí"), Assert.Single(db.Auditorias));
-        Assert.DoesNotContain(db.Sqls, sql => sql.Contains("AUGE_USUAMENU", StringComparison.Ordinal));
+        // roles-prevalecen S2: the individual permissions outside the user's active roles are deactivated in the same
+        // transaction (RolesPrevalecenTests).
+        Assert.Contains(Collapse(RolesRepository.DesactivarMenusFueraDeRolesSql), db.Sqls);
         AssertTodoEnLaTransaccion(db);
     }
 
@@ -485,20 +487,25 @@ public sealed class RolesRepositoryTests
     {
         var db = new AudRecConnection()
             .Responder("SELECT COUNT(*) FROM AUGE_SISUSUARIO WHERE SISU_ID = :sisuId", Ids("COUNT", 1))
-            .Responder("FROM AUGE_USUAROL ur", Tabla(["ROL_ID", "ROL_NOMBRE", "ROL_DESCRIPCION", "ROL_ESTADO", "MENU_ID"],
-                [1m, "Analistas", "Consulta SUI", 1m, 100m],
-                [1m, "Analistas", "Consulta SUI", 1m, 201m],
-                [2m, "Vacío", null, 0m, null]));
+            .Responder("FROM AUGE_USUAROL ur", Tabla(["ROL_ID", "ROL_NOMBRE", "ROL_DESCRIPCION", "ROL_ESTADO", "MENU_ID", "MENU_SISTEMA"],
+                [1m, "Analistas", "Consulta SUI", 1m, 100m, 1m],
+                [1m, "Analistas", "Consulta SUI", 1m, 201m, 1m],
+                [1m, "Analistas", "Consulta SUI", 1m, 299m, null],
+                [1m, "Analistas", "Consulta SUI", 1m, 301m, 3m],
+                [2m, "Vacío", null, 0m, null, null]));
 
         var roles = await Repo(db).RolesDeUsuarioAsync(44, default);
 
         Assert.NotNull(roles);
         Assert.Equal(2, roles.Count);
         Assert.Equal((1L, "Analistas", "Consulta SUI", true), (roles[0].Id, roles[0].Nombre, roles[0].Descripcion, roles[0].Activo));
-        Assert.Equal([100L, 201L], roles[0].Items);
+        Assert.Equal([100L, 201L, 299L, 301L], roles[0].Items);
+        // roles-prevalecen S3/S4: the systems of the role's ACTIVE options (an inactive menu, 299, counts for none).
+        Assert.Equal([1, 3], roles[0].Sistemas);
         Assert.Equal((2L, false), (roles[1].Id, roles[1].Activo));
         Assert.Empty(roles[1].Items);
-        Assert.Contains("LEFT JOIN AUGE_ROLMENU rm ON rm.ROL_ID = r.ROL_ID WHERE ur.SISU_ID = :sisuId", db.Sqls.Last());
+        Assert.Empty(roles[1].Sistemas);
+        Assert.Contains("LEFT JOIN AUGE_ROLMENU rm ON rm.ROL_ID = r.ROL_ID LEFT JOIN AUGE_MENU m ON m.MENU_ID = rm.MENU_ID AND m.MENU_ESTADO = 1 WHERE ur.SISU_ID = :sisuId", db.Sqls.Last());
 
         Assert.Null(await Repo(new AudRecConnection()).RolesDeUsuarioAsync(404, default));
     }

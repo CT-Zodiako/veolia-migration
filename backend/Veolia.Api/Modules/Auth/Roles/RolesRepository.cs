@@ -7,6 +7,7 @@ using Oracle.ManagedDataAccess.Client;
 using Veolia.Api.Infrastructure.Data;
 using Veolia.Api.Modules.Auth.Auditoria;
 using Veolia.Api.Modules.Auth.LogAcceso;
+using Veolia.Api.Modules.Auth.Menu;
 using Veolia.Api.Modules.Auth.SuperAdmin;
 
 namespace Veolia.Api.Modules.Auth.Roles;
@@ -17,7 +18,9 @@ namespace Veolia.Api.Modules.Auth.Roles;
 /// Each change is one transaction with bind variables only: lock the role (or, for an assignment, the target user
 /// first through <see cref="SuperAdminProteccion.BloquearObjetivoAsync"/>), decide, write the change with the AUGE_ROL dates/actors, write
 /// its AUGE_AUDITORIA rows (ROL_*), commit; every refusal returns before writing and the transaction rolls back.
-/// The schema has no cascades: role links are deleted explicitly, and AUGE_USUAMENU is never touched (S2).
+/// The schema has no cascades: role links are deleted explicitly. AUGE_USUAMENU is only touched by a role assignment,
+/// which deactivates the individual permissions outside the user's active roles (odd/tasks/roles-prevalecen.md S2);
+/// removing a role restores nothing.
 /// </summary>
 public class RolesRepository(IOracleConnectionFactory connectionFactory, ILogger<RolesRepository> logger) : IRolesRepository
 {
@@ -94,11 +97,37 @@ VALUES (:sisuId, :rolId, SYSDATE, :actor)";
 
     public const string DeleteAsignacionSql = "DELETE FROM AUGE_USUAROL WHERE SISU_ID = :sisuId AND ROL_ID = :rolId";
 
+    // roles-prevalecen S2: active individual permissions of the user in the systems where the user's active roles have
+    // options, read before and after the deactivation for the ASIGNACION_MENUS audit of each system.
+    public const string MenusIndividualesConRolSql = @"
+SELECT um.MENU_ID, m.MENU_SISTEMA
+FROM AUGE_USUAMENU um
+INNER JOIN AUGE_MENU m ON m.MENU_ID = um.MENU_ID
+WHERE um.SISU_ID = :sisuId AND um.USME_ESTADO = 1
+  AND m.MENU_SISTEMA IN (SELECT o.MENU_SISTEMA FROM (" + MenuRepository.OpcionesDeRolesActivosSql + @") o)
+ORDER BY m.MENU_SISTEMA, um.MENU_ID";
+
+    // roles-prevalecen S2 ("Al asignar el rol, desactivar el resto"): in every system where the user's active roles
+    // (the new one included, inserted before in the transaction) have options, the individual permissions that are
+    // not options of those roles are deactivated. Not restorable: removing the role later brings nothing back.
+    public const string DesactivarMenusFueraDeRolesSql = @"
+UPDATE AUGE_USUAMENU
+SET USME_ESTADO = 0
+WHERE SISU_ID = :sisuId AND USME_ESTADO = 1
+  AND MENU_ID IN (
+      SELECT m.MENU_ID
+      FROM AUGE_MENU m
+      WHERE m.MENU_SISTEMA IN (SELECT o.MENU_SISTEMA FROM (" + MenuRepository.OpcionesDeRolesActivosSql + @") o)
+  )
+  AND MENU_ID NOT IN (SELECT o.MENU_ID FROM (" + MenuRepository.OpcionesDeRolesActivosSql + @") o)";
+
+    // roles-prevalecen S3/S4: MENU_SISTEMA of each ACTIVE option, so the screen knows in which systems the role prevails.
     public const string RolesDeUsuarioSql = @"
-SELECT r.ROL_ID, r.ROL_NOMBRE, r.ROL_DESCRIPCION, r.ROL_ESTADO, rm.MENU_ID
+SELECT r.ROL_ID, r.ROL_NOMBRE, r.ROL_DESCRIPCION, r.ROL_ESTADO, rm.MENU_ID, m.MENU_SISTEMA
 FROM AUGE_USUAROL ur
 INNER JOIN AUGE_ROL r ON r.ROL_ID = ur.ROL_ID
 LEFT JOIN AUGE_ROLMENU rm ON rm.ROL_ID = r.ROL_ID
+LEFT JOIN AUGE_MENU m ON m.MENU_ID = rm.MENU_ID AND m.MENU_ESTADO = 1
 WHERE ur.SISU_ID = :sisuId
 ORDER BY UPPER(r.ROL_NOMBRE), r.ROL_ID, rm.MENU_ID";
 
@@ -355,7 +384,8 @@ ORDER BY ur.SISU_ID, UPPER(r.ROL_NOMBRE), r.ROL_ID";
                     Convert.ToString(values["ROL_NOMBRE"]) ?? string.Empty,
                     values["ROL_DESCRIPCION"] as string,
                     Convert.ToInt32(values["ROL_ESTADO"]) == 1,
-                    rol.Where(v => v["MENU_ID"] is not null and not DBNull).Select(v => Convert.ToInt64(v["MENU_ID"])).ToList());
+                    rol.Where(v => v["MENU_ID"] is not null and not DBNull).Select(v => Convert.ToInt64(v["MENU_ID"])).ToList(),
+                    rol.Where(v => v["MENU_SISTEMA"] is not null and not DBNull).Select(v => Convert.ToInt32(v["MENU_SISTEMA"])).Distinct().Order().ToList());
             })
             .ToList();
     }
@@ -386,7 +416,9 @@ ORDER BY ur.SISU_ID, UPPER(r.ROL_NOMBRE), r.ROL_ID";
 
     // RF-F1-7 (D1: several roles per user). The first statement locks the target user (SuperAdminProteccion); since
     // superadmin-multisistema S5 admins and superadmins may assign roles to a superadmin account. A user role change
-    // is a change of the user (RF-F5-3: last-change date) and is audited with the target user. Removing a role deletes only the link: the direct permissions stay (S2).
+    // is a change of the user (RF-F5-3: last-change date) and is audited with the target user. Assigning deactivates
+    // the individual permissions outside the user's active roles in the role systems (roles-prevalecen S2, audited per
+    // system like uptUserMenu); removing a role deletes only the link and restores nothing.
     private async Task<RolCambio> CambiarAsignacionAsync(long sisuId, long rolId, long actorSisuId, bool asignar, CancellationToken cancellationToken)
     {
         using var connection = await OpenConnectionAsync(cancellationToken);
@@ -407,6 +439,8 @@ ORDER BY ur.SISU_ID, UPPER(r.ROL_NOMBRE), r.ROL_ID";
 
         var values = (IDictionary<string, object?>)rol;
         var nombre = Convert.ToString(values["ROL_NOMBRE"]) ?? string.Empty;
+        IReadOnlyList<(long MenuId, int Sistema)> menusAntes = [];
+        IReadOnlyList<(long MenuId, int Sistema)> menusDespues = [];
 
         if (asignar)
         {
@@ -422,6 +456,9 @@ ORDER BY ur.SISU_ID, UPPER(r.ROL_NOMBRE), r.ROL_ID";
             }
 
             await connection.ExecuteAsync(new CommandDefinition(InsertAsignacionSql, new { sisuId, rolId, actor = actorSisuId }, transaction, cancellationToken: cancellationToken));
+            menusAntes = await MenusIndividualesConRolAsync(connection, transaction, sisuId, cancellationToken);
+            await connection.ExecuteAsync(new CommandDefinition(DesactivarMenusFueraDeRolesSql, new { sisuId }, transaction, cancellationToken: cancellationToken));
+            menusDespues = await MenusIndividualesConRolAsync(connection, transaction, sisuId, cancellationToken);
         }
         else
         {
@@ -435,9 +472,27 @@ ORDER BY ur.SISU_ID, UPPER(r.ROL_NOMBRE), r.ROL_ID";
         await connection.ExecuteAsync(new CommandDefinition(AuditoriaEscritura.UltimoCambioSql, new { sisuId }, transaction, cancellationToken: cancellationToken));
         await AuditarAsync(connection, transaction, asignar ? AuditoriaTipos.RolAsignado : AuditoriaTipos.RolRetirado, actorSisuId, sisuId,
             CampoRol(rolId, nombre, null), AuditoriaEscritura.SiNo(!asignar), AuditoriaEscritura.SiNo(asignar), cancellationToken);
+
+        // Same audit row as uptUserMenu ("Menús del sistema N", before/after); a system without changes writes nothing.
+        foreach (var sistema in menusAntes.Select(m => m.Sistema).Distinct().Order())
+        {
+            await AuditoriaEscritura.AuditarAsignacionAsync(connection, transaction, AuditoriaTipos.AsignacionMenus, actorSisuId, sisuId,
+                $"Menús del sistema {sistema}",
+                menusAntes.Where(m => m.Sistema == sistema).Select(m => m.MenuId).ToList(),
+                menusDespues.Where(m => m.Sistema == sistema).Select(m => m.MenuId).ToList(),
+                logger, cancellationToken);
+        }
+
         transaction.Commit();
         return new RolCambio(RolResultado.Aplicado, RolId: rolId);
     }
+
+    private static async Task<IReadOnlyList<(long MenuId, int Sistema)>> MenusIndividualesConRolAsync(IDbConnection connection, IDbTransaction transaction,
+        long sisuId, CancellationToken cancellationToken)
+        => (await connection.QueryAsync(new CommandDefinition(MenusIndividualesConRolSql, new { sisuId }, transaction, cancellationToken: cancellationToken)))
+            .Select(row => (IDictionary<string, object?>)row)
+            .Select(v => (Convert.ToInt64(v["MENU_ID"]), Convert.ToInt32(v["MENU_SISTEMA"])))
+            .ToList();
 
     /// <summary>ORA-00001 names the violated constraint ("unique constraint (TARIFICADOR.UX_ROL_NOMBRE) violated").</summary>
     private static bool EsNombreDuplicado(OracleException ex)

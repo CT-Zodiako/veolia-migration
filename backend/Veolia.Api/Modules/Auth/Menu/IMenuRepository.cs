@@ -10,6 +10,16 @@ public interface IMenuRepository
     Task<IReadOnlyList<long>> GetMenuByUserAsync(int idSistema, long sisuId, CancellationToken cancellationToken);
     Task<IReadOnlyList<long>> GetMenuUserOptionsAsync(long id, CancellationToken cancellationToken);
     // F5 (odd/tasks/seguridad.md T4): audited with the acting user in the same transaction.
-    Task<object?> UptUserMenuAsync(long id, IReadOnlyList<long> options, int sistema, long actorSisuId, CancellationToken cancellationToken);
+    // roles-prevalecen S5: refused (nothing written) when an active role of the user has options of the system.
+    Task<UptUserMenuResultado> UptUserMenuAsync(long id, IReadOnlyList<long> options, int sistema, long actorSisuId, CancellationToken cancellationToken);
     Task<IReadOnlyList<object>> GetMenuCatalogAsync(CancellationToken cancellationToken);
+}
+
+/// <param name="RowsAffected">Rows of the menu statements (disable + merges), as the legacy answer.</param>
+/// <param name="RolPrevalece">odd/tasks/roles-prevalecen.md S5: the user has an active role with options of the system,
+/// so its individual permissions there are not editable; nothing was written.</param>
+public sealed record UptUserMenuResultado(int RowsAffected, bool RolPrevalece)
+{
+    public const string RolPrevaleceMensaje =
+        "Este usuario tiene un rol con opciones en este sistema: sus permisos los define el rol. Retire el rol para editar los permisos individuales.";
 }

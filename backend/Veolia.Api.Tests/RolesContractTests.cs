@@ -256,9 +256,12 @@ public sealed class RolesContractTests(AuthApiSmokeFactory factory) : IClassFixt
         var roles = (await JsonAsync(response)).EnumerateArray().ToList();
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(["id", "nombre", "descripcion", "estado", "activo", "items"], roles[0].EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["id", "nombre", "descripcion", "estado", "activo", "items", "sistemas"], roles[0].EnumerateObject().Select(p => p.Name));
         Assert.Equal([1L, 9L], roles.Select(r => r.GetProperty("id").GetInt64()));
         Assert.Equal([100L, 201L], roles[0].GetProperty("items").EnumerateArray().Select(i => i.GetInt64()));
+        // roles-prevalecen S3/S4: systems where the role has options (a role prevails there when it is active).
+        Assert.Equal([1], roles[0].GetProperty("sistemas").EnumerateArray().Select(i => i.GetInt32()));
+        Assert.Empty(roles[1].GetProperty("sistemas").EnumerateArray());
         Assert.False(roles[1].GetProperty("activo").GetBoolean());
 
         var missing = await AdminAsync("GET", $"{Base}/usuarios/404");

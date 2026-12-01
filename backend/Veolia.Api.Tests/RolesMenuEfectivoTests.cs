@@ -12,12 +12,12 @@ using static Veolia.Api.Tests.AudRecConnection;
 namespace Veolia.Api.Tests;
 
 /// <summary>
-/// F1 roles T3 (odd/tasks/roles.md S1, S2; docs/requerimientos-seguridad-accesos.md §3 RF-F1-6, RF-F1-8, reglas de
-/// negocio, criterios de aceptación). The effective menu of a user (getUserMenu, and the admin check of menu 204 that
-/// reads it) is the union of the direct permissions (AUGE_USUAMENU, USME_ESTADO = 1) and the items of the user's ACTIVE
-/// roles (AUGE_ROL.ROL_ESTADO = 1); an item granted twice counts once. The screens that show or edit DIRECT permissions
-/// (getMenuUserOptions for Permisos, getMenuByUser for MenuxUsuario, both saved with uptUserMenu) keep reading
-/// AUGE_USUAMENU only, so saving them never turns role items into direct permissions.
+/// odd/tasks/roles-prevalecen.md T1 (S3, S4, S6; supersedes the union of odd/tasks/roles.md S1/S2). The effective menu
+/// of a user in a system (getUserMenu, and the admin check of menu 204 that reads it): when at least one of the user's
+/// ACTIVE roles (AUGE_ROL.ROL_ESTADO = 1) has options (active AUGE_MENU rows) of that system, exactly the union of the
+/// active roles' options there (the individual permissions add nothing); otherwise the individual permissions
+/// (AUGE_USUAMENU, USME_ESTADO = 1). An inactive role counts as no role. The screens that show or edit the individual
+/// permissions (getMenuUserOptions for Permisos, getMenuByUser for MenuxUsuario) keep reading AUGE_USUAMENU only.
 /// The semantics run on an in-memory SQLite copy of the five tables; no Oracle is involved.
 /// </summary>
 public sealed class RolesMenuEfectivoTests : IDisposable
@@ -50,50 +50,54 @@ public sealed class RolesMenuEfectivoTests : IDisposable
         Assert.Equal([100L, 201L], await MenuAsync(2));
     }
 
-    // Criterio: permiso directo C y rol con A -> ve A y C; regla: dos vías (rol y directo, o dos roles) cuentan una vez.
+    // S3: in a system where an active role has options, the effective options are exactly the union of the active
+    // roles' options there (an option of two roles counts once); the individual permissions add nothing there, even an
+    // individual option of that system the role lacks (202). S4: in a system without role options (3) the individual
+    // permissions apply.
     [Fact]
-    public async Task DirectAndRoles_UnionCountsEachItemOnce()
+    public async Task RoleSystem_RolesPrevail_OtherSystems_KeepTheIndividualPermissions()
     {
-        db.Directo(3, 100).Directo(3, 202)
-            .Rol(10, activo: true, 100, 201).Rol(11, activo: true, 201, 202).Asignar(3, 10).Asignar(3, 11);
+        db.Directo(3, 100).Directo(3, 202).Directo(3, 301)
+            .Rol(10, activo: true, 100, 201).Rol(11, activo: true, 201, 203).Asignar(3, 10).Asignar(3, 11);
 
-        Assert.Equal([100L, 201L, 202L], await MenuAsync(3));
+        Assert.Equal([100L, 201L, 203L], await MenuAsync(3));
+        Assert.Equal([301L], await MenuAsync(3, sistema: 3));
     }
 
-    // RF-F1-6 / criterio: un rol desactivado deja de otorgar sus ítems en la siguiente consulta de menú; the direct
-    // permissions and the other active roles keep granting theirs.
+    // S3: an inactive role counts as no role: once the only active role is deactivated the individual permissions
+    // apply again at the next menu query (RF-F1-6); while another active role keeps options there, it still prevails.
     [Fact]
-    public async Task InactiveRole_GrantsNothing_AtTheNextMenuQuery()
+    public async Task InactiveRole_CountsAsNoRole_AtTheNextMenuQuery()
     {
-        db.Directo(4, 100).Rol(10, activo: true, 201).Rol(12, activo: true, 203).Asignar(4, 10).Asignar(4, 12);
-        Assert.Equal([100L, 201L, 203L], await MenuAsync(4));
+        db.Directo(4, 100).Directo(4, 202).Rol(10, activo: true, 201).Rol(12, activo: true, 203).Asignar(4, 10).Asignar(4, 12);
+        Assert.Equal([201L, 203L], await MenuAsync(4));
 
         db.Ejecutar("UPDATE AUGE_ROL SET ROL_ESTADO = 0 WHERE ROL_ID = 12");
+        Assert.Equal([201L], await MenuAsync(4));
 
-        Assert.Equal([100L, 201L], await MenuAsync(4));
+        db.Ejecutar("UPDATE AUGE_ROL SET ROL_ESTADO = 0 WHERE ROL_ID = 10");
+        Assert.Equal([100L, 202L], await MenuAsync(4));
     }
 
-    // Regla: retirar un rol no elimina los permisos directos (even an item the role also granted).
+    // S4: a role whose only option in the system is an inactive menu (299) has no options there: individual applies.
     [Fact]
-    public async Task RemovingTheRole_KeepsTheDirectPermissions()
+    public async Task RoleWithOnlyAnInactiveMenu_HasNoOptionsInTheSystem()
     {
-        db.Directo(5, 100).Rol(10, activo: true, 100, 201).Asignar(5, 10);
-        Assert.Equal([100L, 201L], await MenuAsync(5));
-
-        db.Ejecutar("DELETE FROM AUGE_USUAROL WHERE SISU_ID = 5 AND ROL_ID = 10");
+        db.Directo(5, 100).Rol(10, activo: true, 299).Asignar(5, 10);
 
         Assert.Equal([100L], await MenuAsync(5));
     }
 
-    // Role items follow the same filters as direct ones: the session system and active menu options only; another
-    // user's roles never leak.
+    // S3 with several roles: a role without options of the system does not make the other role's system prevail
+    // elsewhere; role options follow the session system and active menus only; another user's roles never leak.
     [Fact]
     public async Task RoleItems_AreFilteredBySystemAndActiveMenu_AndBelongToTheUser()
     {
-        db.Rol(10, activo: true, 100, 301, 299).Asignar(6, 10).Rol(13, activo: true, 202).Asignar(7, 13);
+        db.Rol(10, activo: true, 100, 301, 299).Asignar(6, 10).Rol(13, activo: true, 202).Asignar(7, 13).Directo(6, 202);
 
         Assert.Equal([100L], await MenuAsync(6));
         Assert.Equal([301L], await MenuAsync(6, sistema: 3));
+        Assert.Equal([202L], await MenuAsync(7));
     }
 
     // RF-F1-8 on the server-side admin check (RF-F1-10, S10): menu 204 granted only through an active role makes the
@@ -116,6 +120,23 @@ public sealed class RolesMenuEfectivoTests : IDisposable
         Assert.Equal(StatusCodes.Status403Forbidden, denied.StatusCode);
     }
 
+    // S6 "El rol manda también para admins": an individual menu 204 is lost when an active role has options of
+    // system 1 without 204; a role with options of another system only leaves 204 in place; deactivating the role
+    // gives the individual 204 back (inactive role = no role).
+    [Fact]
+    public async Task AdminCheck_RoleOfSystem1Without204_RemovesTheIndividualAdmin()
+    {
+        db.Directo(8, Usuarios).Rol(21, activo: true, 301).Asignar(8, 21);
+        var authorization = new UserAdminAuthorization(new MenuRepository(db.Factory));
+        Assert.True(await authorization.IsAdminAsync(8, CancellationToken.None));
+
+        db.Rol(22, activo: true, 100).Asignar(8, 22);
+        Assert.False(await authorization.IsAdminAsync(8, CancellationToken.None));
+
+        db.Ejecutar("UPDATE AUGE_ROL SET ROL_ESTADO = 0 WHERE ROL_ID = 22");
+        Assert.True(await authorization.IsAdminAsync(8, CancellationToken.None));
+    }
+
     // PRESERVE: the Permisos (getMenuUserOptions) and MenuxUsuario (getMenuByUser) screens show and save DIRECT
     // permissions only; a role item never appears there.
     [Fact]
@@ -128,9 +149,9 @@ public sealed class RolesMenuEfectivoTests : IDisposable
         Assert.Equal([100L], await repository.GetMenuByUserAsync(Regulator, 9, CancellationToken.None));
     }
 
-    // RNF rendimiento: one statement (UNION) driven by the user's keys, binds only, no extra round trip.
+    // RNF rendimiento: one statement driven by the user's keys, binds only, no extra round trip.
     [Fact]
-    public async Task GetUserMenu_IsOneUnionStatement_WithBindVariablesOnly()
+    public async Task GetUserMenu_IsOneStatement_WithBindVariablesOnly()
     {
         var rec = new AudRecConnection().Responder("FROM AUGE_MENU", Ids("MENU_ID", 100, 204));
 
@@ -140,10 +161,10 @@ public sealed class RolesMenuEfectivoTests : IDisposable
         var (sql, binds) = Assert.Single(rec.Commands);
         Assert.Equal(new Dictionary<string, object?> { ["sisuId"] = 42L, ["idSistema"] = Regulator }, binds);
         Assert.Contains("um.SISU_ID = :sisuId AND um.USME_ESTADO = 1", sql);
-        Assert.Contains("UNION SELECT", sql);
-        Assert.DoesNotContain("UNION ALL", sql);
+        Assert.DoesNotContain("UNION", sql);
         Assert.Contains("FROM AUGE_USUAROL ur INNER JOIN AUGE_ROL r ON r.ROL_ID = ur.ROL_ID INNER JOIN AUGE_ROLMENU rm ON rm.ROL_ID = ur.ROL_ID", sql);
         Assert.Contains("ur.SISU_ID = :sisuId AND r.ROL_ESTADO = 1", sql);
+        Assert.Contains("NOT EXISTS", sql);
         Assert.Contains("m.MENU_ESTADO = 1 AND m.MENU_SISTEMA = :idSistema", sql);
         Assert.DoesNotContain("42", sql);
     }

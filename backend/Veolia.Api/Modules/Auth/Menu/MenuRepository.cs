@@ -36,26 +36,41 @@ public class MenuRepository(
     }
 
     /// <summary>
-    /// F1 RF-F1-8 (odd/tasks/roles.md S1, S2): effective menu = direct permissions (AUGE_USUAMENU, USME_ESTADO = 1)
-    /// UNION the items of the user's ACTIVE roles (AUGE_ROL.ROL_ESTADO = 1); UNION counts an item granted twice once.
-    /// A deactivated role stops granting at the next call (RF-F1-6). One statement: AUGE_USUAROL by its key prefix
-    /// SISU_ID (PK_AUGE_USUAROL), AUGE_ROL by PK, AUGE_ROLMENU by its key prefix ROL_ID (PK_AUGE_ROLMENU).
+    /// odd/tasks/roles-prevalecen.md S3/S4: the options (active AUGE_MENU rows) of the ACTIVE roles (ROL_ESTADO = 1) of
+    /// the user bound as :sisuId, one row per role and option. A system with a row here is a system where the role
+    /// prevails over the individual permissions; an inactive role, or a role without options of a system, does not
+    /// prevail there. AUGE_USUAROL by its key prefix SISU_ID (PK_AUGE_USUAROL), AUGE_ROL by PK, AUGE_ROLMENU by its key
+    /// prefix ROL_ID (PK_AUGE_ROLMENU). Shared by the effective menu, the role assignment and uptUserMenu.
+    /// </summary>
+    public const string OpcionesDeRolesActivosSql = @"
+SELECT om.MENU_ID, om.MENU_SISTEMA
+FROM AUGE_USUAROL ur
+INNER JOIN AUGE_ROL r ON r.ROL_ID = ur.ROL_ID
+INNER JOIN AUGE_ROLMENU rm ON rm.ROL_ID = ur.ROL_ID
+INNER JOIN AUGE_MENU om ON om.MENU_ID = rm.MENU_ID
+WHERE ur.SISU_ID = :sisuId AND r.ROL_ESTADO = 1 AND om.MENU_ESTADO = 1";
+
+    /// <summary>
+    /// Effective menu (odd/tasks/roles-prevalecen.md S3, S4, S6; supersedes the union of odd/tasks/roles.md S1): in a
+    /// system where the user's active roles have options, exactly the union of those options (the individual permissions
+    /// add nothing there); otherwise the individual permissions (AUGE_USUAMENU, USME_ESTADO = 1). A deactivated role stops
+    /// prevailing at the next call (RF-F1-6). One statement; each option once.
     /// </summary>
     public const string MenuEfectivoSql = @"
 SELECT m.MENU_ID
 FROM AUGE_MENU m
-INNER JOIN (
-    SELECT um.MENU_ID
-    FROM AUGE_USUAMENU um
-    WHERE um.SISU_ID = :sisuId AND um.USME_ESTADO = 1
-    UNION
-    SELECT rm.MENU_ID
-    FROM AUGE_USUAROL ur
-    INNER JOIN AUGE_ROL r ON r.ROL_ID = ur.ROL_ID
-    INNER JOIN AUGE_ROLMENU rm ON rm.ROL_ID = ur.ROL_ID
-    WHERE ur.SISU_ID = :sisuId AND r.ROL_ESTADO = 1
-) efectivo ON efectivo.MENU_ID = m.MENU_ID
 WHERE m.MENU_ESTADO = 1 AND m.MENU_SISTEMA = :idSistema
+  AND (
+      m.MENU_ID IN (SELECT o.MENU_ID FROM (" + OpcionesDeRolesActivosSql + @") o)
+      OR (
+          NOT EXISTS (SELECT 1 FROM (" + OpcionesDeRolesActivosSql + @") o WHERE o.MENU_SISTEMA = :idSistema)
+          AND m.MENU_ID IN (
+              SELECT um.MENU_ID
+              FROM AUGE_USUAMENU um
+              WHERE um.SISU_ID = :sisuId AND um.USME_ESTADO = 1
+          )
+      )
+  )
 ORDER BY m.MENU_ID";
 
     // Direct permissions only: the pre-F1 getUserMenu query, used while the role tables do not exist yet.
@@ -74,9 +89,10 @@ ORDER BY um.MENU_ID";
 
     // Used by getUserMenu (layout/dashboard menu after login) and by UserAdminAuthorization (menu 204 = admin), so
     // both decide on the effective permissions.
-    // T3b (L11): after an ORA-00942 the union is not re-run on every call: for RoleTablesMissingCache.DefaultDuration
-    // the direct permissions are read straight away (fail-closed, never more access than before F1), then the union
-    // is tried again, so applying the script takes effect without a restart.
+    // T3b (L11): after an ORA-00942 the effective statement is not re-run on every call: for
+    // RoleTablesMissingCache.DefaultDuration the direct permissions are read straight away (fail-closed, never more
+    // access than before F1), then the effective statement is tried again, so applying the script takes effect without
+    // a restart.
     public async Task<IReadOnlyList<long>> GetUserMenuAsync(long sisuId, int idSistema, CancellationToken cancellationToken)
     {
         using var connection = await OpenConnectionAsync(cancellationToken);
@@ -151,7 +167,7 @@ ORDER BY MENU_ID";
     }
 
     // MenuxUsuario screen: shows and edits (uptUserMenu) the DIRECT permissions only, so it never reads role items
-    // (saving would otherwise turn them into direct permissions; S2).
+    // (saving would otherwise turn them into direct permissions).
     public async Task<IReadOnlyList<long>> GetMenuByUserAsync(int idSistema, long sisuId, CancellationToken cancellationToken)
     {
         const string sql = @"
@@ -196,7 +212,10 @@ WHERE um.SISU_ID = :id
   AND m.MENU_SISTEMA = :sistema
 ORDER BY um.MENU_ID";
 
-    public async Task<object?> UptUserMenuAsync(long id, IReadOnlyList<long> options, int sistema, long actorSisuId, CancellationToken cancellationToken)
+    // roles-prevalecen S5: > 0 when an active role of the user (:sisuId) has options of the system.
+    public const string RolPrevaleceEnSistemaSql = "SELECT COUNT(*) FROM (" + OpcionesDeRolesActivosSql + @") o WHERE o.MENU_SISTEMA = :sistema";
+
+    public async Task<UptUserMenuResultado> UptUserMenuAsync(long id, IReadOnlyList<long> options, int sistema, long actorSisuId, CancellationToken cancellationToken)
     {
         const string disableSql = @"
 UPDATE AUGE_USUAMENU
@@ -229,6 +248,16 @@ WHEN NOT MATCHED THEN
         using var transaction = connection.BeginTransaction();
         // superadmin-multisistema S5: admins and superadmins may assign menus to a superadmin (target lock only).
         await SuperAdminProteccion.BloquearObjetivoAsync(connection, transaction, id, cancellationToken);
+
+        // roles-prevalecen S5: in a system where a role prevails the individual permissions are not editable. Checked
+        // after the target lock, which a role assignment also takes first, so no assignment can slip in between.
+        var rolPrevalece = await connection.ExecuteScalarAsync<long>(
+            new CommandDefinition(RolPrevaleceEnSistemaSql, new { sisuId = id, sistema }, transaction, cancellationToken: cancellationToken));
+        if (rolPrevalece > 0)
+        {
+            return new UptUserMenuResultado(0, RolPrevalece: true);
+        }
+
         var antes = await AuditoriaEscritura.LeerIdsAsync(connection, transaction, MenusActivosSql, new { id, sistema }, cancellationToken);
 
         var rowsAffected = await connection.ExecuteAsync(
@@ -245,7 +274,7 @@ WHEN NOT MATCHED THEN
             $"Menús del sistema {sistema}", antes, despues, logger, cancellationToken);
         transaction.Commit();
 
-        return new { rowsAffected };
+        return new UptUserMenuResultado(rowsAffected, RolPrevalece: false);
     }
 
     public async Task<IReadOnlyList<object>> GetMenuCatalogAsync(CancellationToken cancellationToken)

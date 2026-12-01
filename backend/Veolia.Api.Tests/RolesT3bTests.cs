@@ -12,7 +12,8 @@ namespace Veolia.Api.Tests;
 /// <summary>
 /// odd/tasks/roles.md T3b (S1, S2): review advisories of T3 (L11) — ORA-00001 is a duplicate name only on
 /// UX_ROL_NOMBRE (any other unique violation is logged and propagated) and the ORA-00942 fallback of the effective menu
-/// does not re-run the failing union on every call while it stays fail-closed (direct permissions only).
+/// (role prevails per system, odd/tasks/roles-prevalecen.md S3) does not re-run the failing effective statement on every
+/// call while it stays fail-closed (direct permissions only).
 /// </summary>
 public sealed class RolesT3bRepositoryTests
 {
@@ -89,12 +90,12 @@ public sealed class RolesT3bRepositoryTests
 
     // ---------- ORA-00942 fallback of the effective menu (L11 advisory 5) ----------
 
-    // The failing union runs once; the next calls go straight to the direct permissions (fail-closed: never more
-    // access than the pre-F1 query), and the warning is still logged once.
+    // The failing effective statement runs once; the next calls go straight to the direct permissions (fail-closed:
+    // never more access than the pre-F1 query), and the warning is still logged once.
     [Fact]
-    public async Task GetUserMenu_RoleTablesMissing_DoesNotRerunTheFailingUnion()
+    public async Task GetUserMenu_RoleTablesMissing_DoesNotRerunTheFailingEffectiveStatement()
     {
-        var rec = SinTablasDeRoles(out var union);
+        var rec = SinTablasDeRoles(out var efectivo);
         var logger = new ListaLogger<MenuRepository>();
         var repository = new MenuRepository(new AudRecFactory(rec), logger, new OnceWarningLatch());
 
@@ -103,12 +104,12 @@ public sealed class RolesT3bRepositoryTests
             Assert.Equal([100L], await repository.GetUserMenuAsync(1, 1, CancellationToken.None));
         }
 
-        Assert.Equal(1, union());
+        Assert.Equal(1, efectivo());
         Assert.Equal(3, rec.Commands.Count(c => c.Sql.StartsWith("SELECT um.MENU_ID FROM AUGE_USUAMENU um", StringComparison.Ordinal)));
         Assert.Single(logger.Entries);
     }
 
-    internal static AudRecConnection SinTablasDeRoles(out Func<int> intentosUnion)
+    internal static AudRecConnection SinTablasDeRoles(out Func<int> intentosEfectivo)
     {
         var intentos = 0;
         var rec = new AudRecConnection
@@ -129,7 +130,7 @@ public sealed class RolesT3bRepositoryTests
             rec.Responder("FROM AUGE_USUAMENU", Ids("MENU_ID", 100));
         }
 
-        intentosUnion = () => intentos;
+        intentosEfectivo = () => intentos;
         return rec;
     }
 
@@ -180,7 +181,7 @@ public sealed class MenuRoleTablesCacheTests
     [Fact]
     public async Task MissingRoleTables_AreRetriedOnlyAfterTheCachePeriod_AndSharedAcrossInstances()
     {
-        var rec = RolesT3bRepositoryTests.SinTablasDeRoles(out var union);
+        var rec = RolesT3bRepositoryTests.SinTablasDeRoles(out var efectivo);
         var reloj = new RelojPrueba();
         var cache = new RoleTablesMissingCache(reloj, Ventana);
         var latch = new OnceWarningLatch();
@@ -189,14 +190,14 @@ public sealed class MenuRoleTablesCacheTests
         Assert.Equal([100L], await Nuevo().GetUserMenuAsync(1, 1, CancellationToken.None));
         reloj.Avanzar(Ventana - TimeSpan.FromSeconds(1));
         Assert.Equal([100L], await Nuevo().GetUserMenuAsync(1, 1, CancellationToken.None));
-        Assert.Equal(1, union());
+        Assert.Equal(1, efectivo());
 
         reloj.Avanzar(TimeSpan.FromSeconds(2));
         Assert.Equal([100L], await Nuevo().GetUserMenuAsync(1, 1, CancellationToken.None));
-        Assert.Equal(2, union());
+        Assert.Equal(2, efectivo());
     }
 
-    // Once the script is applied, the next call after the period uses the union (role items granted again).
+    // Once the script is applied, the next call after the period uses the effective statement (role items granted again).
     [Fact]
     public async Task AfterThePeriod_AppliedRoleTables_GrantTheRoleItems()
     {
@@ -217,7 +218,7 @@ public sealed class MenuRoleTablesCacheTests
         Assert.Equal([100L, 201L], await repository.GetUserMenuAsync(1, 1, CancellationToken.None));
     }
 
-    // Any other Oracle error propagates and is not cached: the next call tries the union again.
+    // Any other Oracle error propagates and is not cached: the next call tries the effective statement again.
     [Fact]
     public async Task OtherOracleError_IsNotCached()
     {
