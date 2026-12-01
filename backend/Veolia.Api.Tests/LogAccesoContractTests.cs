@@ -239,7 +239,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
     {
         var client = factory.CreateClient();
 
-        var response = await GetAsync(client, "/api/v1/auth/logsAcceso", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await GetAsync(client, "/api/v1/auth/logsAcceso", TestJwt.BuildModoSuperAdmin());
         var body = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -306,7 +306,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
 
         var response = await GetAsync(client,
             "/api/v1/auth/logsAcceso?desde=2026-11-01&hasta=2026-11-20&usuario=%20Ana@Veolia.com%20&resultado=fallido&pagina=3&tamanoPagina=20",
-            TestJwt.Build(TestJwt.SuperAdminSisuId));
+            TestJwt.BuildModoSuperAdmin());
         var body = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -322,7 +322,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         var log = new StubLogAccesoRepository();
         var (client, _, _) = Build(log);
 
-        await GetAsync(client, "/api/v1/auth/logsAcceso?usuario=%20%20", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        await GetAsync(client, "/api/v1/auth/logsAcceso?usuario=%20%20", TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal((new LogAccesoFiltro(null, null, null, null), 1, 10), Assert.Single(log.Consultas));
     }
@@ -343,7 +343,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         var log = new StubLogAccesoRepository();
         var (client, _, _) = Build(log);
 
-        var response = await GetAsync(client, "/api/v1/auth/logsAcceso?" + query, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await GetAsync(client, "/api/v1/auth/logsAcceso?" + query, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(message, (await ReadJsonAsync(response)).GetProperty("message").GetString());
@@ -360,7 +360,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
 
         var response = await GetAsync(client,
             "/api/v1/auth/logsAcceso?desde=2026-11-20&hasta=2026-11-26&horaDesde=8&horaHasta=17&sistema=2&tipoUsuario=SUPERADMIN&evento=logout&ip=%2010.0%20&sisuId=202&orden=usuario",
-            TestJwt.Build(TestJwt.SuperAdminSisuId));
+            TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var (filtro, pagina, tamano) = Assert.Single(log.Consultas);
@@ -381,7 +381,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         var log = new StubLogAccesoRepository();
         var (client, _, _) = Build(log);
 
-        await GetAsync(client, "/api/v1/auth/logsAcceso?" + query, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        await GetAsync(client, "/api/v1/auth/logsAcceso?" + query, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(new LogAccesoFiltro(null, null, null, null, Orden: orden, Ascendente: ascendente), Assert.Single(log.Consultas).Filtro);
     }
@@ -403,7 +403,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
 
         foreach (var url in new[] { "/api/v1/auth/logsAcceso?", "/api/v1/auth/logsAcceso/exportar?" })
         {
-            var response = await GetAsync(client, url + query, TestJwt.Build(TestJwt.SuperAdminSisuId));
+            var response = await GetAsync(client, url + query, TestJwt.BuildModoSuperAdmin());
 
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
             Assert.Equal(message, (await ReadJsonAsync(response)).GetProperty("message").GetString());
@@ -418,7 +418,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         var log = new StubLogAccesoRepository();
         var (client, _, _) = Build(log);
 
-        await GetAsync(client, "/api/v1/auth/logsAcceso/exportar?sistema=3&tipoUsuario=normal&horaDesde=7", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        await GetAsync(client, "/api/v1/auth/logsAcceso/exportar?sistema=3&tipoUsuario=normal&horaDesde=7", TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(new LogAccesoFiltro(null, null, null, null, HoraDesde: 7, HoraHasta: 23, Sistema: 3, TipoUsuario: TiposUsuario.Normal),
             Assert.Single(log.Exportaciones).Filtro);
@@ -433,7 +433,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         var (client, _, _) = Build(log);
 
         var response = await GetAsync(client, "/api/v1/auth/logsAcceso/exportar?desde=2026-11-01&resultado=FALLIDO&usuario=ana",
-            TestJwt.Build(TestJwt.SuperAdminSisuId));
+            TestJwt.BuildModoSuperAdmin());
         var bytes = await response.Content.ReadAsByteArrayAsync();
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -459,7 +459,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         var log = new StubLogAccesoRepository { Filas = Enumerable.Repeat(fila, 10001).ToList() };
         var (client, _, _) = Build(log);
 
-        var response = await GetAsync(client, "/api/v1/auth/logsAcceso/exportar", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await GetAsync(client, "/api/v1/auth/logsAcceso/exportar", TestJwt.BuildModoSuperAdmin());
         var text = Encoding.UTF8.GetString((await response.Content.ReadAsByteArrayAsync())[3..]);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -473,7 +473,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         var log = new StubLogAccesoRepository();
         var (client, _, _) = Build(log);
 
-        var response = await GetAsync(client, "/api/v1/auth/logsAcceso/exportar?resultado=X", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await GetAsync(client, "/api/v1/auth/logsAcceso/exportar?resultado=X", TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Empty(log.Calls);
@@ -485,7 +485,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         var log = new StubLogAccesoRepository();
         var (client, _, _) = Build(log);
 
-        var response = await GetAsync(client, "/api/v1/auth/logsAcceso/exportar?hasta=9999-12-31", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await GetAsync(client, "/api/v1/auth/logsAcceso/exportar?hasta=9999-12-31", TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("La fecha hasta está fuera del rango permitido", (await ReadJsonAsync(response)).GetProperty("message").GetString());
@@ -548,14 +548,14 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         {
             Content = new StringContent("{}", Encoding.UTF8, "application/json")
         };
-        request.Headers.Add("x-access-token", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        request.Headers.Add("x-access-token", TestJwt.BuildModoSuperAdmin());
 
         var response = await client.SendAsync(request);
         using var root = new HttpRequestMessage(new HttpMethod(method), "/api/v1/auth/logsAcceso")
         {
             Content = new StringContent("{}", Encoding.UTF8, "application/json")
         };
-        root.Headers.Add("x-access-token", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        root.Headers.Add("x-access-token", TestJwt.BuildModoSuperAdmin());
         var rootResponse = await client.SendAsync(root);
 
         Assert.Contains(response.StatusCode, new[] { HttpStatusCode.NotFound, HttpStatusCode.MethodNotAllowed });

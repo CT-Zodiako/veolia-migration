@@ -298,8 +298,8 @@ public sealed class RolesContractTests(AuthApiSmokeFactory factory) : IClassFixt
 
     // superadmin-multisistema S5 (supersedes T4b L17 on this path): an admin may assign or remove a role of a
     // superadmin account; the change reaches the audited repository with the admin as actor.
-    // T8 (S6): a superadmin caller is denied every roles endpoint by the exclusive profile, even when it also holds
-    // menu 204, so nothing reaches the repository either.
+    // T2 (S3, S4): a superadmin who also holds menu 204 is any admin in a normal system; in the superadmin mode every
+    // roles endpoint is the exclusive 403 and nothing reaches the repository.
     [Theory]
     [InlineData("asignar")]
     [InlineData("retirar")]
@@ -312,17 +312,23 @@ public sealed class RolesContractTests(AuthApiSmokeFactory factory) : IClassFixt
         Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
         Assert.Contains($"{operacion}:{TestJwt.SuperAdminSisuId}:7:{TestJwt.AdminSisuId}", Roles.Calls);
 
-        var exclusivo = await SendAsync("POST", url, "{\"rolId\":7}", TestJwt.Build(TestJwt.AdminSuperAdminSisuId));
+        // superadmin-multisistema T2 (S3): in a normal system a superadmin who is also admin (515) is any admin; in the
+        // superadmin mode the same call is the exclusive 403 and reaches nothing.
+        var comoAdmin = await SendAsync("POST", url, "{\"rolId\":7}", TestJwt.Build(TestJwt.AdminSuperAdminSisuId, idSistema: 1));
+        Assert.Equal(HttpStatusCode.OK, comoAdmin.StatusCode);
+        var llamadas = Roles.Calls.Count;
+
+        var exclusivo = await SendAsync("POST", url, "{\"rolId\":7}", TestJwt.BuildModoSuperAdmin(TestJwt.AdminSuperAdminSisuId));
         Assert.Equal(HttpStatusCode.Forbidden, exclusivo.StatusCode);
         Assert.Equal("El perfil superadministrador solo puede acceder a la sección de superadministración.", (await JsonAsync(exclusivo)).GetProperty("message").GetString());
-        Assert.DoesNotContain($"{operacion}:{TestJwt.SuperAdminSisuId}:7:{TestJwt.AdminSuperAdminSisuId}", Roles.Calls);
+        Assert.Equal(llamadas, Roles.Calls.Count);
     }
 
     // S4: the Auditoría screen's type filter (GET auditoria/tipos) lists the role types with their labels.
     [Fact]
     public async Task AuditTypes_IncludeTheRoleTypes()
     {
-        var response = await SendAsync("GET", "/api/v1/auth/auditoria/tipos", null, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await SendAsync("GET", "/api/v1/auth/auditoria/tipos", null, TestJwt.BuildModoSuperAdmin());
         var tipos = (await JsonAsync(response)).EnumerateArray()
             .ToDictionary(t => t.GetProperty("codigo").GetString()!, t => t.GetProperty("etiqueta").GetString());
 

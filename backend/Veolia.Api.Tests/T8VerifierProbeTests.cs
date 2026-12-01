@@ -39,7 +39,8 @@ public sealed class T8VerifierProbeTests(AuthApiSmokeFactory factory) : IClassFi
         return await c.SendAsync(req);
     }
 
-    // S6: every real /api/v1 endpoint without [PermitirSuperAdmin] answers 403 Exclusivo to a superadmin.
+    // superadmin-multisistema T2 (S4): every real /api/v1 endpoint without [PermitirSuperAdmin] answers 403 Exclusivo to
+    // the superadmin mode.
     // T8c: routes outside /api/v1 (api/Health) have no token verification, so they are not checked (see P5).
     [Fact]
     public async Task P1_EveryNonAllowlistedEndpoint_DeniesSuperAdmin()
@@ -50,7 +51,7 @@ public sealed class T8VerifierProbeTests(AuthApiSmokeFactory factory) : IClassFi
         foreach (var (m, u, permitido) in Endpoints().Where(x => !x.Permitido && x.Url.StartsWith("/api/v1/", StringComparison.OrdinalIgnoreCase)))
         {
             total++;
-            var r = await Send(c, m, u, TestJwt.Build(TestJwt.SuperAdminSisuId, idSistema: 1));
+            var r = await Send(c, m, u, TestJwt.BuildModoSuperAdmin());
             var body = await r.Content.ReadAsStringAsync();
             if (r.StatusCode != HttpStatusCode.Forbidden || !body.Contains(Exclusivo)) fallos.Add($"{m} {u} -> {(int)r.StatusCode} {body[..Math.Min(80, body.Length)]}");
         }
@@ -58,7 +59,7 @@ public sealed class T8VerifierProbeTests(AuthApiSmokeFactory factory) : IClassFi
         Assert.True(fallos.Count == 0, string.Join("\n", fallos));
     }
 
-    // Non-superadmins never get the Exclusivo message on any endpoint.
+    // Normal-mode sessions (superadmins included, T2 S3) never get the Exclusivo message nor the lookup 503 on any endpoint.
     [Fact]
     public async Task P2_NoEndpoint_DeniesNonSuperAdminWithExclusivo()
     {
@@ -66,7 +67,7 @@ public sealed class T8VerifierProbeTests(AuthApiSmokeFactory factory) : IClassFi
         var fallos = new List<string>();
         foreach (var (m, u, _) in Endpoints())
         {
-            foreach (var id in new[] { TestJwt.AdminSisuId, TestJwt.NonAdminSisuId })
+            foreach (var id in new[] { TestJwt.AdminSisuId, TestJwt.NonAdminSisuId, TestJwt.SuperAdminSisuId, TestJwt.AdminSuperAdminSisuId })
             {
                 var r = await Send(c, m, u, TestJwt.Build(id, idSistema: 1));
                 var body = await r.Content.ReadAsStringAsync();
@@ -80,7 +81,7 @@ public sealed class T8VerifierProbeTests(AuthApiSmokeFactory factory) : IClassFi
     [Fact]
     public async Task P3_MalformedBody_SuperAdmin_Is403NotModelBinding400()
     {
-        var r = await Send(factory.CreateClient(), "POST", "/api/v1/auth/updateUsuario", TestJwt.Build(TestJwt.SuperAdminSisuId, 1), "{not json");
+        var r = await Send(factory.CreateClient(), "POST", "/api/v1/auth/updateUsuario", TestJwt.BuildModoSuperAdmin(), "{not json");
         Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode);
     }
 
@@ -119,7 +120,7 @@ public sealed class T8VerifierProbeTests(AuthApiSmokeFactory factory) : IClassFi
             $"anon={(int)anon.StatusCode} forgedSuper={(int)forgedSuper.StatusCode} forgedPlain={(int)forgedPlain.StatusCode} lookups={factory.SuperAdminRepository.Calls.Count - before}");
     }
 
-    // Per-request cache: no cross-request leak; a flag change is seen on the next request.
+    // Per-request cache: no cross-request leak; a flag change is seen on the next request of a superadmin-mode session.
     [Fact]
     public async Task P6_Cache_IsPerRequest_FlagChangeSeenNextRequest()
     {
@@ -129,12 +130,13 @@ public sealed class T8VerifierProbeTests(AuthApiSmokeFactory factory) : IClassFi
             s.RemoveAll<ISuperAdminRepository>();
             s.AddSingleton<ISuperAdminRepository>(repo);
         })).CreateClient();
-        var t = TestJwt.Build(TestJwt.AdminSisuId, 1);
-        Assert.Equal(HttpStatusCode.OK, (await Send(c, "GET", "/api/v1/empresas", t)).StatusCode);
+        var t = TestJwt.BuildModoSuperAdmin(TestJwt.AdminSisuId);
         repo.Value = true;
-        Assert.Equal(HttpStatusCode.Forbidden, (await Send(c, "GET", "/api/v1/empresas", t)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Send(c, "GET", "/api/v1/auth/politicaClave", t)).StatusCode);
         repo.Value = false;
-        Assert.Equal(HttpStatusCode.OK, (await Send(c, "GET", "/api/v1/empresas", t)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(c, "GET", "/api/v1/auth/politicaClave", t)).StatusCode);
+        repo.Value = true;
+        Assert.Equal(HttpStatusCode.OK, (await Send(c, "GET", "/api/v1/auth/politicaClave", t)).StatusCode);
         Assert.Equal(3, repo.Calls);
     }
 
@@ -143,23 +145,22 @@ public sealed class T8VerifierProbeTests(AuthApiSmokeFactory factory) : IClassFi
         public volatile bool Value;
         public int Calls;
         public Task<bool> IsSuperAdminAsync(long sisuId, CancellationToken ct) { Interlocked.Increment(ref Calls); return Task.FromResult(Value); }
-        public Task<bool> EsCuentaSuperAdminAsync(long sisuId, CancellationToken ct) => IsSuperAdminAsync(sisuId, ct);
     }
 
     private sealed class ThrowingAuth(Exception ex) : ISuperAdminAuthorization
     {
         public Task<bool> IsSuperAdminAsync(long sisuId, CancellationToken ct) => Task.FromException<bool>(ex);
-        public Task<bool> EsCuentaSuperAdminAsync(long sisuId, CancellationToken ct) => Task.FromException<bool>(ex);
         public Task<IActionResult?> RequireSuperAdminAsync(HttpRequest request, CancellationToken ct) => throw new NotImplementedException();
     }
 
     private static AuthorizationFilterContext Ctx(CancellationToken aborted)
     {
         var http = new DefaultHttpContext { RequestAborted = aborted };
-        http.Request.Headers["x-access-token"] = TestJwt.Build(TestJwt.AdminSisuId, 1);
+        http.Request.Headers["x-access-token"] = TestJwt.BuildModoSuperAdmin();
         // T8c: the filter only checks requests the token middleware verified; simulate that here.
         AuthTokenValidado.Marcar(http);
-        var ad = new ActionDescriptor { EndpointMetadata = new List<object>() };
+        // T2: the lookup runs for a superadmin-mode session on an allowlisted endpoint (profile re-check).
+        var ad = new ActionDescriptor { EndpointMetadata = new List<object> { new PermitirSuperAdminAttribute() } };
         return new AuthorizationFilterContext(new ActionContext(http, new RouteData(), ad), new List<IFilterMetadata>());
     }
 

@@ -125,7 +125,7 @@ public sealed class PresenciaContractTests(AuthApiSmokeFactory factory) : IClass
         reloj.Avanzar(TimeSpan.FromSeconds(5));
 
         var cambio = await PostAsync(client, "/api/v1/auth/presencia", "{\"activo\":true}", TestJwt.Build(TestJwt.AdminSisuId, idSistema: 20));
-        var response = await GetAsync(client, "/api/v1/auth/panel/conectados", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await GetAsync(client, "/api/v1/auth/panel/conectados", TestJwt.BuildModoSuperAdmin());
         var usuario = Assert.Single((await ReadJsonAsync(response)).GetProperty("usuarios").EnumerateArray());
 
         Assert.Equal(HttpStatusCode.NoContent, cambio.StatusCode);
@@ -293,7 +293,8 @@ public sealed class PresenciaContractTests(AuthApiSmokeFactory factory) : IClass
         var (client, _, _, _) = Build();
         await PostAsync(client, "/api/v1/auth/presencia", "{\"activo\":true}", TestJwt.Build(TestJwt.AdminSisuId));
 
-        var response = await GetAsync(client, "/api/v1/auth/panel/conectados", TestJwt.Build(sisuId));
+        var response = await GetAsync(client, "/api/v1/auth/panel/conectados",
+            sisuId == TestJwt.InactiveSuperAdminSisuId ? TestJwt.BuildModoSuperAdmin(sisuId) : TestJwt.Build(sisuId));
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
@@ -308,7 +309,7 @@ public sealed class PresenciaContractTests(AuthApiSmokeFactory factory) : IClass
     {
         var (client, _, _, _) = Build();
 
-        var response = await GetAsync(client, "/api/v1/auth/panel/conectados", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await GetAsync(client, "/api/v1/auth/panel/conectados", TestJwt.BuildModoSuperAdmin());
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -341,7 +342,7 @@ public sealed class PresenciaContractTests(AuthApiSmokeFactory factory) : IClass
         await PostAsync(client, "/api/v1/auth/presencia", "{\"activo\":false}", TestJwt.Build(TestJwt.SuperAdminSisuId, idSistema: 20));
         reloj.Avanzar(TimeSpan.FromMinutes(1)); // T0+6
 
-        var response = await GetAsync(client, "/api/v1/auth/panel/conectados", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await GetAsync(client, "/api/v1/auth/panel/conectados", TestJwt.BuildModoSuperAdmin());
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -389,9 +390,9 @@ public sealed class PresenciaContractTests(AuthApiSmokeFactory factory) : IClass
         var (client, reloj, _, _) = Build();
         await PostAsync(client, "/api/v1/auth/presencia", "{\"activo\":true}", TestJwt.Build(TestJwt.AdminSisuId));
         reloj.Avanzar(TimeSpan.FromMinutes(5));
-        var enElLimite = await ReadJsonAsync(await GetAsync(client, "/api/v1/auth/panel/conectados", TestJwt.Build(TestJwt.SuperAdminSisuId)));
+        var enElLimite = await ReadJsonAsync(await GetAsync(client, "/api/v1/auth/panel/conectados", TestJwt.BuildModoSuperAdmin()));
         reloj.Avanzar(TimeSpan.FromSeconds(1));
-        var despues = await ReadJsonAsync(await GetAsync(client, "/api/v1/auth/panel/conectados", TestJwt.Build(TestJwt.SuperAdminSisuId)));
+        var despues = await ReadJsonAsync(await GetAsync(client, "/api/v1/auth/panel/conectados", TestJwt.BuildModoSuperAdmin()));
 
         Assert.Equal(1, enElLimite.GetProperty("total").GetInt32());
         Assert.Equal(0, despues.GetProperty("total").GetInt32());

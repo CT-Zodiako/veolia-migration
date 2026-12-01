@@ -70,7 +70,7 @@ public sealed class DobleFactorUsuarioSuperAdminTests(AuthApiSmokeFactory factor
         sf.Filas[TestJwt.SuperAdminSisuId] = new SegundoFactorFila(TestJwt.SuperAdminSisuId, "v1:x", 1, null, 0, null, null);
         var client = Cliente(perfil, sf);
 
-        var response = await SendAsync(client, HttpMethod.Get, "/api/v1/auth/superadmin/usuarios", null, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await SendAsync(client, HttpMethod.Get, "/api/v1/auth/superadmin/usuarios", null, TestJwt.BuildModoSuperAdmin());
         var filas = (await ReadJsonAsync(response)).EnumerateArray()
             .Select(e => (e.GetProperty("sisuId").GetInt64(), e.GetProperty("dobleFactor").GetBoolean(), e.GetProperty("segundoFactor").GetString()))
             .ToList();
@@ -107,7 +107,7 @@ public sealed class DobleFactorUsuarioSuperAdminTests(AuthApiSmokeFactory factor
         var perfil = new PerfilDobleFactor();
         var antesLog = factory.LogAccesoRepository.Registros.Count;
 
-        var response = await PostAsync(Cliente(perfil), accion, new { sisuId = Normal }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await PostAsync(Cliente(perfil), accion, new { sisuId = Normal }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(["message"], (await ReadJsonAsync(response)).EnumerateObject().Select(p => p.Name).ToArray());
@@ -133,7 +133,7 @@ public sealed class DobleFactorUsuarioSuperAdminTests(AuthApiSmokeFactory factor
         var perfil = new PerfilDobleFactor { Resultado = new CambioDobleFactorResultado(CuentaSuperAdminResultado.Aplicado, ObjetivoSuperAdmin: true) };
         var antesLog = factory.LogAccesoRepository.Registros.Count;
 
-        var response = await PostAsync(Cliente(perfil), Desactivar, new { sisuId = TestJwt.AdminSuperAdminSisuId }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await PostAsync(Cliente(perfil), Desactivar, new { sisuId = TestJwt.AdminSuperAdminSisuId }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var evento = Assert.Single(factory.LogAccesoRepository.Registros.Skip(antesLog));
@@ -154,7 +154,7 @@ public sealed class DobleFactorUsuarioSuperAdminTests(AuthApiSmokeFactory factor
         var perfil = new PerfilDobleFactor { Resultado = new CambioDobleFactorResultado(resultado) };
         var antesLog = factory.LogAccesoRepository.Registros.Count;
 
-        var response = await PostAsync(Cliente(perfil), accion, new { sisuId = Normal }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await PostAsync(Cliente(perfil), accion, new { sisuId = Normal }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(status, response.StatusCode);
         Assert.Equal(message, await MessageAsync(response));
@@ -188,7 +188,7 @@ public sealed class DobleFactorUsuarioSuperAdminTests(AuthApiSmokeFactory factor
     {
         var perfil = new PerfilDobleFactor();
 
-        var response = await PostAsync(Cliente(perfil), accion, new { }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await PostAsync(Cliente(perfil), accion, new { }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(UsuarioObligatorioMessage, await MessageAsync(response));
@@ -203,7 +203,7 @@ public sealed class DobleFactorUsuarioSuperAdminTests(AuthApiSmokeFactory factor
     {
         var db = Db([TestJwt.SuperAdminSisuId, TestJwt.AdminSuperAdminSisuId], superAdmin: 1, flag: 0);
 
-        var response = await PostAsync(Real(db), Activar, new { sisuId = TestJwt.AdminSuperAdminSisuId }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await PostAsync(Real(db), Activar, new { sisuId = TestJwt.AdminSuperAdminSisuId }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(ActivadoMessage, await MessageAsync(response));
@@ -225,7 +225,7 @@ public sealed class DobleFactorUsuarioSuperAdminTests(AuthApiSmokeFactory factor
         var db = Db([TestJwt.SuperAdminSisuId], superAdmin: 0, flag: 1).Responder("FROM AUGE_SEGUNDOFACTOR", FilaSefa(Normal, 1m));
         var antesLog = factory.LogAccesoRepository.Registros.Count;
 
-        var response = await PostAsync(Real(db), Desactivar, new { sisuId = Normal }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await PostAsync(Real(db), Desactivar, new { sisuId = Normal }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(DesactivadoMessage, await MessageAsync(response));
@@ -254,7 +254,7 @@ public sealed class DobleFactorUsuarioSuperAdminTests(AuthApiSmokeFactory factor
     {
         var db = Db([TestJwt.SuperAdminSisuId], superAdmin: 0, flag: 1);
 
-        var response = await PostAsync(Real(db), Desactivar, new { sisuId = Normal }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await PostAsync(Real(db), Desactivar, new { sisuId = Normal }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(DesactivadoMessage, await MessageAsync(response));
@@ -288,7 +288,7 @@ public sealed class DobleFactorUsuarioSuperAdminTests(AuthApiSmokeFactory factor
         var paso = sesiones.IniciarPaso(Normal, "ada@veolia.com", false);
         var antesLog = factory.LogAccesoRepository.Registros.Count;
 
-        var response = await PostAsync(client, Desactivar, new { sisuId = Normal }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await PostAsync(client, Desactivar, new { sisuId = Normal }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         var cuerpo = await response.Content.ReadAsStringAsync();
@@ -312,7 +312,7 @@ public sealed class DobleFactorUsuarioSuperAdminTests(AuthApiSmokeFactory factor
         var db = Db([TestJwt.SuperAdminSisuId], superAdmin: 0, flag: flag).Responder("FROM AUGE_SEGUNDOFACTOR", FilaSefa(Normal, 0m));
         var antesLog = factory.LogAccesoRepository.Registros.Count;
 
-        var response = await PostAsync(Real(db), accion, new { sisuId = Normal }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await PostAsync(Real(db), accion, new { sisuId = Normal }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(message, await MessageAsync(response));
@@ -327,7 +327,7 @@ public sealed class DobleFactorUsuarioSuperAdminTests(AuthApiSmokeFactory factor
     {
         var db = new AudRecConnection().Responder("SISU_SUPERADMIN = 1 AND SISU_ESTADO = 1 FOR UPDATE", Ids("SISU_ID", TestJwt.SuperAdminSisuId));
 
-        var response = await PostAsync(Real(db), accion, new { sisuId = 987654 }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await PostAsync(Real(db), accion, new { sisuId = 987654 }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Equal(NoEncontradoMessage, await MessageAsync(response));
@@ -343,7 +343,7 @@ public sealed class DobleFactorUsuarioSuperAdminTests(AuthApiSmokeFactory factor
     {
         var db = Db([TestJwt.SuperAdminSisuId], superAdmin: 1, flag: 1);
 
-        var response = await PostAsync(Real(db), accion, new { sisuId = TestJwt.SuperAdminSisuId }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await PostAsync(Real(db), accion, new { sisuId = TestJwt.SuperAdminSisuId }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(PropioMessage, await MessageAsync(response));
@@ -359,7 +359,7 @@ public sealed class DobleFactorUsuarioSuperAdminTests(AuthApiSmokeFactory factor
     {
         var db = Db([TestJwt.AdminSuperAdminSisuId], superAdmin: 0, flag: 0);
 
-        var response = await PostAsync(Real(db), accion, new { sisuId = Normal }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await PostAsync(Real(db), accion, new { sisuId = Normal }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal(NotSuperAdminMessage, await MessageAsync(response));
@@ -376,7 +376,7 @@ public sealed class DobleFactorUsuarioSuperAdminTests(AuthApiSmokeFactory factor
         var comprobante = await ComprobanteAsync(e, LoginConBandera.Ana);
         var ajeno = await ComprobanteAsync(e, AuthApiSmokeFactory.SuperAdminCorreo);
 
-        var activar = await PostAsync(e.Client, Activar, new { sisuId = LoginConBandera.AnaId }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var activar = await PostAsync(e.Client, Activar, new { sisuId = LoginConBandera.AnaId }, TestJwt.BuildModoSuperAdmin());
         Assert.Equal(HttpStatusCode.OK, activar.StatusCode);
 
         await AssertRequeridoAsync(await LoginAsync(e, LoginConBandera.Ana, comprobante));
@@ -394,7 +394,7 @@ public sealed class DobleFactorUsuarioSuperAdminTests(AuthApiSmokeFactory factor
         Assert.Equal(HttpStatusCode.Forbidden,
             (await PostAsync(e.Client, Activar, new { sisuId = LoginConBandera.AnaId }, TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1))).StatusCode);
         Assert.Equal(HttpStatusCode.OK,
-            (await PostAsync(e.Client, Activar, new { sisuId = LoginConBandera.AnaId }, TestJwt.Build(TestJwt.SuperAdminSisuId))).StatusCode);
+            (await PostAsync(e.Client, Activar, new { sisuId = LoginConBandera.AnaId }, TestJwt.BuildModoSuperAdmin())).StatusCode);
 
         Assert.Equal(HttpStatusCode.OK, (await LoginAsync(e, LoginConBandera.Ana, comprobante)).StatusCode);
     }
@@ -407,7 +407,7 @@ public sealed class DobleFactorUsuarioSuperAdminTests(AuthApiSmokeFactory factor
         var paso = (await ReadJsonAsync(validar)).GetProperty("segundoFactor").GetProperty("token").GetString()!;
         Assert.Equal(HttpStatusCode.OK, (await EstadoAsync(e, paso)).StatusCode);
 
-        var desactivar = await PostAsync(e.Client, Desactivar, new { sisuId = LoginConBandera.BetoId }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var desactivar = await PostAsync(e.Client, Desactivar, new { sisuId = LoginConBandera.BetoId }, TestJwt.BuildModoSuperAdmin());
         Assert.Equal(HttpStatusCode.OK, desactivar.StatusCode);
 
         var estado = await EstadoAsync(e, paso);

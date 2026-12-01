@@ -274,7 +274,7 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
     {
         factory.PoliticaClaveRepository.Politica = new PoliticaClave(14, ExigirNumeros: false, ExigirEspecial: true);
 
-        var response = await SendAsync("GET", PoliticaAdminUrl, null, TestJwt.Build(sisuId));
+        var response = await SendAsync("GET", PoliticaAdminUrl, null, TestJwt.BuildModoSuperAdmin(sisuId));
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -320,7 +320,7 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
         var callsBefore = factory.PoliticaClaveRepository.Calls.Count;
 
         var response = await SendAsync("PUT", PoliticaAdminUrl,
-            new { longitudMinima, exigirNumeros = true, exigirEspecial = true }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+            new { longitudMinima, exigirNumeros = true, exigirEspecial = true }, TestJwt.BuildModoSuperAdmin());
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -333,7 +333,7 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
     public async Task PoliticaAdmin_Put_AboveCeiling_Returns400_AndKeepsPolicy()
     {
         var response = await SendAsync("PUT", PoliticaAdminUrl,
-            new { longitudMinima = 73, exigirNumeros = true, exigirEspecial = true }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+            new { longitudMinima = 73, exigirNumeros = true, exigirEspecial = true }, TestJwt.BuildModoSuperAdmin());
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -352,7 +352,7 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
         {
             Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
         };
-        request.Headers.Add("x-access-token", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        request.Headers.Add("x-access-token", TestJwt.BuildModoSuperAdmin());
 
         var response = await client.SendAsync(request);
         var payload = await ReadJsonAsync(response);
@@ -371,7 +371,7 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
     public async Task PoliticaAdmin_Put_Valid_SavesWithActingSuperAdmin_AndReturnsPolicy(int longitudMinima, bool exigirNumeros, bool exigirEspecial)
     {
         var response = await SendAsync("PUT", PoliticaAdminUrl,
-            new { longitudMinima, exigirNumeros, exigirEspecial }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+            new { longitudMinima, exigirNumeros, exigirEspecial }, TestJwt.BuildModoSuperAdmin());
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -386,7 +386,7 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
     public async Task PolicyChange_AppliesToTheNextPassword()
     {
         var put = await SendAsync("PUT", PoliticaAdminUrl,
-            new { longitudMinima = 12, exigirNumeros = false, exigirEspecial = false }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+            new { longitudMinima = 12, exigirNumeros = false, exigirEspecial = false }, TestJwt.BuildModoSuperAdmin());
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
 
         var corta = await SendAsync("POST", "/api/v1/auth/setChangePass",
@@ -424,7 +424,6 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
     {
         public Task<IActionResult?> RequireSuperAdminAsync(HttpRequest request, CancellationToken cancellationToken) => Task.FromResult<IActionResult?>(null);
         public Task<bool> IsSuperAdminAsync(long sisuId, CancellationToken cancellationToken) => Task.FromResult(true);
-        public Task<bool> EsCuentaSuperAdminAsync(long sisuId, CancellationToken cancellationToken) => Task.FromResult(true);
     }
 
     private string SeedStoredHash(long sisuId)

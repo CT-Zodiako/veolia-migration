@@ -460,20 +460,34 @@ public sealed class RolesPorUsuarioContractTests(AuthApiSmokeFactory factory) : 
         Assert.Equal(antes + 1, Llamadas());
     }
 
-    // RF-F1-10: a non-admin, a superadmin (exclusive profile, even with menu 204) or no token never reach the repository.
+    // RF-F1-10: a non-admin (a superadmin without menu 204 in a normal system included, superadmin-multisistema S3), a
+    // superadmin-mode session (exclusive 403, even with menu 204) or no token never reach the repository.
     [Theory]
-    [InlineData(TestJwt.NonAdminSisuId, "No tiene permisos para administrar usuarios")]
-    [InlineData(TestJwt.SuperAdminSisuId, "El perfil superadministrador solo puede acceder a la sección de superadministración.")]
-    [InlineData(TestJwt.AdminSuperAdminSisuId, "El perfil superadministrador solo puede acceder a la sección de superadministración.")]
-    public async Task NotAnAdmin_Gets403_AndNothingIsRead(long sisuId, string mensaje)
+    [InlineData(TestJwt.NonAdminSisuId, false, "No tiene permisos para administrar usuarios")]
+    [InlineData(TestJwt.SuperAdminSisuId, false, "No tiene permisos para administrar usuarios")]
+    [InlineData(TestJwt.SuperAdminSisuId, true, "El perfil superadministrador solo puede acceder a la sección de superadministración.")]
+    [InlineData(TestJwt.AdminSuperAdminSisuId, true, "El perfil superadministrador solo puede acceder a la sección de superadministración.")]
+    public async Task NotAnAdmin_Gets403_AndNothingIsRead(long sisuId, bool modoSuperAdmin, string mensaje)
     {
         var antes = Llamadas();
 
-        var response = await SendAsync(TestJwt.Build(sisuId, idSistema: 1));
+        var response = await SendAsync(modoSuperAdmin ? TestJwt.BuildModoSuperAdmin(sisuId) : TestJwt.Build(sisuId, idSistema: 1));
 
         Assert.Equal(System.Net.HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal(mensaje, System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("message").GetString());
         Assert.Equal(antes, Llamadas());
+    }
+
+    // superadmin-multisistema T2 (S3): in a normal system a superadmin holding menu 204 is any admin.
+    [Fact]
+    public async Task SuperAdminWithMenu204_NormalMode_IsServedLikeAnyAdmin()
+    {
+        var antes = Llamadas();
+
+        var response = await SendAsync(TestJwt.Build(TestJwt.AdminSuperAdminSisuId, idSistema: 1));
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(antes + 1, Llamadas());
     }
 
     [Fact]

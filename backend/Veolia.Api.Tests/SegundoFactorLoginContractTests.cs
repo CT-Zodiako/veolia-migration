@@ -558,11 +558,11 @@ public sealed class SegundoFactorLoginContractTests(AuthApiSmokeFactory factory)
         var e = Entorno();
         foreach (var evento in LogAccesoEventos.SegundoFactorTodos)
         {
-            var respuesta = await GetAsync(e, "/api/v1/auth/logsAcceso?evento=" + evento.ToLowerInvariant(), TestJwt.Build(TestJwt.SuperAdminSisuId));
+            var respuesta = await GetAsync(e, "/api/v1/auth/logsAcceso?evento=" + evento.ToLowerInvariant(), TestJwt.BuildModoSuperAdmin());
             Assert.Equal(HttpStatusCode.OK, respuesta.StatusCode);
         }
 
-        var invalido = await GetAsync(e, "/api/v1/auth/logsAcceso?evento=BORRADO", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var invalido = await GetAsync(e, "/api/v1/auth/logsAcceso?evento=BORRADO", TestJwt.BuildModoSuperAdmin());
         Assert.Equal(HttpStatusCode.BadRequest, invalido.StatusCode);
         Assert.Equal(
             "El evento debe ser LOGIN, LOGOUT, SEGUNDO_FACTOR, SEGUNDO_FACTOR_ACTIVADO, SEGUNDO_FACTOR_DESACTIVADO, SEGUNDO_FACTOR_RESTABLECIDO, CODIGOS_REGENERADOS, CODIGO_RECUPERACION o BLOQUEO_SEGUNDO_FACTOR",

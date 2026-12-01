@@ -56,7 +56,7 @@ public sealed class SuperAdminCuentasContractTests(AuthApiSmokeFactory factory) 
     {
         var (client, perfil) = Build();
 
-        var response = await PostAsync(client, url, new { password = TestPasswords.Compliant() }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await PostAsync(client, url, new { password = TestPasswords.Compliant() }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(SuperAdminMensajes.UsuarioObligatorio, await MessageAsync(response));
@@ -73,7 +73,7 @@ public sealed class SuperAdminCuentasContractTests(AuthApiSmokeFactory factory) 
         factory.Actores.Clear();
 
         var response = await PostAsync(client, url,
-            new { id = 304, nombre = "Sol", apellido = "Admin", correo = "sol@veolia.com", estado = 0 }, TestJwt.Build(TestJwt.SuperAdminSisuId, idSistema: 1));
+            new { id = 304, nombre = "Sol", apellido = "Admin", correo = "sol@veolia.com", estado = 0 }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal(ExclusivoMessage, await MessageAsync(response));
@@ -88,7 +88,7 @@ public sealed class SuperAdminCuentasContractTests(AuthApiSmokeFactory factory) 
         var (client, perfil) = Build();
         var clave = TestPasswords.Compliant();
 
-        var response = await PostAsync(client, "/api/v1/auth/superadmin/restablecerClave", new { sisuId = 304, password = clave }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await PostAsync(client, "/api/v1/auth/superadmin/restablecerClave", new { sisuId = 304, password = clave }, TestJwt.BuildModoSuperAdmin());
         var body = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -107,7 +107,7 @@ public sealed class SuperAdminCuentasContractTests(AuthApiSmokeFactory factory) 
     {
         var (client, perfil) = Build();
 
-        var response = await PostAsync(client, "/api/v1/auth/superadmin/restablecerClave", new { sisuId = 304, password = clave }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await PostAsync(client, "/api/v1/auth/superadmin/restablecerClave", new { sisuId = 304, password = clave }, TestJwt.BuildModoSuperAdmin());
         var json = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -126,7 +126,7 @@ public sealed class SuperAdminCuentasContractTests(AuthApiSmokeFactory factory) 
         var (client, perfil) = Build();
         perfil.Resultado = resultado;
 
-        var response = await PostAsync(client, "/api/v1/auth/superadmin/restablecerClave", new { sisuId = 44, password = TestPasswords.Compliant() }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await PostAsync(client, "/api/v1/auth/superadmin/restablecerClave", new { sisuId = 44, password = TestPasswords.Compliant() }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(status, response.StatusCode);
         Assert.Equal(message, await MessageAsync(response));
@@ -141,7 +141,7 @@ public sealed class SuperAdminCuentasContractTests(AuthApiSmokeFactory factory) 
     {
         var (client, perfil) = Build();
 
-        var response = await PostAsync(client, "/api/v1/auth/superadmin/" + accion, new { sisuId = 304 }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await PostAsync(client, "/api/v1/auth/superadmin/" + accion, new { sisuId = 304 }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(message, await MessageAsync(response));
@@ -162,7 +162,7 @@ public sealed class SuperAdminCuentasContractTests(AuthApiSmokeFactory factory) 
         var (client, perfil) = Build();
         perfil.Resultado = resultado;
 
-        var response = await PostAsync(client, "/api/v1/auth/superadmin/" + accion, new { sisuId = 44 }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await PostAsync(client, "/api/v1/auth/superadmin/" + accion, new { sisuId = 44 }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(status, response.StatusCode);
         Assert.Equal(message, await MessageAsync(response));
@@ -179,7 +179,7 @@ public sealed class SuperAdminCuentasContractTests(AuthApiSmokeFactory factory) 
         var client = BuildReal(db);
         var clave = TestPasswords.Compliant();
 
-        var response = await PostAsync(client, "/api/v1/auth/superadmin/restablecerClave", new { sisuId = 304, password = clave }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await PostAsync(client, "/api/v1/auth/superadmin/restablecerClave", new { sisuId = 304, password = clave }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(new RegistroAuditoria(AuditoriaTipos.ClaveRestablecida, TestJwt.SuperAdminSisuId, 304, "Contraseña", null, null), Assert.Single(db.Auditorias));
@@ -198,7 +198,7 @@ public sealed class SuperAdminCuentasContractTests(AuthApiSmokeFactory factory) 
             .Responder("SELECT SISU_ESTADO, SISU_SUPERADMIN", Tabla(["SISU_ESTADO", "SISU_SUPERADMIN"], [(decimal)estado, 1m]));
         var client = BuildReal(db);
 
-        var response = await PostAsync(client, "/api/v1/auth/superadmin/" + accion, new { sisuId = 304 }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await PostAsync(client, "/api/v1/auth/superadmin/" + accion, new { sisuId = 304 }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(new RegistroAuditoria(tipo, TestJwt.SuperAdminSisuId, 304, "Estado", anterior, nuevo), Assert.Single(db.Auditorias));
@@ -213,7 +213,7 @@ public sealed class SuperAdminCuentasContractTests(AuthApiSmokeFactory factory) 
             .Responder("SELECT SISU_ESTADO, SISU_SUPERADMIN", Tabla(["SISU_ESTADO", "SISU_SUPERADMIN"], [1m, 1m]));
         var client = BuildReal(db);
 
-        var response = await PostAsync(client, "/api/v1/auth/superadmin/desactivar", new { sisuId = TestJwt.SuperAdminSisuId }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await PostAsync(client, "/api/v1/auth/superadmin/desactivar", new { sisuId = TestJwt.SuperAdminSisuId }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal(UltimaDesactivacionMessage, await MessageAsync(response));

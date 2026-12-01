@@ -185,7 +185,7 @@ public sealed class SegundoFactorService(
             ? Task.FromResult<ResultadoSegundoFactor>(new R.MismaCuenta())
             : repository.EnTransaccionAsync<ResultadoSegundoFactor>(sisuId, async (u, fila) =>
             {
-                await u.ExigirPermisoSobreObjetivoAsync(actorSisuId);
+                await u.ExigirPermisoSobreObjetivoAsync();
                 return await RestablecerFilaAsync(u, fila, sisuId, actorSisuId);
             }, cancellationToken);
 

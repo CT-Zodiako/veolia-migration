@@ -43,7 +43,7 @@ public sealed class SuperAdminPanelVerifierProbes(AuthApiSmokeFactory factory) :
     {
         var log = new StubLogAccesoRepository();
         var (client, auditoria, _) = Build(Jueves, log);
-        var token = TestJwt.Build(TestJwt.SuperAdminSisuId);
+        var token = TestJwt.BuildModoSuperAdmin();
 
         Assert.Equal(HttpStatusCode.OK, (await GetAsync(client, "/api/v1/auth/logsAcceso?desde=2026-11-01&hasta=2026-11-26&usuario=ana&resultado=FALLIDO&pagina=2&tamanoPagina=25", token)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await GetAsync(client, "/api/v1/auth/logsAcceso/exportar?desde=2026-11-01&usuario=ana", token)).StatusCode);
@@ -69,7 +69,7 @@ public sealed class SuperAdminPanelVerifierProbes(AuthApiSmokeFactory factory) :
             new AuditoriaFila(1, Jueves.AddMinutes(-3), AuditoriaTipos.UsuarioModificado, 1, "a@b.c", 2, "d@e.f", "Nombre", "Ana", "Ana M")
         ], 3);
 
-        var response = await GetAsync(client, "/api/v1/auth/panel/actividad?desde=2026-11-26&hasta=2026-11-26&fuente=cambios", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await GetAsync(client, "/api/v1/auth/panel/actividad?desde=2026-11-26&hasta=2026-11-26&fuente=cambios", TestJwt.BuildModoSuperAdmin());
         var text = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -92,7 +92,7 @@ public sealed class SuperAdminPanelVerifierProbes(AuthApiSmokeFactory factory) :
     public async Task Panel_HostileValues_400_NoRead(string ruta, string message)
     {
         var (client, _, panel) = Build(Jueves);
-        var response = await GetAsync(client, "/api/v1/auth/panel" + ruta, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await GetAsync(client, "/api/v1/auth/panel" + ruta, TestJwt.BuildModoSuperAdmin());
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(message, (await ReadJsonAsync(response)).GetProperty("message").GetString());
         Assert.Empty(panel.Calls);
@@ -111,7 +111,7 @@ public sealed class SuperAdminPanelVerifierProbes(AuthApiSmokeFactory factory) :
     public async Task Resumen_PreviousPeriod_MatchesArtboard(string desde, string hasta, string? antDesde, string? antHasta)
     {
         var (client, _, panel) = Build(Jueves);
-        var body = await ReadJsonAsync(await GetAsync(client, $"/api/v1/auth/panel/resumen?desde={desde}&hasta={hasta}", TestJwt.Build(TestJwt.SuperAdminSisuId)));
+        var body = await ReadJsonAsync(await GetAsync(client, $"/api/v1/auth/panel/resumen?desde={desde}&hasta={hasta}", TestJwt.BuildModoSuperAdmin()));
         var (_, rangos) = Assert.Single(panel.Resumenes);
         if (antDesde is null)
         {
@@ -136,7 +136,7 @@ public sealed class SuperAdminPanelVerifierProbes(AuthApiSmokeFactory factory) :
     public async Task Calendario_53Weeks_FromMonday(string hoy, string inicio, int dias, string retencion, int fuera)
     {
         var (client, _, panel) = Build(DateTime.Parse(hoy).AddHours(9));
-        var body = await ReadJsonAsync(await GetAsync(client, "/api/v1/auth/panel/calendario", TestJwt.Build(TestJwt.SuperAdminSisuId)));
+        var body = await ReadJsonAsync(await GetAsync(client, "/api/v1/auth/panel/calendario", TestJwt.BuildModoSuperAdmin()));
         var lista = body.GetProperty("dias").EnumerateArray().ToList();
         Assert.Equal((inicio, hoy, retencion, 53), (body.GetProperty("inicio").GetString(), body.GetProperty("fin").GetString(),
             body.GetProperty("retencion").GetString(), body.GetProperty("semanas").GetInt32()));

@@ -195,7 +195,7 @@ WHERE SISU_ID = :sisuId
         var superAdminsActivos = estado == 1
             ? []
             : await SuperAdminBloqueo.BloquearActivosAsync(connection, transaction, cancellationToken);
-        await SuperAdminProteccion.ExigirPermisoSobreObjetivoAsync(connection, transaction, id, actorSisuId, cancellationToken);
+        await SuperAdminProteccion.ExigirPermisoSobreObjetivoAsync(connection, transaction, id, cancellationToken);
 
         var row = await connection.QueryFirstOrDefaultAsync(new CommandDefinition(UsuarioBloqueadoSql, new { id }, transaction, cancellationToken: cancellationToken));
         if (row is null)
@@ -281,7 +281,7 @@ WHERE SISU_ID = :id";
 
         using var connection = await OpenConnectionAsync(cancellationToken);
         using var transaction = connection.BeginTransaction();
-        await SuperAdminProteccion.ExigirPermisoSobreObjetivoAsync(connection, transaction, id, actorSisuId, cancellationToken);
+        await SuperAdminProteccion.ExigirPermisoSobreObjetivoAsync(connection, transaction, id, cancellationToken);
 
         // F5: the reset is audited as "Contraseña" without values; neither the password nor its hash.
         await UsuarioEscritura.RestablecerClaveAsync(connection, transaction, id, hashedNewPass, actorSisuId, logger, cancellationToken);

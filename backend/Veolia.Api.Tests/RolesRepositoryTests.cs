@@ -356,7 +356,7 @@ public sealed class RolesRepositoryTests
         Assert.Equal(RolResultado.Aplicado, (await Repo(db).AsignarAsync(303, 7, Actor, default)).Resultado);
 
         Assert.Equal(SuperAdminProteccion.ObjetivoSql, db.Commands[0].Sql);
-        Assert.DoesNotContain(SuperAdminProteccion.ActorSql, db.Sqls);
+        Assert.DoesNotContain("SELECT COUNT(*) FROM AUGE_SISUSUARIO WHERE SISU_ID = :actor AND SISU_SUPERADMIN = 1 AND SISU_ESTADO = 1", db.Sqls);
         Assert.Equal(new RegistroAuditoria(AuditoriaTipos.RolAsignado, Actor, 303, "Rol 7 (Analistas)", "No", "Sí"), Assert.Single(db.Auditorias));
         AssertTodoEnLaTransaccion(db);
     }
@@ -430,7 +430,7 @@ public sealed class RolesRepositoryTests
         Assert.Equal(RolResultado.Aplicado, (await Repo(db).RetirarAsync(303, 7, Actor, default)).Resultado);
 
         Assert.Equal(SuperAdminProteccion.ObjetivoSql, db.Commands[0].Sql);
-        Assert.DoesNotContain(SuperAdminProteccion.ActorSql, db.Sqls);
+        Assert.DoesNotContain("SELECT COUNT(*) FROM AUGE_SISUSUARIO WHERE SISU_ID = :actor AND SISU_SUPERADMIN = 1 AND SISU_ESTADO = 1", db.Sqls);
         Assert.Equal(new RegistroAuditoria(AuditoriaTipos.RolRetirado, Actor, 303, "Rol 7 (Analistas)", "Sí", "No"), Assert.Single(db.Auditorias));
         AssertTodoEnLaTransaccion(db);
     }
@@ -501,6 +501,19 @@ public sealed class RolesRepositoryTests
         Assert.Contains("LEFT JOIN AUGE_ROLMENU rm ON rm.ROL_ID = r.ROL_ID WHERE ur.SISU_ID = :sisuId", db.Sqls.Last());
 
         Assert.Null(await Repo(new AudRecConnection()).RolesDeUsuarioAsync(404, default));
+    }
+
+    // superadmin-multisistema T3 review advisory R3-001: RolesController no longer maps SuperAdminProtegidoException
+    // (its filter was removed with S5), so no roles write may call the caller-checking protection: a superadmin target
+    // would turn into a 500. Role assignment only locks the target (BloquearObjetivoAsync).
+    [Fact]
+    public void RolesRepository_NeverCallsTheCallerCheckingProtection_AndTheControllerMapsNoProtectionError()
+    {
+        var fuente = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Veolia.Api", "Modules", "Auth", "Roles", "RolesRepository.cs"));
+
+        Assert.DoesNotContain("ExigirPermisoSobreObjetivoAsync", fuente);
+        Assert.Contains("SuperAdminProteccion.BloquearObjetivoAsync(connection, transaction, sisuId, cancellationToken)", fuente);
+        Assert.Empty(typeof(Veolia.Api.Modules.Auth.Roles.RolesController).GetCustomAttributes(typeof(SuperAdminProtegidoFilterAttribute), inherit: true));
     }
 
     private static string Collapse(string sql) => System.Text.RegularExpressions.Regex.Replace(sql, @"\s+", " ").Trim();

@@ -21,12 +21,12 @@ public sealed class SuperAdminAuthorizationContractTests(AuthApiSmokeFactory fac
 
     private readonly HttpClient client = factory.CreateClient();
 
+    // superadmin-multisistema T2 (S4): allowed only in the superadmin mode; the same superadmin in a normal system is denied.
     [Fact]
-    public async Task RequireSuperAdmin_SuperAdmin_IsAllowed()
+    public async Task RequireSuperAdmin_SuperAdmin_IsAllowedOnlyInTheSuperAdminMode()
     {
-        var result = await RequireSuperAdminAsync(TestJwt.Build(TestJwt.SuperAdminSisuId));
-
-        Assert.Null(result);
+        Assert.Null(await RequireSuperAdminAsync(TestJwt.BuildModoSuperAdmin()));
+        AssertForbidden(await RequireSuperAdminAsync(TestJwt.Build(TestJwt.SuperAdminSisuId)));
     }
 
     // RF-F6-4 / S5: an admin (menu 204 of system 1) without the flag is denied.
@@ -70,19 +70,22 @@ public sealed class SuperAdminAuthorizationContractTests(AuthApiSmokeFactory fac
         Assert.Contains($"IsSuperAdmin:{TestJwt.AdminSisuId}", factory.SuperAdminRepository.Calls);
     }
 
-    // S5: being superadmin grants no admin rights. T8 (S6, exclusive profile) answers first, before the admin check.
-    [Fact]
-    public async Task AdminOnlyEndpoint_SuperAdminWithoutMenu204_Returns403ExclusiveProfile()
+    // S5 and superadmin-multisistema S3: being superadmin grants no admin rights. In a normal system the admin check
+    // answers (no menu 204); in the superadmin mode the exclusive 403 answers first. Nothing reaches the repository.
+    [Theory]
+    [InlineData(false, "No tiene permisos para administrar usuarios")]
+    [InlineData(true, "El perfil superadministrador solo puede acceder a la sección de superadministración.")]
+    public async Task AdminOnlyEndpoint_SuperAdminWithoutMenu204_Returns403(bool modoSuperAdmin, string mensaje)
     {
         var callsBefore = factory.UsuariosRepository.Calls.Count(call => call == "GetAllUsers");
 
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/getAllUsers");
-        request.Headers.Add("x-access-token", TestJwt.Build(TestJwt.SuperAdminSisuId, idSistema: 1));
+        request.Headers.Add("x-access-token", modoSuperAdmin ? TestJwt.BuildModoSuperAdmin() : TestJwt.Build(TestJwt.SuperAdminSisuId, idSistema: 1));
         var response = await client.SendAsync(request);
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.Equal(SuperAdminExclusivoFilter.ExclusivoMessage, payload.GetProperty("message").GetString());
+        Assert.Equal(mensaje, payload.GetProperty("message").GetString());
         Assert.Equal(callsBefore, factory.UsuariosRepository.Calls.Count(call => call == "GetAllUsers"));
     }
 

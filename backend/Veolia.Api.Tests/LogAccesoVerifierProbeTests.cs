@@ -104,7 +104,7 @@ public sealed class LogAccesoVerifierProbeTests(AuthApiSmokeFactory factory) : I
         };
         var client = Client(log);
         using var req = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/logsAcceso/exportar");
-        req.Headers.Add("x-access-token", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        req.Headers.Add("x-access-token", TestJwt.BuildModoSuperAdmin());
         var resp = await client.SendAsync(req);
         var csv = Encoding.UTF8.GetString(await resp.Content.ReadAsByteArrayAsync());
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);

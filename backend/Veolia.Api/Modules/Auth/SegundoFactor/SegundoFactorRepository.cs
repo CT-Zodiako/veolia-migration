@@ -334,8 +334,8 @@ VALUES (SAUGE_CODIGORECUPERACION.NEXTVAL, :sisuId, :hash, 0, SYSTIMESTAMP)";
         public Task AuditarAsync(RegistroAuditoria registro) => AuditoriaEscritura.InsertarAsync(connection, transaction, registro, logger, cancellationToken);
 
         // T5: the shared account rules, on this transaction (the enrolment row is already locked).
-        public Task ExigirPermisoSobreObjetivoAsync(long actorSisuId)
-            => SuperAdminProteccion.ExigirPermisoSobreObjetivoAsync(connection, transaction, sisuId, actorSisuId, cancellationToken);
+        public Task ExigirPermisoSobreObjetivoAsync()
+            => SuperAdminProteccion.ExigirPermisoSobreObjetivoAsync(connection, transaction, sisuId, cancellationToken);
 
         public async Task<CuentaSuperAdminResultado?> ExigirCuentaSuperAdminAsync(long actorSisuId)
             => (await SuperAdminPerfilRepository.BloquearCuentaAsync(connection, transaction, sisuId, actorSisuId, cancellationToken)).Rechazo;

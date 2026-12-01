@@ -242,12 +242,12 @@ internal sealed class StubUsuariosRepository(ConcurrentQueue<string>? actores = 
     internal bool? UltimoMarcarProtegidos { get; private set; }
 
     /// <summary>
-    /// T4b (L17): emulates the repositories' in-transaction rule — a superadmin target only accepts writes
-    /// from a superadmin caller.
+    /// T4b (L17) as amended by superadmin-multisistema T2 (S3): emulates the repositories' in-transaction rule — the
+    /// users-screen writes refuse a superadmin target whoever the caller is.
     /// </summary>
-    internal static void ExigirPermiso(long objetivo, long actor)
+    internal static void ExigirPermiso(long objetivo)
     {
-        if (StubSuperAdminRepository.EsSuperAdmin(objetivo) && !StubSuperAdminRepository.EsSuperAdmin(actor))
+        if (StubSuperAdminRepository.EsSuperAdmin(objetivo))
         {
             throw new SuperAdminProtegidoException();
         }
@@ -303,7 +303,7 @@ internal sealed class StubUsuariosRepository(ConcurrentQueue<string>? actores = 
 
     public Task<Veolia.Api.Modules.Auth.UserMutationRepositoryResult> UpdateUsuarioAsync(long id, string nombre, string apellido, string correo, int estado, long actorSisuId, CancellationToken cancellationToken)
     {
-        ExigirPermiso(id, actorSisuId);
+        ExigirPermiso(id);
         Calls.Enqueue($"UpdateUsuario:{id}");
         actores.Enqueue($"UpdateUsuario:actor={actorSisuId}");
         // F6 RF-F6-5: the superadmin test user is the only active superadmin.
@@ -327,7 +327,7 @@ internal sealed class StubUsuariosRepository(ConcurrentQueue<string>? actores = 
 
     public Task ResetPassAsync(long id, string newPass, long actorSisuId, CancellationToken cancellationToken)
     {
-        ExigirPermiso(id, actorSisuId);
+        ExigirPermiso(id);
         Calls.Enqueue($"ResetPass:{id}");
         actores.Enqueue($"ResetPass:actor={actorSisuId}");
         ResetPasswords[id] = newPass;
@@ -480,13 +480,6 @@ internal sealed class StubSuperAdminRepository : ISuperAdminRepository
         return Task.FromResult(EsSuperAdmin(sisuId));
     }
 
-    // T8d: the flag regardless of estado also covers the deactivated superadmin account.
-    public Task<bool> EsCuentaSuperAdminAsync(long sisuId, CancellationToken cancellationToken)
-    {
-        Calls.Enqueue($"EsCuentaSuperAdmin:{sisuId}");
-        return Task.FromResult(EsSuperAdmin(sisuId) || sisuId == TestJwt.InactiveSuperAdminSisuId);
-    }
-
     /// <summary>Active superadmin (SISU_SUPERADMIN = 1 and SISU_ESTADO = 1).</summary>
     internal static bool EsSuperAdmin(long sisuId) => sisuId is TestJwt.SuperAdminSisuId or TestJwt.AdminSuperAdminSisuId;
 }
@@ -636,7 +629,7 @@ internal sealed class StubAsignacionesRepository(ConcurrentQueue<string>? actore
 
     public Task<object?> SetApsxUsuarioAsync(long id, IReadOnlyList<long> outAps, IReadOnlyList<long> inAps, long actorSisuId, CancellationToken cancellationToken)
     {
-        StubUsuariosRepository.ExigirPermiso(id, actorSisuId);
+        StubUsuariosRepository.ExigirPermiso(id);
         Calls.Enqueue($"SetApsxUsuario:{id}");
         actores.Enqueue($"SetApsxUsuario:actor={actorSisuId}");
         if (id == 500)

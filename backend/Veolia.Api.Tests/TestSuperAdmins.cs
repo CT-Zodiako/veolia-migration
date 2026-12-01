@@ -22,7 +22,5 @@ internal static class TestSuperAdmins
     private sealed class NingunSuperAdminRepository : ISuperAdminRepository
     {
         public Task<bool> IsSuperAdminAsync(long sisuId, CancellationToken cancellationToken) => Task.FromResult(false);
-
-        public Task<bool> EsCuentaSuperAdminAsync(long sisuId, CancellationToken cancellationToken) => Task.FromResult(false);
     }
 }

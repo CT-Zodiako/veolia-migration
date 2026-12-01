@@ -7,13 +7,12 @@ namespace Veolia.Api.Modules.Auth.Usuarios;
 
 [ApiController]
 [Route("api/v1/auth")]
-[SuperAdminProtegidoFilter] // T4b (L17): a write on a superadmin target by a non-superadmin answers 403.
+[SuperAdminProtegidoFilter] // T4b (L17), superadmin-multisistema T2: a write on a superadmin target answers 403.
 public class UsuariosController(
     IUsuariosRepository usuariosRepository,
     AuthContractMapper contractMapper,
     IUserAdminAuthorization userAdminAuthorization,
-    IPoliticaClaveRepository politicaClaveRepository,
-    ISuperAdminAuthorization superAdminAuthorization) : ControllerBase
+    IPoliticaClaveRepository politicaClaveRepository) : ControllerBase
 {
     [HttpPost("registro")]
     public async Task<IActionResult> Registro([FromBody] RegistroRequest request, CancellationToken cancellationToken)
@@ -123,10 +122,9 @@ public class UsuariosController(
             return denied;
         }
 
-        // T4b (L17): superadmin rows are marked protected unless the caller is a superadmin too.
-        var marcarProtegidos = !AuthTokenContextAccessor.TryReadCaller(Request, out var caller)
-            || !await superAdminAuthorization.IsSuperAdminAsync(caller.SisuId, cancellationToken);
-        var users = await usuariosRepository.GetAllUsersAsync(marcarProtegidos, cancellationToken);
+        // T4b (L17), superadmin-multisistema T2 (S3): superadmin rows are always marked protected; this screen only runs
+        // in a normal system, where the server refuses their reset/edit/APS for every caller.
+        var users = await usuariosRepository.GetAllUsersAsync(marcarProtegidos: true, cancellationToken);
         return Ok(users);
     }
 

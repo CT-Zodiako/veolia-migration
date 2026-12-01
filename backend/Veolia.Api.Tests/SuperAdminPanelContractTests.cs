@@ -616,7 +616,7 @@ public sealed class SuperAdminPanelContractTests(AuthApiSmokeFactory factory) : 
     private static string Compacto(JsonElement elemento)
         => JsonSerializer.Serialize(elemento, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
 
-    private static string SuperAdminToken => TestJwt.Build(TestJwt.SuperAdminSisuId);
+    private static string SuperAdminToken => TestJwt.BuildModoSuperAdmin();
 
     private static (string, long, bool) Dia(JsonElement dia)
         => (dia.GetProperty("fecha").GetString()!, dia.GetProperty("ingresos").GetInt64(), dia.GetProperty("fueraDeRetencion").GetBoolean());

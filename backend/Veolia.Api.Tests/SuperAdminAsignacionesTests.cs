@@ -14,8 +14,9 @@ namespace Veolia.Api.Tests;
 /// <summary>
 /// odd/tasks/superadmin-multisistema.md T3 (S5, user choice "Admins y superadmins"): admins and superadmins may
 /// assign systems, menus and roles to a superadmin account — the target row is still locked first in the same
-/// transaction and the change is audited as for any user. Every other protection on a superadmin account
-/// (password reset, edit, deactivate, APS, second-factor reset) keeps the seguridad L17 rule.
+/// transaction and the change is audited as for any user. Every other write on a superadmin account from the users
+/// screen (password reset, edit, deactivate, APS, second-factor reset) is refused for any caller (L17 as amended by T2,
+/// S3: those endpoints only run in a normal system, where being superadmin grants nothing extra).
 /// </summary>
 public sealed class SuperAdminAsignacionesTests
 {
@@ -23,9 +24,12 @@ public sealed class SuperAdminAsignacionesTests
     private const long SuperAdminActor = 515;
     private const long Objetivo = 303;
 
+    // The caller read of the former L17 check; never run since superadmin-multisistema T2.
+    private const string ActorSql = "SELECT COUNT(*) FROM AUGE_SISUSUARIO WHERE SISU_ID = :actor AND SISU_SUPERADMIN = 1 AND SISU_ESTADO = 1";
+
     private static AudRecConnection Db(bool actorSuperAdmin) => new AudRecConnection()
         .Responder(SuperAdminProteccion.ObjetivoSql, Ids("SISU_SUPERADMIN", 1))
-        .Responder(SuperAdminProteccion.ActorSql, Ids("N", actorSuperAdmin ? 1 : 0))
+        .Responder(ActorSql, Ids("N", actorSuperAdmin ? 1 : 0))
         // Systems: before / after snapshots.
         .Responder("SELECT SIST_ID FROM AUGE_USUASISTEMA WHERE USUA_ID = :sisuId", Ids("SIST_ID", 1), Ids("SIST_ID", 1, 20))
         // Menus of the system: before / after snapshots.
@@ -81,7 +85,7 @@ public sealed class SuperAdminAsignacionesTests
 
         Assert.Equal(SuperAdminProteccion.ObjetivoSql, db.Sqls.First());
         Assert.Equal(Objetivo, Convert.ToInt64(db.Commands[0].Binds["objetivo"]));
-        Assert.DoesNotContain(SuperAdminProteccion.ActorSql, db.Sqls);
+        Assert.DoesNotContain(ActorSql, db.Sqls);
         Assert.True(HayEscrituras(db));
         Assert.Equal(auditoria, Assert.Single(db.Auditorias));
         Assert.Equal(["begin", "commit"], db.TransactionEvents);
@@ -89,45 +93,50 @@ public sealed class SuperAdminAsignacionesTests
     }
 
     // S5: "Other protections on superadmin accounts (password reset, deactivate, second-factor reset, superadmin
-    // flag) are unchanged" — an admin is still refused inside the transaction; nothing is written or audited.
+    // flag) are unchanged" — refused inside the transaction, for an admin and (T2, S3) for a superadmin working in a
+    // normal system alike; the caller is not read; nothing is written or audited.
     [Theory]
-    [InlineData("resetPass")]
-    [InlineData("updateUsuario")]
-    [InlineData("desactivar")]
-    [InlineData("setApsxUsuario")]
-    public async Task OtherWrites_OnSuperAdminTarget_ByAdmin_AreStillRefused(string operacion)
+    [InlineData("resetPass", Admin)]
+    [InlineData("updateUsuario", Admin)]
+    [InlineData("desactivar", Admin)]
+    [InlineData("setApsxUsuario", Admin)]
+    [InlineData("resetPass", SuperAdminActor)]
+    [InlineData("updateUsuario", SuperAdminActor)]
+    [InlineData("desactivar", SuperAdminActor)]
+    [InlineData("setApsxUsuario", SuperAdminActor)]
+    public async Task OtherWrites_OnSuperAdminTarget_AreRefused_ForAnyCaller(string operacion, long actor)
     {
-        var db = Db(actorSuperAdmin: false);
+        var db = Db(actorSuperAdmin: actor == SuperAdminActor);
         var usuarios = new UsuariosRepository(new AudRecFactory(db));
 
         await Assert.ThrowsAsync<SuperAdminProtegidoException>(() => operacion switch
         {
-            "resetPass" => usuarios.ResetPassAsync(Objetivo, TestPasswords.Compliant(), Admin, default),
-            "updateUsuario" => usuarios.UpdateUsuarioAsync(Objetivo, "Sara", "King", "superadmin@veolia.com", 1, Admin, default),
-            "desactivar" => usuarios.UpdateUsuarioAsync(Objetivo, "Sara", "Admin", "superadmin@veolia.com", 0, Admin, default),
-            _ => new AsignacionesRepository(new AudRecFactory(db)).SetApsxUsuarioAsync(Objetivo, [], [2], Admin, default)
+            "resetPass" => usuarios.ResetPassAsync(Objetivo, TestPasswords.Compliant(), actor, default),
+            "updateUsuario" => usuarios.UpdateUsuarioAsync(Objetivo, "Sara", "King", "superadmin@veolia.com", 1, actor, default),
+            "desactivar" => usuarios.UpdateUsuarioAsync(Objetivo, "Sara", "Admin", "superadmin@veolia.com", 0, actor, default),
+            _ => new AsignacionesRepository(new AudRecFactory(db)).SetApsxUsuarioAsync(Objetivo, [], [2], actor, default)
         });
 
-        Assert.Contains(SuperAdminProteccion.ActorSql, db.Sqls);
+        Assert.DoesNotContain(ActorSql, db.Sqls);
         Assert.False(HayEscrituras(db));
         Assert.Empty(db.Auditorias);
         Assert.Equal(["begin", "rollback"], db.TransactionEvents);
     }
 
-    // Second-factor reset from Usuarios keeps the L17 check on the locked target row.
+    // Second-factor reset from Usuarios keeps the L17 check on the locked target row (any caller, the caller is not read).
     [Fact]
-    public async Task SecondFactorReset_OnSuperAdminTarget_ByAdmin_IsStillRefused()
+    public async Task SecondFactorReset_OnSuperAdminTarget_IsStillRefused()
     {
-        var db = Db(actorSuperAdmin: false);
+        var db = Db(actorSuperAdmin: true);
         var repositorio = new SegundoFactorRepository(new AudRecFactory(db), NullLogger<SegundoFactorRepository>.Instance, new OnceWarningLatch());
 
         await Assert.ThrowsAsync<SuperAdminProtegidoException>(() => repositorio.EnTransaccionAsync(Objetivo, async (u, _) =>
         {
-            await u.ExigirPermisoSobreObjetivoAsync(Admin);
+            await u.ExigirPermisoSobreObjetivoAsync();
             return 0;
         }, default));
 
-        Assert.Contains(SuperAdminProteccion.ActorSql, db.Sqls);
+        Assert.DoesNotContain(ActorSql, db.Sqls);
         Assert.False(HayEscrituras(db));
         Assert.Equal(["begin", "rollback"], db.TransactionEvents);
     }

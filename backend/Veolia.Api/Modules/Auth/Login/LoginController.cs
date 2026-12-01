@@ -204,6 +204,7 @@ public class LoginController(
     }
 
     [HttpPost("switchSistema")]
+    [PermitirSuperAdmin(SinPerfilVigente = true)] // T2: a revoked superadmin's mode token can move to an assigned system.
     public async Task<IActionResult> SwitchSistema([FromBody] SwitchSistemaRequest request, CancellationToken cancellationToken)
     {
         if (!TryReadTokenContext(out var tokenContext))
@@ -242,6 +243,7 @@ public class LoginController(
     }
 
     [HttpGet("getSistemasByCorreo")]
+    [PermitirSuperAdmin(SinPerfilVigente = true)] // T2: the system selector of a revoked superadmin's mode token.
     public async Task<IActionResult> GetSistemasByCorreo([FromQuery] string correo, CancellationToken cancellationToken)
     {
         IReadOnlyList<object> sistemas = await loginRepository.GetSistemasByCorreoAsync(correo, cancellationToken);
@@ -262,6 +264,7 @@ public class LoginController(
             && await modo.CorreoDelUsuarioAsync(caller.SisuId, correo, cancellationToken);
 
     [HttpPost("logout")]
+    [PermitirSuperAdmin(SinPerfilVigente = true)] // T2: a revoked superadmin's mode token can still end its session.
     public async Task<IActionResult> Logout(CancellationToken cancellationToken)
     {
         var token = Request.Headers["x-access-token"].FirstOrDefault();

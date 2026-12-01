@@ -9,9 +9,9 @@ namespace Veolia.Api.Modules.Auth.Usuarios;
 /// <summary>
 /// odd/tasks/doble-factor.md T5 (S7; RF-F3-8 "el administrador puede restablecer el doble factor de un usuario",
 /// RF-F4-4; D12 the reset stays with the admins): the "Doble factor" column and the reset action of Usuarios. User
-/// admins only (menu 204, <see cref="IUserAdminAuthorization"/>, checked first); superadmins never reach Usuarios
-/// (exclusive profile, S6). An admin cannot reset their own second factor (400) and, as every write of Usuarios
-/// (L17, <see cref="SuperAdminProteccion"/> on the locked rows), never a superadmin account (403).
+/// admins only (menu 204, <see cref="IUserAdminAuthorization"/>, checked first); the superadmin mode never reaches
+/// Usuarios (superadmin-multisistema T2, S4). An admin cannot reset their own second factor (400) and, as every write of
+/// Usuarios (L17, <see cref="SuperAdminProteccion"/> on the locked rows), never a superadmin account, whoever asks (403).
 /// </summary>
 [ApiController]
 [Route("api/v1/auth")]

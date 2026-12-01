@@ -35,7 +35,7 @@ public sealed class ApiKeysContractTests(ApiKeysHost host) : IClassFixture<ApiKe
 
     private readonly HttpClient client = host.Factory.CreateClient();
 
-    private static string SuperAdmin => TestJwt.Build(TestJwt.SuperAdminSisuId, idSistema: 1);
+    private static string SuperAdmin => TestJwt.BuildModoSuperAdmin();
 
     // ---------- Routes and authorization ----------
 
@@ -313,7 +313,7 @@ public sealed class ApiKeysContractTests(ApiKeysHost host) : IClassFixture<ApiKe
     {
         var id = (await ReadJsonAsync(await SendAsync("POST", Ruta, new { cliente = "Revocar SA" }, SuperAdmin))).GetProperty("id").GetInt64();
 
-        var response = await SendAsync("POST", $"{Ruta}/{id}/revocar", new { motivo = "  Cliente terminó el contrato  " }, TestJwt.Build(TestJwt.AdminSuperAdminSisuId, idSistema: 1));
+        var response = await SendAsync("POST", $"{Ruta}/{id}/revocar", new { motivo = "  Cliente terminó el contrato  " }, TestJwt.BuildModoSuperAdmin(TestJwt.AdminSuperAdminSisuId));
         var item = (await ReadJsonAsync(await SendAsync("GET", Ruta, null, SuperAdmin))).EnumerateArray().Single(e => e.GetProperty("id").GetInt64() == id);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);

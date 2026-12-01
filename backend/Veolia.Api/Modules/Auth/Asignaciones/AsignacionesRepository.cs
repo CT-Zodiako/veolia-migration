@@ -80,7 +80,7 @@ WHEN NOT MATCHED THEN
 
         using var connection = await OpenConnectionAsync(cancellationToken);
         using var transaction = connection.BeginTransaction();
-        await SuperAdminProteccion.ExigirPermisoSobreObjetivoAsync(connection, transaction, id, actorSisuId, cancellationToken);
+        await SuperAdminProteccion.ExigirPermisoSobreObjetivoAsync(connection, transaction, id, cancellationToken);
         var antes = await AuditoriaEscritura.LeerIdsAsync(connection, transaction, ApsActivasSql, new { id }, cancellationToken);
 
         foreach (var apsaId in outAps.Distinct())

@@ -49,7 +49,7 @@ public sealed class SegundoFactorRestablecimientoTests
 
         Assert.IsType<R.Restablecido>(await servicio.RestablecerPorAdministradorAsync(Usuario, Admin, default));
 
-        Assert.Equal([$"Proteccion:{Usuario}:{Admin}"], db.Comprobaciones);
+        Assert.Equal([$"Proteccion:{Usuario}"], db.Comprobaciones);
         Assert.False(db.Filas.ContainsKey(Usuario));
         Assert.Equal(new RegistroAuditoria(AuditoriaTipos.SegundoFactorRestablecido, Admin, Usuario, "Doble factor", "Activo", "Sin enrolar"), Assert.Single(db.Auditorias));
     }
@@ -70,7 +70,7 @@ public sealed class SegundoFactorRestablecimientoTests
     {
         Assert.IsType<R.SinEnrolamiento>(await servicio.RestablecerPorAdministradorAsync(Usuario, Admin, default));
 
-        Assert.Equal([$"Proteccion:{Usuario}:{Admin}"], db.Comprobaciones);
+        Assert.Equal([$"Proteccion:{Usuario}"], db.Comprobaciones);
         Assert.Empty(db.Auditorias);
     }
 
@@ -168,13 +168,14 @@ public sealed class SegundoFactorRestablecimientoTests
 
         await Assert.ThrowsAsync<SuperAdminProtegidoException>(() => Repositorio(conexion).EnTransaccionAsync(42, async (u, _) =>
         {
-            await u.ExigirPermisoSobreObjetivoAsync(Admin);
+            await u.ExigirPermisoSobreObjetivoAsync();
             return 0;
         }, default));
 
+        // superadmin-multisistema T2 (S3): a superadmin target is refused whoever the caller is; the caller is not read.
         var c = conexion.Commands.Skip(1).ToList();
-        Assert.Equal([SuperAdminProteccion.ObjetivoSql, SuperAdminProteccion.ActorSql], c.Select(x => x.Sql));
-        Assert.Equal((42L, Admin), (Convert.ToInt64(c[0].Binds["objetivo"]), Convert.ToInt64(c[1].Binds["actor"])));
+        Assert.Equal([SuperAdminProteccion.ObjetivoSql], c.Select(x => x.Sql));
+        Assert.Equal(42L, Convert.ToInt64(c[0].Binds["objetivo"]));
         Assert.Equal(["begin", "rollback"], conexion.TransactionEvents);
         Assert.All(conexion.CommandTransactions, t => Assert.NotNull(t));
     }

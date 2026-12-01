@@ -36,22 +36,6 @@ WHERE SISU_ID = :sisuId
         return ContarAsync(sql, sisuId, cancellationToken);
     }
 
-    /// <summary>
-    /// T8d (S6): the account carries SISU_SUPERADMIN = 1, active or not. Used by the exclusive-profile filter so a
-    /// superadmin deactivated with a live token still gets the exclusive 403 on normal endpoints; the superadmin
-    /// section keeps requiring an active superadmin (<see cref="IsSuperAdminAsync"/>).
-    /// </summary>
-    public Task<bool> EsCuentaSuperAdminAsync(long sisuId, CancellationToken cancellationToken)
-    {
-        const string sql = @"
-SELECT COUNT(*)
-FROM AUGE_SISUSUARIO
-WHERE SISU_ID = :sisuId
-  AND SISU_SUPERADMIN = 1";
-
-        return ContarAsync(sql, sisuId, cancellationToken);
-    }
-
     private async Task<bool> ContarAsync(string sql, long sisuId, CancellationToken cancellationToken)
     {
         try

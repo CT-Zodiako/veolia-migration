@@ -93,7 +93,7 @@ public sealed class SegundoFactorRestablecimientoContractTests(AuthApiSmokeFacto
         Assert.False(Db.Codigos.ContainsKey(Normal));
         Assert.Equal(new RegistroAuditoria(AuditoriaTipos.SegundoFactorRestablecido, TestJwt.AdminSisuId, Normal, "Doble factor", "Activo", "Sin enrolar"),
             Assert.Single(Db.Auditorias));
-        Assert.Equal($"Proteccion:{Normal}:{TestJwt.AdminSisuId}", Assert.Single(Db.Comprobaciones));
+        Assert.Equal($"Proteccion:{Normal}", Assert.Single(Db.Comprobaciones));
         var evento = Assert.Single(factory.LogAccesoRepository.Registros.Skip(antesLog));
         Assert.Equal((LogAccesoEventos.SegundoFactorRestablecido, LogAccesoResultados.Exitoso, (string?)null, (long?)Normal, (string?)null, false, (int?)null),
             (evento.Evento, evento.Resultado, evento.Motivo, evento.SisuId, evento.Correo, evento.SuperAdmin, evento.IdSistema));
@@ -181,7 +181,7 @@ public sealed class SegundoFactorRestablecimientoContractTests(AuthApiSmokeFacto
         Assert.Equal(0, Db.Transacciones);
     }
 
-    // S6: Usuarios stays closed to superadmins (exclusive profile), these routes included.
+    // superadmin-multisistema T2 (S4): Usuarios stays closed to the superadmin mode, these routes included.
     [Theory]
     [InlineData("GET", UrlEstados)]
     [InlineData("POST", UrlUsuarios)]
@@ -190,7 +190,7 @@ public sealed class SegundoFactorRestablecimientoContractTests(AuthApiSmokeFacto
         Sembrar();
 
         var response = await SendAsync(factory.CreateClient(), new HttpMethod(method), url, method == "POST" ? new { id = Normal } : null,
-            TestJwt.Build(TestJwt.SuperAdminSisuId, idSistema: 1));
+            TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal(ExclusivoMessage, await MessageAsync(response));
@@ -214,7 +214,7 @@ public sealed class SegundoFactorRestablecimientoContractTests(AuthApiSmokeFacto
             ]));
         })).CreateClient();
 
-        var response = await SendAsync(client, HttpMethod.Get, "/api/v1/auth/superadmin/usuarios", null, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await SendAsync(client, HttpMethod.Get, "/api/v1/auth/superadmin/usuarios", null, TestJwt.BuildModoSuperAdmin());
         var filas = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.EnumerateArray()
             .Select(e => (e.GetProperty("sisuId").GetInt64(), e.GetProperty("superAdmin").GetBoolean(), e.GetProperty("segundoFactor").GetString(),
                 e.GetProperty("segundoFactorActivoDesde").ValueKind == JsonValueKind.Null ? null : e.GetProperty("segundoFactorActivoDesde").GetString()))
@@ -233,7 +233,7 @@ public sealed class SegundoFactorRestablecimientoContractTests(AuthApiSmokeFacto
         Sembrar();
         var antesLog = factory.LogAccesoRepository.Registros.Count;
 
-        var response = await SendAsync(factory.CreateClient(), HttpMethod.Post, UrlSuperAdmin, new { sisuId = TestJwt.AdminSuperAdminSisuId }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await SendAsync(factory.CreateClient(), HttpMethod.Post, UrlSuperAdmin, new { sisuId = TestJwt.AdminSuperAdminSisuId }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(RestablecidoMessage, await MessageAsync(response));
@@ -268,7 +268,7 @@ public sealed class SegundoFactorRestablecimientoContractTests(AuthApiSmokeFacto
         Sembrar();
         var antesLog = factory.LogAccesoRepository.Registros.Count;
 
-        var response = await SendAsync(factory.CreateClient(), HttpMethod.Post, UrlSuperAdmin, new { sisuId = TestJwt.SuperAdminSisuId }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await SendAsync(factory.CreateClient(), HttpMethod.Post, UrlSuperAdmin, new { sisuId = TestJwt.SuperAdminSisuId }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(PropioSuperAdminMessage, await MessageAsync(response));
@@ -285,7 +285,7 @@ public sealed class SegundoFactorRestablecimientoContractTests(AuthApiSmokeFacto
         Sembrar();
         var antesLog = factory.LogAccesoRepository.Registros.Count;
 
-        var response = await SendAsync(factory.CreateClient(), HttpMethod.Post, UrlSuperAdmin, new { sisuId = objetivo }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await SendAsync(factory.CreateClient(), HttpMethod.Post, UrlSuperAdmin, new { sisuId = objetivo }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(status, response.StatusCode);
         Assert.Equal(message, await MessageAsync(response));
@@ -298,7 +298,7 @@ public sealed class SegundoFactorRestablecimientoContractTests(AuthApiSmokeFacto
     {
         Sembrar();
 
-        var response = await SendAsync(factory.CreateClient(), HttpMethod.Post, UrlSuperAdmin, new { }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await SendAsync(factory.CreateClient(), HttpMethod.Post, UrlSuperAdmin, new { }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(SuperAdminMensajes.UsuarioObligatorio, await MessageAsync(response));
@@ -311,7 +311,7 @@ public sealed class SegundoFactorRestablecimientoContractTests(AuthApiSmokeFacto
         Sembrar();
         Db.Filas.Remove(TestJwt.AdminSuperAdminSisuId);
 
-        var response = await SendAsync(factory.CreateClient(), HttpMethod.Post, UrlSuperAdmin, new { sisuId = TestJwt.AdminSuperAdminSisuId }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await SendAsync(factory.CreateClient(), HttpMethod.Post, UrlSuperAdmin, new { sisuId = TestJwt.AdminSuperAdminSisuId }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal(SinSegundoFactorMessage, await MessageAsync(response));
@@ -356,7 +356,7 @@ public sealed class SegundoFactorRestablecimientoContractTests(AuthApiSmokeFacto
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal(ProtegidoMessage, await MessageAsync(response));
-        Assert.Contains(SuperAdminProteccion.ActorSql, db.Sqls);
+        Assert.DoesNotContain(db.Commands, c => c.Binds.ContainsKey("actor"));
         Assert.DoesNotContain(db.Sqls, s => s.StartsWith("DELETE", StringComparison.Ordinal));
         Assert.Empty(db.Auditorias);
         Assert.Equal(["begin", "rollback"], db.TransactionEvents);
@@ -370,7 +370,7 @@ public sealed class SegundoFactorRestablecimientoContractTests(AuthApiSmokeFacto
             .Responder("SISU_SUPERADMIN = 1 AND SISU_ESTADO = 1 FOR UPDATE", Ids("SISU_ID", TestJwt.SuperAdminSisuId, TestJwt.AdminSuperAdminSisuId))
             .Responder("SELECT SISU_ESTADO, SISU_SUPERADMIN", Tabla(["SISU_ESTADO", "SISU_SUPERADMIN"], [1m, 1m]));
 
-        var response = await SendAsync(Real(db), HttpMethod.Post, UrlSuperAdmin, new { sisuId = TestJwt.AdminSuperAdminSisuId }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await SendAsync(Real(db), HttpMethod.Post, UrlSuperAdmin, new { sisuId = TestJwt.AdminSuperAdminSisuId }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var sqls = db.Sqls.ToList();
@@ -393,7 +393,7 @@ public sealed class SegundoFactorRestablecimientoContractTests(AuthApiSmokeFacto
             .Responder("SISU_SUPERADMIN = 1 AND SISU_ESTADO = 1 FOR UPDATE", Ids("SISU_ID", TestJwt.SuperAdminSisuId))
             .Responder("SELECT SISU_ESTADO, SISU_SUPERADMIN", Tabla(["SISU_ESTADO", "SISU_SUPERADMIN"], [1m, 0m]));
 
-        var response = await SendAsync(Real(db), HttpMethod.Post, UrlSuperAdmin, new { sisuId = Normal }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await SendAsync(Real(db), HttpMethod.Post, UrlSuperAdmin, new { sisuId = Normal }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(ObjetivoNoSuperAdminMessage, await MessageAsync(response));

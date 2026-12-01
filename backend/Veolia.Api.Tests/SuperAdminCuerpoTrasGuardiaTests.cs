@@ -100,7 +100,7 @@ public sealed class SuperAdminCuerpoTrasGuardiaTests(SuperAdminCuerpoTrasGuardia
     {
         var antes = host.Llamadas.Count;
 
-        var response = await PostAsync(ruta, Cuerpos[cuerpo], TestJwt.Build(TestJwt.SuperAdminSisuId, idSistema: 1));
+        var response = await PostAsync(ruta, Cuerpos[cuerpo], TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(SolicitudInvalida, await MessageAsync(response));
@@ -119,7 +119,7 @@ public sealed class SuperAdminCuerpoTrasGuardiaTests(SuperAdminCuerpoTrasGuardia
     {
         var antes = host.Llamadas.Count;
 
-        var response = await PostAsync(ruta, (cuerpo, "application/json"), TestJwt.Build(TestJwt.SuperAdminSisuId, idSistema: 1));
+        var response = await PostAsync(ruta, (cuerpo, "application/json"), TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(SuperAdminMensajes.UsuarioObligatorio, await MessageAsync(response));
