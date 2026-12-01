@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { Subject, of, throwError } from 'rxjs';
 import { SuperadminPanelComponent } from './superadmin-panel.component';
 import { LogAccesoFila } from '../../services/logs-acceso.service';
@@ -14,6 +14,7 @@ import {
   SuperadminPanelService
 } from '../../services/superadmin-panel.service';
 import { AuditoriaService } from '../../services/auditoria.service';
+import { AuthService } from '../../services/auth.service';
 
 // odd/tasks/superadmin-panel.md T3 (S1-S3, S5): Panel page from artboard design/superadmin-panel/03-tablero-referencia.html
 // over the PanelController.cs contract, with a stubbed service. "Hoy" is 2026-11-26 (jueves) 10:42.
@@ -95,6 +96,26 @@ const USUARIOS: PanelUsuarios = {
   cuentasConFallidos: [{ sisuId: null, correo: 'nadie@example.com', existe: false, superAdmin: false, fallidos: 2, ultimoFallo: '2026-11-25T08:00:00', ultimoMotivo: 'USUARIO_INEXISTENTE', ultimoMotivoEtiqueta: 'Usuario inexistente', ultimaIp: '10.20.7.31' }]
 };
 
+/** allSistemas (every system, active or not): the bitácora tabs name systems with it, like Logs de acceso and Auditoría. */
+const TODOS_LOS_SISTEMAS = [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-REGULATOR' }, { SIST_ID: 9, SIST_NOMBRE: 'SISTEMA RETIRADO' }];
+
+const FILA_ACCESO: LogAccesoFila = {
+  id: 0, fecha: '', evento: 'LOGIN', resultado: 'EXITOSO', motivo: null, motivoEtiqueta: null, sisuId: 44, correo: 'ana@example.com',
+  superAdmin: false, idSistema: 1, ip: '10.20.1.5', userAgent: 'Mozilla/5.0 Firefox/133'
+};
+const FALLO = { resultado: 'FALLIDO', motivo: 'CLAVE_INCORRECTA', motivoEtiqueta: 'Contraseña incorrecta' };
+/** Today: a burst of 3 failed attempts in 41 s and a superadmin login on a retired system; yesterday: a Control logout. */
+const ACCESOS = {
+  filas: [
+    { ...FILA_ACCESO, ...FALLO, id: 13, fecha: '2026-11-26T10:32:21' },
+    { ...FILA_ACCESO, ...FALLO, id: 12, fecha: '2026-11-26T10:32:00' },
+    { ...FILA_ACCESO, ...FALLO, id: 11, fecha: '2026-11-26T10:31:40' },
+    { ...FILA_ACCESO, id: 10, fecha: '2026-11-26T09:10:00', correo: 'root@example.com', superAdmin: true, idSistema: 9, ip: '10.20.1.6' },
+    { ...FILA_ACCESO, id: 7, fecha: '2026-11-25T17:05:00', evento: 'LOGOUT', idSistema: null, ip: null }
+  ],
+  total: 25, pagina: 1, tamanoPagina: 10
+};
+
 function setup(over: Partial<Record<keyof SuperadminPanelService, ReturnType<typeof vi.fn>>> = {}) {
   const servicio = {
     resumen: vi.fn(() => of(resumen())),
@@ -110,9 +131,10 @@ function setup(over: Partial<Record<keyof SuperadminPanelService, ReturnType<typ
     cambios: vi.fn(() => of({
       filas: [
         { id: 1, fecha: '2026-11-26T10:00:00', tipo: 'CLAVE_RESTABLECIDA', tipoEtiqueta: 'Contraseña restablecida por el administrador', actorSisuId: 1, actorCorreo: 'admin@example.com', objetivoSisuId: 44, objetivoCorreo: 'ana@example.com', campo: 'Contraseña', valorAnterior: 'secreto-viejo', valorNuevo: 'secreto-nuevo' },
-        { id: 2, fecha: '2026-11-25T09:00:00', tipo: 'USUARIO_MODIFICADO', tipoEtiqueta: 'Usuario modificado', actorSisuId: 1, actorCorreo: 'admin@example.com', objetivoSisuId: 44, objetivoCorreo: 'ana@example.com', campo: 'Nombre', valorAnterior: 'Ana', valorNuevo: 'Ana María' }
+        { id: 2, fecha: '2026-11-25T09:00:00', tipo: 'USUARIO_MODIFICADO', tipoEtiqueta: 'Usuario modificado', actorSisuId: 1, actorCorreo: 'admin@example.com', objetivoSisuId: 44, objetivoCorreo: 'ana@example.com', campo: 'Nombre', valorAnterior: 'Ana', valorNuevo: 'Ana María' },
+        { id: 3, fecha: '2026-11-24T08:00:00', tipo: 'ASIGNACION_SISTEMAS', tipoEtiqueta: 'Asignación de sistemas', actorSisuId: 1, actorCorreo: 'admin@example.com', objetivoSisuId: 44, objetivoCorreo: 'ana@example.com', campo: 'Sistemas', valorAnterior: '1, 3', valorNuevo: '1, 9' }
       ],
-      total: 2, pagina: 1, tamanoPagina: 10
+      total: 3, pagina: 1, tamanoPagina: 10
     })),
     ...over
   };
@@ -121,7 +143,8 @@ function setup(over: Partial<Record<keyof SuperadminPanelService, ReturnType<typ
     providers: [
       provideRouter([]),
       { provide: SuperadminPanelService, useValue: servicio },
-      { provide: AuditoriaService, useValue: { tipos: vi.fn(() => of([{ codigo: 'CLAVE_CAMBIADA', etiqueta: 'Contraseña cambiada por el usuario' }])) } }
+      { provide: AuditoriaService, useValue: { tipos: vi.fn(() => of([{ codigo: 'CLAVE_CAMBIADA', etiqueta: 'Contraseña cambiada por el usuario' }])) } },
+      { provide: AuthService, useValue: { getAllSistemas: vi.fn(() => of(TODOS_LOS_SISTEMAS)) } }
     ]
   });
   const fixture = TestBed.createComponent(SuperadminPanelComponent);
@@ -298,9 +321,168 @@ describe('SuperadminPanelComponent', () => {
     component.irATab('cambios');
     refrescar();
     expect(servicio.cambios).toHaveBeenCalledWith(SIETE_DIAS, { tipo: '', actor: '', objetivo: '' }, 1, 10);
-    expect(el.textContent).toContain('La contraseña nunca se registra');
+    expect(el.textContent).toContain('no se registra el valor (las contraseñas nunca se guardan)');
     expect(el.textContent).toContain('Ana María');
     expect(el.textContent).not.toContain('secreto');
+  });
+
+  // User report: "que no haga el salto hacia arriba cuando escojo alguna". Root cause: switching a tab destroys the old
+  // panel and the new one renders empty while its data loads (or is simply shorter), so the page gets shorter than the
+  // scroll position and the browser clamps it upwards. The tab area now always reserves one viewport below the 64 px top
+  // bar, and switching never navigates or scrolls by itself.
+  it('switches tabs without moving the page: no navigation, scrollTo or scrollIntoView, and the tab area keeps its height', () => {
+    const { el, component, refrescar } = setup();
+    const router = TestBed.inject(Router);
+    const navegar = vi.spyOn(router, 'navigate');
+    const navegarUrl = vi.spyOn(router, 'navigateByUrl');
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    const scrollIntoView = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      expect(el.querySelector('.panel-tabs [role="tablist"]')).not.toBeNull();
+      const tabs = Array.from(el.querySelectorAll<HTMLElement>('.panel-tabs [role="tab"]'));
+      expect(tabs.map((t) => t.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['Uso por día', 'Sistemas', 'Usuarios', 'Lista de accesos 14', 'Cambios auditados 2']);
+      // Icon + label, like the bitácora screens.
+      expect(tabs.every((t) => t.querySelector('i.pi[aria-hidden="true"]'))).toBe(true);
+      for (const [i, valor] of (['sistemas', 'usuarios', 'accesos', 'cambios', 'uso'] as const).entries()) {
+        const tab = tabs[(i + 1) % 5];
+        tab.click();
+        refrescar();
+        expect(component.tab()).toBe(valor);
+        expect(tab.getAttribute('aria-selected')).toBe('true');
+      }
+      expect(navegar).not.toHaveBeenCalled();
+      expect(navegarUrl).not.toHaveBeenCalled();
+      expect(scrollTo).not.toHaveBeenCalled();
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      expect(getComputedStyle(el.querySelector('.panel-tabs')!).minHeight).toBe('calc(100vh - 64px)');
+    } finally {
+      Element.prototype.scrollIntoView = original;
+      scrollTo.mockRestore();
+    }
+  });
+
+  describe('tabs as a bitácora (control-bitacora)', () => {
+    it('shows Lista de accesos grouped by day, with sentences, bursts, system names from allSistemas and the IP', () => {
+      const { component, refrescar, el, textos, texto, boton } = setup({ accesos: vi.fn(() => of(ACCESOS)) });
+      component.irATab('accesos');
+      refrescar();
+      const panel = el.querySelector('p-tabpanel[value="accesos"]')!;
+      expect(panel.querySelector('p-table')).toBeNull();
+      const dias = Array.from(panel.querySelectorAll('app-bitacora-dia h3')).map((h) => h.textContent?.replace(/\s+/g, ' ').trim());
+      expect(dias).toEqual(['Hoy · jueves 26 de noviembre 4 eventos en esta página · 3 fallidos', 'Ayer · miércoles 25 de noviembre 1 evento en esta página']);
+      expect(textos('p-tabpanel[value="accesos"] [bitacora-frase]')).toEqual([
+        'ana@example.com no pudo iniciar sesión 3 veces en 41 s',
+        'root@example.com Superadmin inició sesión',
+        'ana@example.com cerró sesión'
+      ]);
+      const metas = textos('p-tabpanel[value="accesos"] .it-m');
+      expect(metas[0]).toContain('Ingreso');
+      expect(metas[0]).toContain('Fallido');
+      expect(metas[0]).toContain('Contraseña incorrecta');
+      expect(metas[0]).toContain('en VEO-REGULATOR');
+      expect(metas[0]).toContain('Mozilla/5.0 Firefox/133');
+      expect(metas[1]).toContain('en SISTEMA RETIRADO');
+      expect(metas[2]).toContain('en Control');
+      expect(textos('p-tabpanel[value="accesos"] .it-r')).toEqual(['10.20.1.5', '10.20.1.6', 'Sin IP']);
+      expect(texto('p-tabpanel[value="accesos"] .it-t small')).toBe('hace 9 min');
+      expect(panel.querySelector('li.it.bad .pi-sign-in')).not.toBeNull();
+
+      expect(panel.querySelector('.intentos')).toBeNull();
+      boton('Ver los 3 intentos')!.click();
+      refrescar();
+      expect(textos('p-tabpanel[value="accesos"] .intentos li')).toEqual([
+        '10:32:21 Contraseña incorrecta 10.20.1.5',
+        '10:32:00 Contraseña incorrecta 10.20.1.5',
+        '10:31:40 Contraseña incorrecta 10.20.1.5'
+      ]);
+      expect(boton('Ver los 3 intentos')!.getAttribute('aria-expanded')).toBe('true');
+      expect(texto('p-tabpanel[value="accesos"] .bitacora-barra')).toContain('25 eventos (ingresos, salidas e intentos fallidos)');
+      expect(boton('Exportar CSV')).toBeDefined();
+    });
+
+    it('keeps the access filters, the date order and the server paging', () => {
+      const { component, refrescar, el, servicio } = setup({ accesos: vi.fn(() => of(ACCESOS)) });
+      component.irATab('accesos');
+      refrescar();
+      const panel = el.querySelector('p-tabpanel[value="accesos"]')!;
+      for (const etiqueta of ['Filtrar por usuario', 'Filtrar por IP']) {
+        expect(panel.querySelector(`input[aria-label="${etiqueta}"]`)).not.toBeNull();
+      }
+      for (const etiqueta of ['Filtrar por evento', 'Filtrar por resultado', 'Orden']) {
+        expect(panel.querySelector(`p-select[ariaLabel="${etiqueta}"]`)).not.toBeNull();
+      }
+
+      component.filtroAccesos.resultado = 'FALLIDO';
+      component.cambiarOrdenAccesos('asc');
+      refrescar();
+      expect(servicio.accesos).toHaveBeenLastCalledWith(SIETE_DIAS, expect.objectContaining({ resultado: 'FALLIDO', orden: 'fecha', direccion: 'asc' }), 1, 10);
+
+      (panel.querySelector('.p-paginator-next') as HTMLButtonElement).click();
+      refrescar();
+      expect(servicio.accesos).toHaveBeenLastCalledWith(SIETE_DIAS, expect.objectContaining({ resultado: 'FALLIDO', orden: 'fecha', direccion: 'asc' }), 2, 10);
+
+      component.cambiarOrdenAccesos('desc');
+      expect(servicio.accesos).toHaveBeenLastCalledWith(SIETE_DIAS, expect.objectContaining({ orden: '', direccion: '' }), 1, 10);
+    });
+
+    it('shows Cambios auditados as sentences with the difference visible and system names from allSistemas', () => {
+      const { component, refrescar, el, textos, servicio } = setup();
+      component.irATab('cambios');
+      refrescar();
+      const panel = el.querySelector('p-tabpanel[value="cambios"]')!;
+      expect(panel.querySelector('p-table')).toBeNull();
+      const dias = Array.from(panel.querySelectorAll('app-bitacora-dia h3')).map((h) => h.textContent?.replace(/\s+/g, ' ').trim());
+      expect(dias).toEqual([
+        'Hoy · jueves 26 de noviembre 1 cambio en esta página · 1 de seguridad',
+        'Ayer · miércoles 25 de noviembre 1 cambio en esta página',
+        'Martes 24 de noviembre de 2026 1 cambio en esta página'
+      ]);
+      expect(textos('p-tabpanel[value="cambios"] [bitacora-frase]')).toEqual([
+        'admin@example.com restableció la contraseña de ana@example.com',
+        'admin@example.com modificó los datos de ana@example.com',
+        'admin@example.com cambió los sistemas de ana@example.com'
+      ]);
+      expect(panel.querySelector('li.it.seg .pi-key')).not.toBeNull();
+      const cambios = textos('p-tabpanel[value="cambios"] .cambio');
+      expect(cambios[0]).toBe('Contraseña: no se registra el valor (las contraseñas nunca se guardan)');
+      expect(cambios[1]).toBe('Nombre: Ana pasó a Ana María');
+      // Kept, added (allSistemas name) and removed (only in the panel's active systems).
+      expect(cambios[2]).toBe('Sistemas: VEO-REGULATOR + agregado SISTEMA RETIRADO − quitado SUI853');
+      expect(el.textContent).not.toContain('secreto');
+      for (const etiqueta of ['Filtrar por quien hizo el cambio', 'Filtrar por usuario afectado']) {
+        expect(panel.querySelector(`input[aria-label="${etiqueta}"]`)).not.toBeNull();
+      }
+      expect(panel.querySelector('p-select[ariaLabel="Filtrar por tipo"]')).not.toBeNull();
+      expect(servicio.cambios).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows Sistemas as list rows with icon, counts and bars, choosing a system on click, and the latest events as a bitácora', () => {
+      const { component, refrescar, el, textos, servicio } = setup();
+      component.irATab('sistemas');
+      refrescar();
+      const panel = el.querySelector('p-tabpanel[value="sistemas"]')!;
+      expect(panel.querySelector('p-table')).toBeNull();
+      const filas = textos('p-tabpanel[value="sistemas"] .sis-fila');
+      expect(filas).toHaveLength(2);
+      expect(filas[0]).toContain('VEO-Regulator');
+      expect(filas[0]).toContain('88 % de los ingresos');
+      expect(filas[0]).toContain('7 ingresos');
+      expect(filas[0]).toContain('3 usuarios únicos');
+      expect(filas[0]).toContain('4 fallidos');
+      expect(panel.querySelectorAll('.sis-fila .sis-ic .pi')).toHaveLength(2);
+      expect(panel.querySelectorAll('.sis-fila .meter span')).toHaveLength(2);
+      const elegir = panel.querySelector('.sis-fila .sis-btn') as HTMLButtonElement;
+      expect(elegir.getAttribute('aria-pressed')).toBe('false');
+      elegir.click();
+      refrescar();
+      expect(servicio.resumen).toHaveBeenLastCalledWith({ ...SIETE_DIAS, sistema: 1 });
+      expect((panel.querySelector('.sis-fila .sis-btn') as HTMLButtonElement).getAttribute('aria-pressed')).toBe('true');
+
+      expect(textos('p-tabpanel[value="sistemas"] [bitacora-frase]')).toEqual(['ana@example.com no pudo iniciar sesión', 'root@example.com Superadmin inició sesión']);
+      expect(panel.querySelectorAll('app-bitacora-dia')).toHaveLength(2);
+    });
   });
 
   it('opens the access list with a user chip from the ranking', () => {
