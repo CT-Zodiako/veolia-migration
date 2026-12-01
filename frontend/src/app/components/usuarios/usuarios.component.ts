@@ -50,6 +50,8 @@ export class UsuariosComponent implements OnInit, AfterViewInit, OnDestroy {
   ];
   usuarios: Usuario[] = [];
   selectedUsuario: Usuario | null = null;
+  /** The user selected in this screen, shared by the Usuarios, APS, Sistemas and Permisos tabs. */
+  usuarioActualId: number | null = null;
   isEditing = false;
   showForm = false;
   error = '';
@@ -319,6 +321,17 @@ export class UsuariosComponent implements OnInit, AfterViewInit, OnDestroy {
     this.cdr.detectChanges();
   }
 
+  /** The shared user as a row of the table, so the table highlights it. */
+  get usuarioActual(): Usuario | null {
+    return this.usuarios.find((u) => u.SISU_ID === this.usuarioActualId) ?? null;
+  }
+
+  /** A row clicked or opened to edit becomes the shared user. */
+  seleccionarUsuarioActual(usuario: Usuario | Usuario[] | undefined): void {
+    // single selection: PrimeNG types the selected row data as one row or an array.
+    if (usuario && !Array.isArray(usuario) && usuario.SISU_ID != null) this.usuarioActualId = usuario.SISU_ID;
+  }
+
   openNewForm(): void {
     this.selectedUsuario = null;
     this.isEditing = false;
@@ -327,6 +340,7 @@ export class UsuariosComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   editUsuario(usuario: Usuario): void {
+    this.seleccionarUsuarioActual(usuario);
     this.selectedUsuario = usuario;
     this.isEditing = true;
     this.showForm = true;

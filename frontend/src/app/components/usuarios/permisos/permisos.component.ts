@@ -1,4 +1,4 @@
-import { Component, ChangeDetectorRef, EventEmitter, Output } from '@angular/core';
+import { Component, ChangeDetectorRef, EventEmitter, Input, OnChanges, Output, SimpleChanges } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { ConfirmationService } from 'primeng/api';
@@ -71,7 +71,10 @@ function normalizar(texto: string): string {
   templateUrl: './permisos.component.html',
   styleUrls: ['./permisos.component.css']
 })
-export class PermisosComponent {
+export class PermisosComponent implements OnChanges {
+  /** User selected in the Gestión de Usuarios screen (any tab); this tab selects it too. */
+  @Input() usuarioId: number | null = null;
+  @Output() usuarioIdChange = new EventEmitter<number>();
   usuarios: any[] = [];
   selectedUsuarioId: number | null = null;
   sistemasPermisos: SistemaPermisos[] = [];
@@ -120,10 +123,15 @@ export class PermisosComponent {
     this.loadUsuarios();
   }
 
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['usuarioId']) this.aplicarUsuarioCompartido();
+  }
+
   loadUsuarios(): void {
     this.authService.getAllUsers().subscribe({
       next: (usuarios: any[]) => {
         this.usuarios = usuarios;
+        this.aplicarUsuarioCompartido();
         this.cdr.detectChanges();
       },
       error: (err: any) => {
@@ -210,7 +218,16 @@ export class PermisosComponent {
   seleccionarUsuario(id: number): void {
     if (this.selectedUsuarioId === id && (this.loading || this.sistemasPermisos.length > 0)) return;
     this.selectedUsuarioId = id;
+    this.usuarioIdChange.emit(id);
     this.cargarPermisos();
+  }
+
+  /** Selects the user chosen in another tab and filters the list to it so it stays in view. */
+  private aplicarUsuarioCompartido(): void {
+    const usuario = this.usuariosLista.find(u => u.id === this.usuarioId);
+    if (!usuario || usuario.id === this.selectedUsuarioId) return;
+    this.busqueda = usuario.correo || usuario.nombre;
+    this.seleccionarUsuario(usuario.id);
   }
 
   get sistemaActivo(): SistemaPermisos | undefined {

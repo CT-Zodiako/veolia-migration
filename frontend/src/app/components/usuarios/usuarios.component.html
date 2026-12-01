@@ -27,7 +27,11 @@
             [rows]="pageSize"
             [rowsPerPageOptions]="rowsPerPageOptions"
             sortField="SISU_APELLIDO"
-            [sortOrder]="1">
+            [sortOrder]="1"
+            selectionMode="single"
+            [metaKeySelection]="true"
+            [selection]="usuarioActual"
+            (onRowSelect)="seleccionarUsuarioActual($event.data)">
             <ng-template pTemplate="header">
               <tr>
                 <th class="col-id">ID</th>
@@ -74,7 +78,8 @@
               </tr>
             </ng-template>
             <ng-template pTemplate="body" let-usuario>
-              <tr>
+              <!-- Clicking a row (or opening it to edit) selects the user in the APS, Sistemas and Permisos tabs too. -->
+              <tr [pSelectableRow]="usuario">
                 <td class="celda-id">{{ usuario.SISU_ID }}</td>
                 <td>{{ usuario.SISU_APELLIDO }}</td>
                 <td>{{ usuario.SISU_NOMBRE }}</td>
@@ -228,15 +233,15 @@
       </p-tabpanel>
 
       <p-tabpanel value="aps">
-        <app-apsx-usuario></app-apsx-usuario>
+        <app-apsx-usuario [(usuarioId)]="usuarioActualId"></app-apsx-usuario>
       </p-tabpanel>
 
       <p-tabpanel value="sistemas">
-        <app-asignacion-sistema></app-asignacion-sistema>
+        <app-asignacion-sistema [(usuarioId)]="usuarioActualId"></app-asignacion-sistema>
       </p-tabpanel>
 
       <p-tabpanel value="permisos">
-        <app-permisos (rolesCambiados)="alCambiarRoles($event.sisuId, $event.roles)"></app-permisos>
+        <app-permisos [(usuarioId)]="usuarioActualId" (rolesCambiados)="alCambiarRoles($event.sisuId, $event.roles)"></app-permisos>
       </p-tabpanel>
     </p-tabpanels>
   </p-tabs>

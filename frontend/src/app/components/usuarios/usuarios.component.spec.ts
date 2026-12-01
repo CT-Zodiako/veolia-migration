@@ -1,7 +1,7 @@
 import { ApplicationRef, CUSTOM_ELEMENTS_SCHEMA, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { Subject, of, throwError } from 'rxjs';
+import { Subject, from, of, throwError } from 'rxjs';
 import { Confirmation, ConfirmationService } from 'primeng/api';
 import { Table } from 'primeng/table';
 import { UsuariosComponent } from './usuarios.component';
@@ -30,6 +30,8 @@ function render(opts: {
   restablecerSegundoFactor?: (sisuId: number) => unknown;
   getUserbyId?: () => unknown;
   sisuIdSesion?: number;
+  /** Renders the real APS, Sistemas and Permisos tabs instead of stubbing them out. */
+  pestanas?: boolean;
   /** Bootstraps like main.ts (no provideZoneChangeDetection): only notified views re-render (roles-prevalecen L11). */
   zoneless?: boolean;
 } = {}) {
@@ -39,7 +41,12 @@ function render(opts: {
     resetPass: vi.fn(opts.resetPass ?? (() => of('Nueva123'))),
     registro: vi.fn(opts.registro ?? (() => of({ rowsAffected: 1 }))),
     getUserbyId: vi.fn(opts.getUserbyId ?? (() => of([]))),
-    sisuIdSesion: vi.fn(() => opts.sisuIdSesion ?? 99)
+    sisuIdSesion: vi.fn(() => opts.sisuIdSesion ?? 99),
+    // Read by the APS, Sistemas and Permisos tabs when they are rendered (pestanas).
+    getApsAsignadas: vi.fn(() => of({ asignadas: [{ APSA_ID: 1, APSA_NOMAPS: 'Bogotá' }], sinAsignar: [] })),
+    getSistemasPorUsuario: vi.fn(() => of({ asignados: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }], sinAsignar: [] })),
+    getMenuUserOptions: vi.fn(() => of([])),
+    getMenuCatalog: vi.fn(() => of([]))
   };
   // odd/tasks/doble-factor.md T5/T6: "Doble factor" column; by default nobody is enrolled.
   const segundoFactor = {
@@ -65,10 +72,12 @@ function render(opts: {
       { provide: PoliticaClaveService, useValue: politicaClave }
     ]
   });
-  TestBed.overrideComponent(UsuariosComponent, {
-    remove: { imports: [PermisosComponent, AsignacionSistemaComponent, ApsxUsuarioComponent] },
-    add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] }
-  });
+  if (!opts.pestanas) {
+    TestBed.overrideComponent(UsuariosComponent, {
+      remove: { imports: [PermisosComponent, AsignacionSistemaComponent, ApsxUsuarioComponent] },
+      add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] }
+    });
+  }
   const fixture = TestBed.createComponent(UsuariosComponent);
   fixture.detectChanges();
   return { fixture, component: fixture.componentInstance, auth, confirmation, politicaClave, roles, segundoFactor };
@@ -690,6 +699,76 @@ describe('UsuariosComponent in a zoneless app (roles-prevalecen L11)', () => {
     await fixture.whenStable();
     expect(textos('.modal-content .error-message')).toEqual(['El correo ya existe']);
     expect(textos('.modal-content button[type="submit"]')).toEqual(['Guardar']);
+  }, RENDER_TIMEOUT);
+
+  // ---------- One selected user shared by the Usuarios, APS, Sistemas and Permisos tabs ----------
+
+  /** Selected user of a tab's list (its email), the panel title, and the tab's user search box. */
+  function seleccionDe(el: HTMLElement, pestana: string) {
+    const host = el.querySelector(pestana) as HTMLElement;
+    return {
+      seleccionado: Array.from(host.querySelectorAll('.usuario-item.selected .usuario-correo')).map((n) => n.textContent?.trim()),
+      panel: host.querySelector('.panel-usuario-nombre')?.textContent?.trim(),
+      busqueda: (host.querySelector('input[aria-label="Buscar usuario"]') as HTMLInputElement).value
+    };
+  }
+
+  // The users arrive asynchronously, like the HTTP answer: Permisos reads them from its constructor, before it has a view.
+  const usuariosAsincronos = () => from(Promise.resolve(usuarios.map((u) => ({ ...u }))));
+
+  async function abrirPestana(ctx: Awaited<ReturnType<typeof renderZoneless>>, nombre: string) {
+    (Array.from(ctx.el.querySelectorAll<HTMLElement>('p-tab')).find((t) => t.textContent?.trim() === nombre)!).click();
+    await ctx.fixture.whenStable();
+  }
+
+  it('shows the user picked in the Usuarios table already selected, with its data, in the APS, Sistemas and Permisos tabs', async () => {
+    const ctx = await renderZoneless({ pestanas: true, getAllUsers: usuariosAsincronos });
+    const { fixture, auth, el, fila } = ctx;
+
+    // Clicking the row selects the user (and highlights it).
+    (fila('Zuluaga').cells[1] as HTMLElement).click();
+    await fixture.whenStable();
+    expect(fila('Zuluaga').classList).toContain('p-datatable-row-selected');
+
+    await abrirPestana(ctx, 'APS');
+    expect(seleccionDe(el, 'app-apsx-usuario')).toEqual({ seleccionado: ['ana@veolia.com'], panel: 'Ana Zuluaga', busqueda: 'ana@veolia.com' });
+    expect(auth.getApsAsignadas).toHaveBeenLastCalledWith(1);
+    expect(el.querySelector('app-apsx-usuario .aps-tile')?.textContent).toContain('Bogotá');
+
+    await abrirPestana(ctx, 'Sistemas');
+    expect(seleccionDe(el, 'app-asignacion-sistema')).toEqual({ seleccionado: ['ana@veolia.com'], panel: 'Ana Zuluaga', busqueda: 'ana@veolia.com' });
+    expect(auth.getSistemasPorUsuario).toHaveBeenLastCalledWith('ana@veolia.com');
+    expect(el.querySelector('app-asignacion-sistema .sistema-nombre')?.textContent?.trim()).toBe('VEO-Regulator');
+
+    await abrirPestana(ctx, 'Permisos');
+    expect(seleccionDe(el, 'app-permisos')).toEqual({ seleccionado: ['ana@veolia.com'], panel: 'Ana Zuluaga', busqueda: 'ana@veolia.com' });
+    expect(auth.getMenuUserOptions).toHaveBeenLastCalledWith(1);
+
+    // Opening another user to edit it selects that user everywhere.
+    await abrirPestana(ctx, 'Usuarios');
+    (fila('Arango').querySelector('button[aria-label="Editar usuario"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(seleccionDe(el, 'app-permisos').seleccionado).toEqual(['luis@otra.com']);
+    expect(seleccionDe(el, 'app-apsx-usuario').seleccionado).toEqual(['luis@otra.com']);
+    expect(auth.getApsAsignadas).toHaveBeenLastCalledWith(2);
+  }, RENDER_TIMEOUT);
+
+  it('shows the user picked in the Permisos list already selected in the Sistemas tab and the Usuarios table', async () => {
+    const ctx = await renderZoneless({ pestanas: true, getAllUsers: usuariosAsincronos });
+    const { fixture, auth, el, fila } = ctx;
+
+    await abrirPestana(ctx, 'Permisos');
+    (Array.from(el.querySelectorAll<HTMLButtonElement>('app-permisos .usuario-item')).find((b) => b.textContent?.includes('marta@veolia.com'))!).click();
+    await fixture.whenStable();
+    expect(seleccionDe(el, 'app-permisos')).toEqual({ seleccionado: ['marta@veolia.com'], panel: 'Marta Méndez', busqueda: '' });
+
+    await abrirPestana(ctx, 'Sistemas');
+    expect(seleccionDe(el, 'app-asignacion-sistema')).toEqual({ seleccionado: ['marta@veolia.com'], panel: 'Marta Méndez', busqueda: 'marta@veolia.com' });
+    expect(auth.getSistemasPorUsuario).toHaveBeenLastCalledWith('marta@veolia.com');
+
+    await abrirPestana(ctx, 'Usuarios');
+    expect(fila('Méndez').classList).toContain('p-datatable-row-selected');
+    expect(fila('Zuluaga').classList).not.toContain('p-datatable-row-selected');
   }, RENDER_TIMEOUT);
 
   it('closes the form as soon as the edited user is saved, while the list reloads', async () => {
