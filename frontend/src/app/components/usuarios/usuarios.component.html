@@ -1,5 +1,5 @@
 <div class="usuarios-container">
-  <p-tabs value="usuarios">
+  <p-tabs [(value)]="pestanaActiva">
     <p-tablist>
       <p-tab value="usuarios"><i class="pi pi-users"></i> Usuarios</p-tab>
       <p-tab value="aps"><i class="pi pi-map-marker"></i> APS</p-tab>
@@ -179,6 +179,7 @@
 
             <div *ngIf="error" class="error-message">{{ error }}</div>
             <div *ngIf="success" class="success-message">{{ success }}</div>
+            <div *ngIf="cargandoUsuario" class="cargando-usuario" role="status"><i class="pi pi-spin pi-spinner"></i> Actualizando datos del usuario…</div>
 
             <form (ngSubmit)="saveUsuario()">
               <div *ngIf="isEditing && selectedUsuario?.SISU_ID" class="form-group">
@@ -226,22 +227,22 @@
                 ></p-select>
               </div>
 
-              <p-button type="submit" label="{{ loading ? 'Guardando...' : 'Guardar' }}" [loading]="loading" styleClass="w-full"></p-button>
+              <p-button type="submit" label="{{ loading ? 'Guardando...' : 'Guardar' }}" [loading]="loading" [disabled]="cargandoUsuario" styleClass="w-full"></p-button>
             </form>
           </div>
         </div>
       </p-tabpanel>
 
       <p-tabpanel value="aps">
-        <app-apsx-usuario [(usuarioId)]="usuarioActualId"></app-apsx-usuario>
+        <app-apsx-usuario [(usuarioId)]="usuarioActualId" [activa]="pestanaActiva === 'aps'"></app-apsx-usuario>
       </p-tabpanel>
 
       <p-tabpanel value="sistemas">
-        <app-asignacion-sistema [(usuarioId)]="usuarioActualId"></app-asignacion-sistema>
+        <app-asignacion-sistema [(usuarioId)]="usuarioActualId" [activa]="pestanaActiva === 'sistemas'"></app-asignacion-sistema>
       </p-tabpanel>
 
       <p-tabpanel value="permisos">
-        <app-permisos [(usuarioId)]="usuarioActualId" (rolesCambiados)="alCambiarRoles($event.sisuId, $event.roles)"></app-permisos>
+        <app-permisos [(usuarioId)]="usuarioActualId" [activa]="pestanaActiva === 'permisos'" (rolesCambiados)="alCambiarRoles($event.sisuId, $event.roles)"></app-permisos>
       </p-tabpanel>
     </p-tabpanels>
   </p-tabs>

@@ -630,6 +630,71 @@ describe('UsuariosComponent in a zoneless app (roles-prevalecen L11)', () => {
     expect([valor('nombre'), valor('apellido'), valor('correo')]).toEqual([nombre, 'Zuluaga', 'ana@veolia.com']);
   }, RENDER_TIMEOUT);
 
+  // A slow reload by ID (flaky DB link) must not leave the edit form blank: it opens with the row and refreshes after.
+  function formularioEdicion(el: HTMLElement) {
+    const valor = (campo: string) => (el.querySelector(`.modal-content input[name="${campo}"]`) as HTMLInputElement).value;
+    const guardar = el.querySelector('.modal-content button[type="submit"]') as HTMLButtonElement;
+    return {
+      campos: [valor('nombre'), valor('apellido'), valor('correo')],
+      aviso: (el.querySelector('.modal-content .cargando-usuario')?.textContent ?? '').trim(),
+      guardarDeshabilitado: guardar.disabled
+    };
+  }
+
+  it.each([
+    ['arrives, its values replace the row ones', (r: Subject<Usuario[]>) => r.next([{ ...usuarios[0], SISU_NOMBRE: 'Ana María', SISU_CORREO: 'ana.maria@veolia.com' }]),
+      ['Ana María', 'Zuluaga', 'ana.maria@veolia.com']],
+    ['fails, the row values stay', (r: Subject<Usuario[]>) => r.error({ status: 500 }), ['Ana', 'Zuluaga', 'ana@veolia.com']]
+  ])('opens the edit form with the row values at once, Guardar disabled while the user reloads; when the reload %s', async (_caso, responder, campos) => {
+    const recargado = new Subject<Usuario[]>();
+    const { fixture, appRef, el, fila } = await renderZoneless({ getUserbyId: () => recargado });
+
+    (fila('Zuluaga').querySelector('button[aria-label="Editar usuario"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(formularioEdicion(el)).toEqual({
+      campos: ['Ana', 'Zuluaga', 'ana@veolia.com'], aviso: 'Actualizando datos del usuario…', guardarDeshabilitado: true
+    });
+
+    responder(recargado);
+    appRef.tick();
+    await fixture.whenStable();
+    expect(formularioEdicion(el)).toEqual({ campos, aviso: '', guardarDeshabilitado: false });
+  }, RENDER_TIMEOUT);
+
+  it('keeps what the user typed while the user reloads and refreshes only the untouched fields', async () => {
+    const recargado = new Subject<Usuario[]>();
+    const { fixture, appRef, el, fila } = await renderZoneless({ getUserbyId: () => recargado });
+    (fila('Zuluaga').querySelector('button[aria-label="Editar usuario"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    const nombre = el.querySelector('.modal-content input[name="nombre"]') as HTMLInputElement;
+    nombre.value = 'Anita';
+    nombre.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    recargado.next([{ ...usuarios[0], SISU_NOMBRE: 'Ana María', SISU_APELLIDO: 'Zuluaga Ruiz' }]);
+    appRef.tick();
+    await fixture.whenStable();
+    expect(formularioEdicion(el).campos).toEqual(['Anita', 'Zuluaga Ruiz', 'ana@veolia.com']);
+  }, RENDER_TIMEOUT);
+
+  it('ignores the late reload of a user whose form was closed when another user is opened', async () => {
+    const recargas = new Map([[1, new Subject<Usuario[]>()], [2, new Subject<Usuario[]>()]]);
+    const { fixture, appRef, el, fila } = await renderZoneless({ getUserbyId: ((id: number) => recargas.get(id)) as () => unknown });
+    (fila('Zuluaga').querySelector('button[aria-label="Editar usuario"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    (el.querySelector('.modal-overlay') as HTMLElement).click();
+    await fixture.whenStable();
+    (fila('Arango').querySelector('button[aria-label="Editar usuario"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+
+    recargas.get(1)!.next([{ ...usuarios[0] }]);
+    appRef.tick();
+    await fixture.whenStable();
+    expect(formularioEdicion(el)).toEqual({
+      campos: ['Luis', 'Arango', 'luis@otra.com'], aviso: 'Actualizando datos del usuario…', guardarDeshabilitado: true
+    });
+  }, RENDER_TIMEOUT);
+
   // Fake test values only: runs of "a" plus "1" and "#".
   async function enviarNuevoUsuario(ctx: Awaited<ReturnType<typeof renderZoneless>>) {
     const { fixture, el } = ctx;
@@ -744,13 +809,54 @@ describe('UsuariosComponent in a zoneless app (roles-prevalecen L11)', () => {
     expect(seleccionDe(el, 'app-permisos')).toEqual({ seleccionado: ['ana@veolia.com'], panel: 'Ana Zuluaga', busqueda: 'ana@veolia.com' });
     expect(auth.getMenuUserOptions).toHaveBeenLastCalledWith(1);
 
-    // Opening another user to edit it selects that user everywhere.
+    // Opening another user to edit it selects that user everywhere, once each tab is opened.
     await abrirPestana(ctx, 'Usuarios');
     (fila('Arango').querySelector('button[aria-label="Editar usuario"]') as HTMLButtonElement).click();
     await fixture.whenStable();
+    (el.querySelector('.modal-overlay') as HTMLElement).click();
+    await fixture.whenStable();
+    await abrirPestana(ctx, 'Permisos');
     expect(seleccionDe(el, 'app-permisos').seleccionado).toEqual(['luis@otra.com']);
+    await abrirPestana(ctx, 'APS');
     expect(seleccionDe(el, 'app-apsx-usuario').seleccionado).toEqual(['luis@otra.com']);
     expect(auth.getApsAsignadas).toHaveBeenLastCalledWith(2);
+  }, RENDER_TIMEOUT);
+
+  it('loads nothing in the hidden APS, Sistemas and Permisos tabs on a selection; each loads that user when opened', async () => {
+    const ctx = await renderZoneless({ pestanas: true, getAllUsers: usuariosAsincronos });
+    const { fixture, auth, roles, el, fila } = ctx;
+    const cargasPestanas = () => ({
+      aps: auth.getApsAsignadas.mock.calls.length,
+      sistemas: auth.getSistemasPorUsuario.mock.calls.length,
+      opciones: auth.getMenuUserOptions.mock.calls.length,
+      catalogo: auth.getMenuCatalog.mock.calls.length,
+      roles: roles.rolesDeUsuario.mock.calls.length
+    });
+    const ninguna = { aps: 0, sistemas: 0, opciones: 0, catalogo: 0, roles: 0 };
+
+    (fila('Zuluaga').cells[1] as HTMLElement).click();
+    await fixture.whenStable();
+    (fila('Arango').querySelector('button[aria-label="Editar usuario"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(auth.getUserbyId).toHaveBeenCalledWith(2);
+    expect(cargasPestanas()).toEqual(ninguna);
+    (el.querySelector('.modal-overlay') as HTMLElement).click();
+    await fixture.whenStable();
+
+    await abrirPestana(ctx, 'APS');
+    expect(cargasPestanas()).toEqual({ ...ninguna, aps: 1 });
+    expect(auth.getApsAsignadas).toHaveBeenCalledWith(2);
+    expect(seleccionDe(el, 'app-apsx-usuario').seleccionado).toEqual(['luis@otra.com']);
+
+    await abrirPestana(ctx, 'Usuarios');
+    (fila('Méndez').cells[1] as HTMLElement).click();
+    await fixture.whenStable();
+    expect(cargasPestanas()).toEqual({ ...ninguna, aps: 1 });
+
+    await abrirPestana(ctx, 'Sistemas');
+    expect(auth.getSistemasPorUsuario.mock.calls).toEqual([['marta@veolia.com']]);
+    expect(cargasPestanas()).toEqual({ ...ninguna, aps: 1, sistemas: 1, opciones: 1, catalogo: 1 });
+    expect(seleccionDe(el, 'app-asignacion-sistema').seleccionado).toEqual(['marta@veolia.com']);
   }, RENDER_TIMEOUT);
 
   it('shows the user picked in the Permisos list already selected in the Sistemas tab and the Usuarios table', async () => {

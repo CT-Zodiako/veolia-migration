@@ -27,6 +27,8 @@ export class ApsxUsuarioComponent implements OnInit, OnChanges {
   /** User selected in the Gestión de Usuarios screen (any tab); this tab selects it too. */
   @Input() usuarioId: number | null = null;
   @Output() usuarioIdChange = new EventEmitter<number>();
+  /** False while the tab is hidden: the shared user is applied (and loaded) only once the tab is opened. */
+  @Input() activa = true;
   usuarios: any[] = [];
   selectedUsuarioId: number | null = null;
   // All the APS (asignadas + sinAsignar), ordered by APSA_NOMAPS.
@@ -53,7 +55,7 @@ export class ApsxUsuarioComponent implements OnInit, OnChanges {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes['usuarioId']) this.aplicarUsuarioCompartido();
+    if (changes['usuarioId'] || changes['activa']) this.aplicarUsuarioCompartido();
   }
 
   loadUsuarios(): void {
@@ -97,6 +99,7 @@ export class ApsxUsuarioComponent implements OnInit, OnChanges {
 
   /** Selects the user chosen in another tab and filters the list to it so it stays in view. */
   private aplicarUsuarioCompartido(): void {
+    if (!this.activa) return;
     const usuario = this.usuariosLista.find(u => u.id === this.usuarioId);
     if (!usuario || usuario.id === this.selectedUsuarioId) return;
     this.busqueda = usuario.correo || usuario.nombre;

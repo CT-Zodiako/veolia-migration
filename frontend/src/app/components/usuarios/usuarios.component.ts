@@ -52,6 +52,8 @@ export class UsuariosComponent implements OnInit, AfterViewInit, OnDestroy {
   selectedUsuario: Usuario | null = null;
   /** The user selected in this screen, shared by the Usuarios, APS, Sistemas and Permisos tabs. */
   usuarioActualId: number | null = null;
+  /** Open tab: the APS, Sistemas and Permisos tabs only load the shared user while they are open. */
+  pestanaActiva: string | number | undefined = 'usuarios';
   isEditing = false;
   showForm = false;
   error = '';
@@ -65,6 +67,12 @@ export class UsuariosComponent implements OnInit, AfterViewInit, OnDestroy {
   password = '';
   confirmPassword = '';
   estado = 1;
+  /** True while the edited user is reloaded by ID; the form already shows the row and Guardar waits for it. */
+  cargandoUsuario = false;
+  /** Values the form was opened with: the reload only replaces the fields still holding them (not yet edited). */
+  private valoresFila: Pick<UsuariosComponent, 'nombre' | 'apellido' | 'correo' | 'estado'> | null = null;
+  /** Discards the reload of a form that was closed or reopened meanwhile. */
+  private cargaUsuario = 0;
   nombreFilter = '';
   apellidoFilter = '';
   correoFilter = '';
@@ -344,30 +352,51 @@ export class UsuariosComponent implements OnInit, AfterViewInit, OnDestroy {
     this.selectedUsuario = usuario;
     this.isEditing = true;
     this.showForm = true;
+    // The row is shown at once: a slow reload (flaky DB link) must not leave the form blank.
+    this.populateForm(usuario);
+    this.valoresFila = this.valoresFormulario(usuario);
+    const carga = ++this.cargaUsuario;
 
     // Paridad AS-IS: el viejo recarga el usuario por ID antes de editar.
-    if (usuario.SISU_ID) {
-      this.authService.getUserbyId(usuario.SISU_ID).subscribe({
-        next: (resultado: Usuario[]) => {
-          const usr = resultado.length > 0 ? resultado[0] : usuario;
-          this.populateForm(usr);
-          this.cdr.markForCheck();
-        },
-        error: () => {
-          this.populateForm(usuario);
-          this.cdr.markForCheck();
-        }
-      });
-    } else {
-      this.populateForm(usuario);
-    }
+    if (!usuario.SISU_ID) return;
+    this.cargandoUsuario = true;
+    this.authService.getUserbyId(usuario.SISU_ID).subscribe({
+      next: (resultado: Usuario[]) => {
+        if (carga !== this.cargaUsuario) return;
+        if (resultado.length > 0) this.aplicarRecarga(resultado[0]);
+        this.cargandoUsuario = false;
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        if (carga !== this.cargaUsuario) return;
+        this.cargandoUsuario = false;
+        this.cdr.markForCheck();
+      }
+    });
+  }
+
+  private valoresFormulario(usuario: Usuario): Pick<UsuariosComponent, 'nombre' | 'apellido' | 'correo' | 'estado'> {
+    return {
+      nombre: usuario.SISU_NOMBRE || '',
+      apellido: usuario.SISU_APELLIDO || '',
+      correo: usuario.SISU_CORREO || '',
+      estado: usuario.SISU_ESTADO ?? 1
+    };
+  }
+
+  /** The reloaded user replaces only the fields the admin has not edited while it was loading. */
+  private aplicarRecarga(usuario: Usuario): void {
+    const fila = this.valoresFila;
+    if (!fila) return;
+    const recargado = this.valoresFormulario(usuario);
+    if (this.nombre === fila.nombre) this.nombre = recargado.nombre;
+    if (this.apellido === fila.apellido) this.apellido = recargado.apellido;
+    if (this.correo === fila.correo) this.correo = recargado.correo;
+    if (this.estado === fila.estado) this.estado = recargado.estado;
   }
 
   private populateForm(usuario: Usuario): void {
-    this.nombre = usuario.SISU_NOMBRE || '';
-    this.apellido = usuario.SISU_APELLIDO || '';
-    this.correo = usuario.SISU_CORREO || '';
-    this.estado = usuario.SISU_ESTADO ?? 1;
+    ({ nombre: this.nombre, apellido: this.apellido, correo: this.correo, estado: this.estado } = this.valoresFormulario(usuario));
     this.password = '';
     this.confirmPassword = '';
   }
@@ -379,6 +408,9 @@ export class UsuariosComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   clearForm(): void {
+    this.cargandoUsuario = false;
+    this.valoresFila = null;
+    this.cargaUsuario++;
     this.nombre = '';
     this.apellido = '';
     this.correo = '';
@@ -390,6 +422,8 @@ export class UsuariosComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   saveUsuario(): void {
+    // The user is still reloading by ID: saving now could overwrite newer data with the listed row.
+    if (this.cargandoUsuario) return;
     if (!this.nombre || !this.apellido || !this.correo) {
       this.error = 'Complete los campos obligatorios';
       return;

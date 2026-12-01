@@ -271,6 +271,13 @@
   margin-bottom: 16px;
 }
 
+/* Edit form: the user is being reloaded by ID; the row values are already shown. */
+.cargando-usuario {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+
 
 .nueva-clave {
   text-align: center;
