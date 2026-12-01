@@ -478,15 +478,22 @@ export class PermisosComponent {
     });
   }
 
+  /**
+   * Runs from the confirmation dialog's `accept` (a listener of the dialog's view, not of this one) and from the API
+   * answer. The app is zoneless (main.ts, Angular 21 default), so each state change here is announced with
+   * markForCheck; otherwise this view stays stale and the dev-mode check throws NG0100 (bug report 2026-11-30).
+   */
   private aplicarCambioRol(sisuId: number, cambio: Observable<RolRespuesta>, porDefecto: string): void {
     this.rolesProcesando = true;
     this.rolesError = '';
     this.rolesExito = '';
+    this.cdr.markForCheck();
     cambio.subscribe({
       next: respuesta => {
         this.rolesProcesando = false;
         this.rolesExito = respuesta?.message ?? '';
         this.rolSeleccionado = null;
+        this.cdr.markForCheck();
         this.recargarRolesUsuario(sisuId);
       },
       error: (err: unknown) => {

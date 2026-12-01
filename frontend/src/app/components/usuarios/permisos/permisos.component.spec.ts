@@ -1,3 +1,4 @@
+import { ApplicationRef, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { Observable, of, Subject, throwError } from 'rxjs';
 import { By } from '@angular/platform-browser';
@@ -5,7 +6,7 @@ import { Confirmation, ConfirmationService } from 'primeng/api';
 import { Select } from 'primeng/select';
 import { PermisosComponent } from './permisos.component';
 import { AuthService } from '../../../services/auth.service';
-import { Rol, RolDeUsuario, RolesService } from '../../../services/roles.service';
+import { Rol, RolDeUsuario, RolRespuesta, RolesService } from '../../../services/roles.service';
 
 // T4b (odd/tasks/roles.md L20): the tab also reads the user's roles; by default no role exists.
 function rolesSinDatos() {
@@ -694,5 +695,102 @@ describe('PermisosComponent roles (T4b assignment; roles-prevalecen: the role pr
     expect(calls).toHaveLength(2);
     expect([...calls.find((c) => c[2] === 1)![1]].sort((a, b) => a - b)).toEqual([100, 200, 201, 202]);
     expect(calls.find((c) => c[2] === 3)).toEqual([7, [], 3]);
+  });
+});
+
+// Bug report 2026-11-30 (roles-prevalecen S2, S5): "NG0100 ... Previous value: '-1'. Current value: '20'. Expression
+// location: _PermisosComponent" while assigning a role. The app bootstraps zoneless (main.ts has no
+// provideZoneChangeDetection: the Angular 21 default), so only a listener of this view or an explicit notification
+// re-renders it. The confirmation dialog runs `accept` from its own view and the roles API answers later: the role
+// state changed unrendered, and the next tick's dev-mode check found `@if (rolesExito)` (block 20) shown.
+describe('PermisosComponent role assignment in a zoneless app (bug report 2026-11-30)', () => {
+  // The select's overlay reads matchMedia when it is destroyed: tear the fixture down before restoring it.
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    vi.unstubAllGlobals();
+  });
+
+  it('chooses a role in the select, confirms, assigns it and shows the reloaded roles without NG0100', async () => {
+    const asignar$ = new Subject<RolRespuesta>();
+    const rolesDespues$ = new Subject<RolDeUsuario[]>();
+    const permitidosDespues$ = new Subject<number[]>();
+    const analista: RolDeUsuario = { ...ANALISTA, sistemas: [1] };
+    const consulta: RolDeUsuario = { ...CONSULTA_USUARIO, sistemas: [3] };
+    const roles = {
+      listar: vi.fn(() => of([listado(ANALISTA), CONSULTA, VIEJO])),
+      rolesDeUsuario: vi.fn((): Observable<RolDeUsuario[]> => of([analista])),
+      asignar: vi.fn(() => asignar$),
+      retirar: vi.fn()
+    };
+    // HTTP answers after the constructor, as in the browser.
+    const usuarios$ = new Subject<typeof UI_USERS>();
+    const authService = {
+      getAllUsers: vi.fn(() => usuarios$),
+      getMenuUserOptions: vi.fn((): Observable<number[]> => of([200, 201, 100, 400, 401])),
+      getMenuCatalog: vi.fn(() => of(UI_CATALOG)),
+      getSistemasPorUsuario: vi.fn(() => of({ asignados: [{ SIST_ID: 1 }, { SIST_ID: 3 }], sinAsignar: [] })),
+      uptUserMenu: vi.fn(() => of({}))
+    };
+    const confirmation = { confirm: vi.fn() };
+    TestBed.configureTestingModule({
+      imports: [PermisosComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: AuthService, useValue: authService },
+        { provide: RolesService, useValue: roles },
+        { provide: ConfirmationService, useValue: confirmation }
+      ]
+    });
+    const appRef = TestBed.inject(ApplicationRef);
+    const fixture = TestBed.createComponent(PermisosComponent);
+    fixture.autoDetectChanges();
+    usuarios$.next(UI_USERS);
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    const asignar = () => boton(el, '.roles-seccion .asignar', 'Asignar');
+
+    userButton(el, 'Ana').click();
+    await fixture.whenStable();
+    expect(asignar().disabled).toBe(true);
+
+    // As a user: open "Rol para asignar" and click "Consulta" (jsdom has no matchMedia, which the overlay reads).
+    vi.stubGlobal('matchMedia', (media: string) => ({ matches: false, media, addEventListener: () => {}, removeEventListener: () => {} }));
+    (el.querySelector('.roles-seccion .asignar p-select') as HTMLElement).click();
+    await fixture.whenStable();
+    Array.from(el.querySelectorAll<HTMLElement>('.roles-seccion .asignar li[role="option"]')).find((li) => li.textContent!.includes('Consulta'))!.click();
+    await fixture.whenStable();
+    expect(asignar().disabled).toBe(false);
+
+    asignar().click();
+    await fixture.whenStable();
+    expect(roles.asignar).not.toHaveBeenCalled();
+    // The dialog's accept button: its click is a listener of the dialog's view, which schedules the tick.
+    (confirmation.confirm.mock.calls[0][0] as Confirmation).accept!();
+    appRef.tick();
+    expect(roles.asignar).toHaveBeenCalledWith(7, 3);
+    expect(asignar().disabled).toBe(true);
+
+    roles.rolesDeUsuario.mockImplementation(() => rolesDespues$);
+    authService.getMenuUserOptions.mockImplementation(() => permitidosDespues$);
+    asignar$.next({ message: 'Rol asignado al usuario' });
+    asignar$.complete();
+    appRef.tick();
+    await fixture.whenStable();
+    expect(texts(el, '.roles-seccion .success-message')).toEqual(['Rol asignado al usuario']);
+
+    // The server turned off the individual Formatos (SUI853) outside the new role (T1).
+    rolesDespues$.next([analista, consulta]);
+    rolesDespues$.complete();
+    permitidosDespues$.next([200, 201, 100]);
+    permitidosDespues$.complete();
+    await fixture.whenStable();
+    expect(roles.rolesDeUsuario).toHaveBeenCalledTimes(2);
+    expect(authService.getMenuUserOptions).toHaveBeenCalledTimes(2);
+    expect(texts(el, '.roles-seccion .rol-chip b')).toEqual(['Analista', 'Consulta']);
+    expect(asignar().disabled).toBe(true);
+    chip(el, 'SUI853').click();
+    await fixture.whenStable();
+    expect(origenes(el, 'Sui')).toEqual([['Formatos', ''], ['Dashboard', 'Rol Consulta']]);
+    expect(texts(el, '.rol-manda')).toEqual([AVISO_ROL]);
   });
 });
