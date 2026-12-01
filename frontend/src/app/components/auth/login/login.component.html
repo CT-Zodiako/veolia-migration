@@ -366,12 +366,16 @@
             <button
               type="button"
               class="system-option"
+              [class.system-option-superadmin]="esOpcionSuperAdmin(sistema)"
               [disabled]="loading"
               [attr.aria-busy]="loading && idSistema === sistema.SIST_ID"
               (click)="selectSistema(sistema.SIST_ID)"
             >
               <kbd>{{ i + 1 }}</kbd>
-              <span class="system-option-name">{{ sistema.SIST_NOMBRE }}</span>
+              <span class="system-option-name">
+                @if (esOpcionSuperAdmin(sistema)) { <i class="pi pi-shield" aria-hidden="true"></i> }
+                {{ sistema.SIST_NOMBRE }}
+              </span>
               <span class="system-option-state">
                 {{ loading && idSistema === sistema.SIST_ID ? 'Ingresando…' : 'Entrar →' }}
               </span>

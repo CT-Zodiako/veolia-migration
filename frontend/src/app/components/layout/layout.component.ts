@@ -4,7 +4,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { forkJoin } from 'rxjs';
 import { CommonPrimeNgModules } from '../../shared/primeng-imports';
-import { AuthService, MenuPermission, Sistema } from '../../services/auth.service';
+import { AuthService, MenuPermission, Sistema, esOpcionSuperAdmin } from '../../services/auth.service';
 import { AuthState } from '../../state/auth.state';
 import { SidebarMenuService, MenuGroup, MenuSection } from '../../services/sidebar-menu.service';
 import { ThemeService } from '../../services/theme.service';
@@ -81,9 +81,16 @@ export class LayoutComponent implements OnInit, OnDestroy {
     this.presencia.detener();
   }
 
-  /** T8 (S6): Inicio of a superadmin is its Panel (exclusive profile); everyone else keeps "/". */
+  /** T8 (S6) by mode (superadmin-multisistema S4): Inicio of superadmin mode is its Panel; any normal system keeps "/". */
   get rutaInicio(): string {
-    return this.authService.isSuperAdmin() ? RUTA_INICIO_SUPERADMIN : '/';
+    return this.authService.isModoSuperAdmin() ? RUTA_INICIO_SUPERADMIN : '/';
+  }
+
+  /** superadmin-multisistema S4: the selector marks the "Superadministrador" option apart from the normal systems. */
+  readonly esOpcionSuperAdmin = esOpcionSuperAdmin;
+
+  get enModoSuperAdmin(): boolean {
+    return this.authService.isModoSuperAdmin();
   }
 
   get usuarioNombre(): string {
@@ -170,10 +177,11 @@ export class LayoutComponent implements OnInit, OnDestroy {
   // Sections are computed once per menu load (not per change detection) and share the group objects.
   // F6: the superadmin group comes from the session flag, not from AUGE_MENU, so it is shown even when
   // the menu request fails; the route guard and the server check the flag again.
-  // T8 (S6): a superadmin sees only that group, never AUGE_MENU groups.
+  // T8 (S6) by mode (superadmin-multisistema S4): superadmin mode sees only that group, never AUGE_MENU groups; a
+  // normal system shows only its AUGE_MENU groups, also to a superadmin.
   private setMenuGroups(groups: MenuGroup[]): void {
     this.gruposMenu = groups;
-    this.menuGroups = this.sidebarMenuService.gruposVisibles(groups, this.authService.isSuperAdmin());
+    this.menuGroups = this.sidebarMenuService.gruposVisibles(groups, this.authService.isModoSuperAdmin());
     this.menuSections = this.sidebarMenuService.groupIntoSections(this.menuGroups);
   }
 

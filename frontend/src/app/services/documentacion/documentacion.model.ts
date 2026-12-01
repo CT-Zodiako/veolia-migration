@@ -22,15 +22,16 @@ export interface ArticuloDocumentacion {
   audiencia?: AudienciaDocumentacion;
 }
 
-/** 'usuarios': sesiones del sistema normal (no superadministrador); 'superadmin': solo superadministradores;
- *  'todos': cualquier sesión. */
+/** 'usuarios': sesiones en un sistema normal; 'superadmin': solo sesiones en modo superadministrador
+ *  (superadmin-multisistema S4); 'todos': cualquier sesión. */
 export type AudienciaDocumentacion = 'usuarios' | 'superadmin' | 'todos';
 
-/** odd/tasks/seguridad.md S6 (perfil exclusivo) + RT-5: un superadministrador solo ve lo de 'superadmin' y 'todos';
- *  cualquier otra sesión, lo de 'usuarios' y 'todos'. */
-export function visibleParaPerfil(articulo: ArticuloDocumentacion, esSuperAdmin: boolean): boolean {
+/** odd/tasks/seguridad.md S6 + RT-5, por modo (superadmin-multisistema S4): en modo superadministrador solo lo de
+ *  'superadmin' y 'todos'; cualquier sesión en un sistema normal (un superadministrador incluido), lo de 'usuarios'
+ *  y 'todos'. */
+export function visibleParaPerfil(articulo: ArticuloDocumentacion, modoSuperAdmin: boolean): boolean {
   const audiencia = articulo.audiencia ?? 'usuarios';
-  return audiencia === 'todos' || (audiencia === 'superadmin') === esSuperAdmin;
+  return audiencia === 'todos' || (audiencia === 'superadmin') === modoSuperAdmin;
 }
 
 export interface SeccionDocumentacion {

@@ -46,21 +46,22 @@ export class AyudaService {
     slug: slugDocumentacion(a.titulo)
   }));
 
-  /** Artículos que ve la sesión actual (seguridad.md S6 + RT-5): un superadministrador solo los de su perfil y los
-   *  de todos; los demás nunca ven los de superadministrador. Se evalúa en cada lectura porque el perfil puede
-   *  cambiar sin recargar (login con otra cuenta, retiro del propio perfil). */
+  /** Artículos que ve la sesión actual (seguridad.md S6 + RT-5, por modo según superadmin-multisistema S4): en modo
+   *  superadministrador solo los de ese perfil y los de todos; cualquier sesión en un sistema normal (la de un
+   *  superadministrador incluida) nunca ve los de superadministrador. Se evalúa en cada lectura porque el modo puede
+   *  cambiar sin recargar (cambio de sistema, login con otra cuenta, retiro del propio perfil). */
   get articulosDocumentacion(): ArticuloDocumentacion[] {
-    const esSuperAdmin = this.authService.isSuperAdmin();
-    return this.todosLosArticulos.filter(a => visibleParaPerfil(a, esSuperAdmin));
+    const modoSuperAdmin = this.authService.isModoSuperAdmin();
+    return this.todosLosArticulos.filter(a => visibleParaPerfil(a, modoSuperAdmin));
   }
 
   get capitulosDocumentacion(): CapituloDocumentacion[] {
     return agruparEnCapitulos(this.articulosDocumentacion);
   }
 
-  /** Perfil de la sesión, para adaptar los textos del Centro de documentación. */
+  /** Modo de la sesión (superadmin-multisistema S4), para adaptar los textos del Centro de documentación. */
   esPerfilSuperAdmin(): boolean {
-    return this.authService.isSuperAdmin();
+    return this.authService.isModoSuperAdmin();
   }
 
   readonly soporteMenuItems: MenuItem[] = [

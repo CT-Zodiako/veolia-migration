@@ -7,10 +7,15 @@ import { AuthService } from '../services/auth.service';
 import { SuperAdminExclusivoGuard } from './super-admin-exclusivo.guard';
 
 // odd/tasks/seguridad.md T8, S6 (user, verbatim): "los super admin solo ven tod la parte suepr admin no peuden ve
-// nada mas dle sitema"; "Menú + API: perfil exclusivo de verdad". A superadmin typing any other URL of the
-// authenticated shell lands on /panel; everyone else navigates as before. The API denies those endpoints too (403).
+// nada mas dle sitema"; "Menú + API: perfil exclusivo de verdad". Narrowed by odd/tasks/superadmin-multisistema.md
+// T4 (S4, "Sí, y cada uno separado"): only a session in superadmin mode (the "Superadministrador" option) is
+// exclusive and lands on /panel for any other URL; a superadmin in a normal system navigates like any user and the
+// superadmin screens are closed there. The API denies those endpoints too (403).
 
-async function navegar(url: string, esSuperAdmin: boolean): Promise<string> {
+type Sesion = 'modo-superadmin' | 'superadmin-en-sistema-normal' | 'usuario';
+
+async function navegar(url: string, sesion: Sesion | boolean): Promise<string> {
+  const tipo: Sesion = sesion === true ? 'modo-superadmin' : sesion === false ? 'usuario' : sesion;
   localStorage.clear();
   localStorage.setItem('jwtOken', 'tok');
   TestBed.configureTestingModule({
@@ -19,7 +24,12 @@ async function navegar(url: string, esSuperAdmin: boolean): Promise<string> {
       MessageService,
       {
         provide: AuthService,
-        useValue: { isSuperAdmin: vi.fn(() => esSuperAdmin), perfilSesionCambiado$: new Subject<void>(), getUserMenu: vi.fn(() => of([])) }
+        useValue: {
+          isSuperAdmin: vi.fn(() => tipo !== 'usuario'),
+          isModoSuperAdmin: vi.fn(() => tipo === 'modo-superadmin'),
+          perfilSesionCambiado$: new Subject<void>(),
+          getUserMenu: vi.fn(() => of([]))
+        }
       }
     ]
   });
@@ -28,7 +38,7 @@ async function navegar(url: string, esSuperAdmin: boolean): Promise<string> {
   return router.url;
 }
 
-describe('SuperAdminExclusivoGuard (T8, S6)', () => {
+describe('SuperAdminExclusivoGuard (T8, S6; superadmin-multisistema S4)', () => {
   afterEach(() => localStorage.clear());
 
   it('guards every child of the authenticated shell', () => {
@@ -44,7 +54,7 @@ describe('SuperAdminExclusivoGuard (T8, S6)', () => {
     '/suministros/cargue-mensual',
     '/cft',
     '/ruta-que-no-existe'
-  ])('sends a superadmin typing %s to /panel', async (url) => {
+  ])('sends a session in superadmin mode typing %s to /panel', async (url) => {
     expect(await navegar(url, true)).toBe('/panel');
   });
 
@@ -52,7 +62,7 @@ describe('SuperAdminExclusivoGuard (T8, S6)', () => {
   // RT-5: the Centro de documentación (static content, no API call) shows a superadmin only their own help.
   // odd/tasks/apikeys.md T4 (S1): Llaves de API (/llaves-api) is part of the superadmin section.
   it.each(['/panel', '/logs-acceso', '/auditoria', '/superadministradores', '/seguridad', '/llaves-api', '/cambiar-clave', '/documentacion'])(
-    'lets a superadmin open %s (superadmin section, own password change and their help)',
+    'lets a session in superadmin mode open %s (superadmin section, own password change and their help)',
     async (url) => {
       expect(await navegar(url, true)).toBe(url);
     }
@@ -74,10 +84,30 @@ describe('SuperAdminExclusivoGuard (T8, S6)', () => {
     }
   );
 
+  // superadmin-multisistema S4/S3: in a normal system a superadmin works like any user of that system.
+  it.each(['/', '/usuarios', '/roles', '/suministros/reversion', '/cft', '/cambiar-clave', '/documentacion'])(
+    'leaves a superadmin in a normal system on %s',
+    async (url) => {
+      expect(await navegar(url, 'superadmin-en-sistema-normal')).toBe(url);
+    }
+  );
+
+  // superadmin-multisistema S4: the superadmin screens are refused in a normal system (SuperAdminGuard → Inicio).
+  it.each(['/panel', '/logs-acceso', '/auditoria', '/superadministradores', '/seguridad', '/llaves-api'])(
+    'keeps %s closed to a superadmin in a normal system',
+    async (url) => {
+      expect(await navegar(url, 'superadmin-en-sistema-normal')).toBe('/');
+    }
+  );
+
   it('still sends a visitor without a session to /login', async () => {
     localStorage.clear();
     TestBed.configureTestingModule({
-      providers: [provideRouter(routes), MessageService, { provide: AuthService, useValue: { isSuperAdmin: vi.fn(() => true) } }]
+      providers: [
+        provideRouter(routes),
+        MessageService,
+        { provide: AuthService, useValue: { isSuperAdmin: vi.fn(() => true), isModoSuperAdmin: vi.fn(() => true) } }
+      ]
     });
     const router = TestBed.inject(Router);
     await router.navigateByUrl('/usuarios');

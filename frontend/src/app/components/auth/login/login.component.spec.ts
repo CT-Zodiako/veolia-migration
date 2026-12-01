@@ -125,15 +125,53 @@ describe('LoginComponent (legacy views/Auth/Login.vue)', () => {
     expect(router.navigate).toHaveBeenCalledWith(['/']);
   });
 
-  // odd/tasks/seguridad.md T8, S6: the superadmin profile is exclusive, so a superadmin lands on its Panel.
-  it('sends a superadmin (usuario.esSuperAdmin) to /panel after login', () => {
-    const { component, router } = enSistemas({
-      login: vi.fn(() => of({ auth_token: 'tok', usuario: { SISU_ID: 70, esSuperAdmin: true }, sistema: SISTEMAS[0] }))
+  // odd/tasks/superadmin-multisistema.md T4 (S4): a superadmin sees their normal systems plus the "Superadministrador"
+  // option (SIST_ID -1, last). Choosing it gives the superadmin-only view on /panel; a normal system lands on "/".
+  const OPCION_SUPERADMIN = { SIST_ID: -1, SIST_NOMBRE: 'Superadministrador', esModoSuperAdmin: true };
+  const SISTEMAS_SUPERADMIN = [...SISTEMAS, OPCION_SUPERADMIN];
+
+  function enSistemasSuperAdmin() {
+    return enSistemas({
+      validateCredentials: vi.fn(() => of({ sistemas: SISTEMAS_SUPERADMIN, segundoFactor: PASO_ACTIVO })),
+      login: vi.fn((req: { idSistema: number }) => of({
+        auth_token: 'tok',
+        usuario: { SISU_ID: 70, esSuperAdmin: true },
+        sistema: SISTEMAS_SUPERADMIN.find(s => s.SIST_ID === req.idSistema)
+      }))
     });
-    component.selectSistema(1);
-    expect(localStorage.getItem('jwtOken')).toBe('tok');
+  }
+
+  it('offers a superadmin the "Superadministrador" option after their systems, marked with a shield', () => {
+    const { fixture, el } = enSistemasSuperAdmin();
+    fixture.detectChanges();
+    const opciones = Array.from(el.querySelectorAll('.system-options .system-option'));
+    expect(opciones.map(b => b.querySelector('.system-option-name')?.textContent?.trim())).toEqual(['VEO-Regulator', 'SUI853', 'Superadministrador']);
+    expect(opciones.map(b => b.classList.contains('system-option-superadmin'))).toEqual([false, false, true]);
+    expect(opciones[2].querySelector('.system-option-name .pi-shield')).not.toBeNull();
+    expect(opciones[0].querySelector('.pi-shield')).toBeNull();
+  });
+
+  it('sends a superadmin who picks the "Superadministrador" option to /panel', () => {
+    const { component, authService, router } = enSistemasSuperAdmin();
+    component.selectSistema(-1);
+    expect(authService.login).toHaveBeenCalledWith({ correo: 'ana@veolia.com', pass: 'secreta', idSistema: -1, segundoFactorToken: 'prueba-codigo' });
+    expect(JSON.parse(localStorage.getItem('sistema')!)).toEqual(OPCION_SUPERADMIN);
     expect(router.navigate).toHaveBeenCalledTimes(1);
     expect(router.navigate).toHaveBeenCalledWith(['/panel']);
+  });
+
+  it('lets a superadmin pick the "Superadministrador" option by its number', () => {
+    const { component, authService } = enSistemasSuperAdmin();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: '3' }));
+    expect(component.idSistema).toBe(-1);
+    expect(authService.login).toHaveBeenCalledWith(expect.objectContaining({ idSistema: -1 }));
+  });
+
+  it('sends a superadmin who picks a normal system to "/", like any user', () => {
+    const { component, router } = enSistemasSuperAdmin();
+    component.selectSistema(1);
+    expect(router.navigate).toHaveBeenCalledTimes(1);
+    expect(router.navigate).toHaveBeenCalledWith(['/']);
   });
 
   it('keeps sending everyone else to "/" (esSuperAdmin false or missing)', () => {

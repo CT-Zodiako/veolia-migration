@@ -271,6 +271,16 @@ kbd {
   color: var(--color-text-primary);
 }
 
+/* superadmin-multisistema S4: the "Superadministrador" option is set apart from the normal systems. */
+.system-option-superadmin {
+  border-style: dashed;
+}
+
+.system-option-superadmin .system-option-name .pi-shield {
+  margin-right: 6px;
+  color: var(--color-brand-strong);
+}
+
 .system-option-state {
   font-size: 14px;
   color: var(--color-text-secondary);

@@ -5,7 +5,7 @@ import { Observable, finalize } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { CommonPrimeNgModules } from '../../../shared/primeng-imports';
-import { AuthService, Sistema, ValidacionCredenciales } from '../../../services/auth.service';
+import { AuthService, Sistema, ValidacionCredenciales, esOpcionSuperAdmin } from '../../../services/auth.service';
 import {
   PasoSegundoFactor, SegundoFactorActivado, SegundoFactorComprobante, SegundoFactorError, SegundoFactorService
 } from '../../../services/segundo-factor.service';
@@ -35,6 +35,8 @@ export class LoginComponent implements OnDestroy {
   password = '';
   idSistema: number | null = null;
   sistemas: Sistema[] = [];
+  /** superadmin-multisistema S4: the "Superadministrador" option is shown apart from the normal systems. */
+  readonly esOpcionSuperAdmin = esOpcionSuperAdmin;
   error = '';
   loading = false;
   validating = false;
@@ -677,8 +679,10 @@ export class LoginComponent implements OnDestroy {
           localStorage.setItem('jwtOken', response.auth_token);
           localStorage.setItem('usuario', JSON.stringify(response.usuario));
           localStorage.setItem('sistema', JSON.stringify(response.sistema));
-          // T8 (S6): the superadmin profile is exclusive, so it lands on its Panel instead of Inicio.
-          this.router.navigate([response.usuario?.esSuperAdmin === true ? RUTA_INICIO_SUPERADMIN : '/']);
+          // T8 (S6) by mode (superadmin-multisistema S4): the "Superadministrador" option lands on its Panel; a
+          // normal system lands on Inicio, a superadmin's included.
+          const modoSuperAdmin = response.usuario?.esSuperAdmin === true && esOpcionSuperAdmin(response.sistema);
+          this.router.navigate([modoSuperAdmin ? RUTA_INICIO_SUPERADMIN : '/']);
         } else {
           this.error = response.message || 'Error en login';
         }

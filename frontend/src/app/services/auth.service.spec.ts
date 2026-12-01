@@ -92,6 +92,73 @@ describe('AuthService superadmin flag', () => {
   });
 });
 
+// odd/tasks/superadmin-multisistema.md T4 (S4): a superadmin picks either the "Superadministrador" option (SIST_ID -1,
+// esModoSuperAdmin) or one of their normal systems; the session is in superadmin mode only in the first case.
+describe('AuthService superadmin mode (superadmin-multisistema S4)', () => {
+  const base = `${environment.apiBaseUrl}/api/v1/auth`;
+  const OPCION_SUPERADMIN = { SIST_ID: -1, SIST_NOMBRE: 'Superadministrador', esModoSuperAdmin: true };
+
+  function setup() {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    return { service: TestBed.inject(AuthService), backend: TestBed.inject(HttpTestingController) };
+  }
+
+  function login(usuario: object, sistema: object) {
+    localStorage.clear();
+    const ctx = setup();
+    ctx.service.login({ correo: 'ana@veolia.com', pass: 'x', idSistema: (sistema as { SIST_ID: number }).SIST_ID }).subscribe();
+    ctx.backend.expectOne(`${base}/login`).flush({ status: 200, message: 'OK', usuario, auth_token: 'token', sistema });
+    return ctx;
+  }
+
+  afterEach(() => localStorage.clear());
+
+  it('is in superadmin mode after a superadmin logs into the "Superadministrador" option', () => {
+    expect(login({ SISU_ID: 9, esSuperAdmin: true }, OPCION_SUPERADMIN).service.isModoSuperAdmin()).toBe(true);
+  });
+
+  it('is not in superadmin mode when a superadmin logs into a normal system', () => {
+    const { service } = login({ SISU_ID: 9, esSuperAdmin: true }, { SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' });
+    expect(service.isSuperAdmin()).toBe(true);
+    expect(service.isModoSuperAdmin()).toBe(false);
+  });
+
+  it('recognises the option by its reserved id when the flag is missing', () => {
+    expect(login({ SISU_ID: 9, esSuperAdmin: true }, { SIST_ID: -1, SIST_NOMBRE: 'Superadministrador' }).service.isModoSuperAdmin()).toBe(true);
+  });
+
+  it('reads the mode from the stored session after a reload', () => {
+    localStorage.setItem('usuario', JSON.stringify({ SISU_ID: 9, esSuperAdmin: true }));
+    localStorage.setItem('sistema', JSON.stringify(OPCION_SUPERADMIN));
+    expect(setup().service.isModoSuperAdmin()).toBe(true);
+    TestBed.resetTestingModule();
+    localStorage.setItem('sistema', JSON.stringify({ SIST_ID: 3, SIST_NOMBRE: 'SUI853' }));
+    expect(setup().service.isModoSuperAdmin()).toBe(false);
+  });
+
+  it('follows a system switch into and out of the "Superadministrador" option', () => {
+    const { service, backend } = login({ SISU_ID: 9, esSuperAdmin: true }, { SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' });
+    service.switchSistema(-1).subscribe();
+    backend.expectOne(`${base}/switchSistema`).flush({ status: 200, message: 'OK', auth_token: 'token-sa', sistema: OPCION_SUPERADMIN });
+    expect(service.isModoSuperAdmin()).toBe(true);
+    service.switchSistema(1).subscribe();
+    backend.expectOne(`${base}/switchSistema`).flush({ status: 200, message: 'OK', auth_token: 'token-n', sistema: { SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' } });
+    expect(service.isModoSuperAdmin()).toBe(false);
+  });
+
+  // T4b (L16) kept: a superadmin who revokes their own profile leaves superadmin mode at once.
+  it('leaves superadmin mode when the session drops the superadmin flag', () => {
+    const { service } = login({ SISU_ID: 9, esSuperAdmin: true }, OPCION_SUPERADMIN);
+    service.quitarSuperAdminDeSesion();
+    expect(service.isModoSuperAdmin()).toBe(false);
+  });
+
+  it('is not in superadmin mode without a session', () => {
+    localStorage.clear();
+    expect(setup().service.isModoSuperAdmin()).toBe(false);
+  });
+});
+
 // odd/tasks/doble-factor.md T6 over the T4 contract (L14): validate-credentials answers {sistemas, segundoFactor}
 // and POST login carries the second-factor proof; its 401 SEGUNDO_FACTOR_REQUERIDO reaches the login screen with
 // the body (no toast, no session end) so the screen shows the server message.

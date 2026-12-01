@@ -51,12 +51,19 @@ const ARTICULOS_PERFILES: ArticuloDocumentacion[] = [
   { categoria: 'Preguntas frecuentes', titulo: '¿Qué hago si perdí el celular?', contenido: 'Usá un código de recuperación.', audiencia: 'todos' }
 ];
 
-/** Sesión como la deja el login: `usuario` en localStorage (AuthService.isSuperAdmin la lee). */
-async function setup(url = '/documentacion', opciones: { superAdmin?: boolean; articulos?: ArticuloDocumentacion[] } = {}) {
+/** Sesión como la deja el login: `usuario` y `sistema` en localStorage (AuthService.isModoSuperAdmin los lee).
+ *  superadmin-multisistema S4: `superAdmin: true` entra con la opción "Superadministrador" salvo `enSistemaNormal`. */
+async function setup(
+  url = '/documentacion',
+  opciones: { superAdmin?: boolean; enSistemaNormal?: boolean; articulos?: ArticuloDocumentacion[] } = {}
+) {
   TestBed.resetTestingModule();
   localStorage.clear();
   if (opciones.superAdmin !== undefined) {
     localStorage.setItem('usuario', JSON.stringify({ SISU_ID: 7, esSuperAdmin: opciones.superAdmin }));
+    localStorage.setItem('sistema', JSON.stringify(opciones.superAdmin && !opciones.enSistemaNormal
+      ? { SIST_ID: -1, SIST_NOMBRE: 'Superadministrador', esModoSuperAdmin: true }
+      : { SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }));
   }
   TestBed.configureTestingModule({
     providers: [
@@ -234,6 +241,14 @@ describe('DocumentacionPageComponent por perfil (RT-5, S6)', () => {
 
     const directo = await setup('/documentacion?articulo=consultar-los-logs-de-acceso', { superAdmin: false, articulos: ARTICULOS_PERFILES });
     expect(directo.el.querySelector('.doc-articulo')).toBeNull();
+  });
+
+  // superadmin-multisistema S4: in a normal system a superadmin reads that system's help, like any user.
+  it('shows a superadmin working in a normal system the normal help, without the Superadministrador section', async () => {
+    const { el } = await setup('/documentacion', { superAdmin: true, enSistemaNormal: true, articulos: ARTICULOS_PERFILES });
+    expect(modulos(el)).toEqual(['Primeros pasos', 'Seguridad', 'Configuración']);
+    expect(faq(el)).toEqual(['¿Cómo recupero mi contraseña?', '¿Qué hago si perdí el celular?']);
+    expect(Array.from(el.querySelectorAll('.doc-populares button')).map(text)).not.toEqual([...BUSQUEDAS_POPULARES_SUPERADMIN]);
   });
 
   it('makes no backend call (static content), also for a superadmin', async () => {

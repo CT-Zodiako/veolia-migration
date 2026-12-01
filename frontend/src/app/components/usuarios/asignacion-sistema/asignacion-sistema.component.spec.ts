@@ -24,9 +24,9 @@ const CATALOG = [
   { id: 10001, label: 'Comercial', parentId: null, sistemaId: 3, sistemaNombre: 'SUI853' }
 ];
 
-function setup(opts: { countsFail?: boolean } = {}) {
+function setup(opts: { countsFail?: boolean; users?: object[] } = {}) {
   const authService = {
-    getAllUsers: vi.fn(() => of(USERS)),
+    getAllUsers: vi.fn(() => of(opts.users ?? USERS)),
     getSistemasPorUsuario: vi.fn((correo: string) =>
       of({ sisuId: correo === 'ana@veolia.com' ? 7 : 8, asignados: ASIGNADOS, sinAsignar: SIN_ASIGNAR })),
     asignarSistema: vi.fn(() => of({})),
@@ -226,6 +226,21 @@ describe('AsignacionSistemaComponent (legacy components/usuarios/AsignacionSiste
     expect(sisuId).toBe(7);
     expect([...asignados].sort()).toEqual([1, 3]);
     expect(noAsignados).toEqual([2]);
+  });
+
+  // odd/tasks/superadmin-multisistema.md T4 (S5, "Admins y superadmins"): a superadmin account (row marked
+  // SISU_PROTEGIDO for an admin) gets its systems assigned like any user; the API allows it since T3 (31f13f2).
+  it('assigns systems to a superadmin account (protected row) like to any user', () => {
+    const ctx = setup({ users: [{ ...USERS[0], SISU_PROTEGIDO: 1 }, USERS[1]] });
+    selectAna(ctx);
+    toggle(ctx, 'SUI853');
+    expect(switchDe(ctx.el, 'SUI853').disabled).toBe(false);
+    botonGuardar(ctx.el).click();
+    ctx.render();
+    expect(ctx.authService.asignarSistema).toHaveBeenCalledTimes(1);
+    const [sisuId, asignados] = ctx.authService.asignarSistema.mock.calls[0] as unknown as [number, number[], number[]];
+    expect(sisuId).toBe(7);
+    expect([...asignados].sort()).toEqual([1, 2, 3]);
   });
 
   // Legacy AsignacionSistema.vue:60,69: nothing is sent before a user is loaded.

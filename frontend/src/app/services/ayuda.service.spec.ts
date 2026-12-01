@@ -7,6 +7,8 @@ import { ArticuloDocumentacion, DOCUMENTACION_ARTICULOS } from './documentacion'
 
 // RT-5 + seguridad.md S6 (perfil exclusivo): the documentation a session sees depends on its profile.
 // Sin audiencia = usuarios del sistema normal; 'todos' = cualquier sesión; 'superadmin' = solo superadministradores.
+// odd/tasks/superadmin-multisistema.md T4 (S4): keyed on the session mode — a superadmin working in a normal system
+// reads the normal help, like any user there.
 
 const ARTICULOS: ArticuloDocumentacion[] = [
   { categoria: 'Primeros pasos', titulo: 'Ingresar al sistema', contenido: 'a' },
@@ -16,13 +18,13 @@ const ARTICULOS: ArticuloDocumentacion[] = [
   { categoria: 'Preguntas frecuentes', titulo: '¿Qué hago si perdí el celular?', contenido: 'e', audiencia: 'todos' }
 ];
 
-function crear(esSuperAdmin: { valor: boolean }) {
+function crear(modoSuperAdmin: { valor: boolean }, esSuperAdmin = modoSuperAdmin.valor) {
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]),
       { provide: DOCUMENTACION_ARTICULOS, useValue: ARTICULOS },
       { provide: NotificationService, useValue: { info: vi.fn() } },
-      { provide: AuthService, useValue: { isSuperAdmin: vi.fn(() => esSuperAdmin.valor) } }
+      { provide: AuthService, useValue: { isSuperAdmin: vi.fn(() => esSuperAdmin), isModoSuperAdmin: vi.fn(() => modoSuperAdmin.valor) } }
     ]
   });
   return TestBed.inject(AyudaService);
@@ -51,6 +53,17 @@ describe('AyudaService: documentación por perfil', () => {
       '¿Qué hago si perdí el celular?'
     ]);
     expect(servicio.capitulosDocumentacion.map(c => c.categoria)).toEqual(['Primeros pasos', 'Seguridad', 'Preguntas frecuentes']);
+  });
+
+  it('gives a superadmin working in a normal system the normal articles, without the Superadministrador ones', () => {
+    const servicio = crear({ valor: false }, true);
+    expect(titulos(servicio.articulosDocumentacion)).toEqual([
+      'Ingresar al sistema',
+      'Activar el doble factor',
+      '¿Cómo recupero mi contraseña?',
+      '¿Qué hago si perdí el celular?'
+    ]);
+    expect(servicio.esPerfilSuperAdmin()).toBe(false);
   });
 
   it('follows a profile change in the same session (e.g. own superadmin revocation)', () => {

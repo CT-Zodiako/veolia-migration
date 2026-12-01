@@ -25,10 +25,11 @@ export const RUTAS_SUPERADMIN: ReadonlySet<string> = new Set([
 
 /**
  * odd/tasks/seguridad.md T8, S6 (user, verbatim): "los super admin solo ven tod la parte suepr admin no peuden ve
- * nada mas dle sitema"; "Menú + API: perfil exclusivo de verdad". Applied as canActivateChild on the authenticated
- * shell, so a superadmin typing any other URL (Inicio, /usuarios, /suministros/..., unknown paths via '**') lands
- * on /panel. Non-superadmins pass unchanged. Only a UI gate: the API answers 403 to a superadmin on every other
- * endpoint.
+ * nada mas dle sitema"; "Menú + API: perfil exclusivo de verdad". Narrowed by odd/tasks/superadmin-multisistema.md
+ * T4 (S4, "cada uno separado"): only a session in superadmin mode (the "Superadministrador" option) is exclusive.
+ * Applied as canActivateChild on the authenticated shell, so in that mode any other URL (Inicio, /usuarios,
+ * /suministros/..., unknown paths via '**') lands on /panel. Any session in a normal system, a superadmin's
+ * included, passes unchanged. Only a UI gate: the API enforces the mode from the session token.
  */
 @Injectable({ providedIn: 'root' })
 export class SuperAdminExclusivoGuard implements CanActivateChild {
@@ -36,7 +37,7 @@ export class SuperAdminExclusivoGuard implements CanActivateChild {
   private readonly router = inject(Router);
 
   canActivateChild(childRoute: ActivatedRouteSnapshot): boolean | UrlTree {
-    if (!this.authService.isSuperAdmin() || RUTAS_SUPERADMIN.has(childRoute.routeConfig?.path ?? '')) {
+    if (!this.authService.isModoSuperAdmin() || RUTAS_SUPERADMIN.has(childRoute.routeConfig?.path ?? '')) {
       return true;
     }
     return this.router.parseUrl(RUTA_INICIO_SUPERADMIN);

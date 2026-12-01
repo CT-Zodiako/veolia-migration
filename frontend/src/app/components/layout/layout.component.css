@@ -451,7 +451,9 @@
 }
 
 .sistema-dropdown-item {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   width: 100%;
   padding: 12px 16px;
   border: none;
@@ -462,6 +464,15 @@
   color: var(--color-text-body);
   cursor: pointer;
   transition: all 0.2s ease;
+}
+
+/* superadmin-multisistema S4: the "Superadministrador" option (listed last) is set apart from the normal systems. */
+.sistema-dropdown-item-superadmin {
+  border-top: 1px solid var(--color-border-soft);
+}
+
+.sistema-dropdown-item-superadmin .pi-shield {
+  color: var(--color-brand-strong);
 }
 
 .sistema-dropdown-item:hover {

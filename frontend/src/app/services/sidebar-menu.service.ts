@@ -161,8 +161,8 @@ export class SidebarMenuService {
   ];
 
   /**
-   * F6 (RF-F6-1, RF-F6-8; odd/tasks/seguridad.md S1): superadmin options come from the session flag
-   * (AuthService.isSuperAdmin), never from AUGE_MENU, so no menu assignment can show them. The id is
+   * F6 (RF-F6-1, RF-F6-8; odd/tasks/seguridad.md S1): superadmin options come from the session
+   * (superadmin mode, AuthService.isModoSuperAdmin), never from AUGE_MENU, so no menu assignment can show them. The id is
    * negative so it never collides with an AUGE_MENU id. T4 (S4): Auditoría (F5) and the grant screen (RF-F6-3).
    * superadmin-panel S1: "Panel" (usage dashboard) is the first entry, the landing page of the section.
    * T9 (S2, S6): "Módulo de Seguridad" (password policy, /seguridad) moved here from Configuración (AUGE_MENU 205).
@@ -190,12 +190,13 @@ export class SidebarMenuService {
   }
 
   /**
-   * odd/tasks/seguridad.md T8, S6 (supersedes the S5 "flag on top of normal permissions" default): the superadmin
-   * profile is exclusive, so a superadmin sees only the Superadministrador group, whatever AUGE_MENU groups the
-   * menu API returned. Everyone else sees their AUGE_MENU groups and no superadmin group.
+   * odd/tasks/seguridad.md T8, S6 by mode (odd/tasks/superadmin-multisistema.md S4, "cada uno separado"): superadmin
+   * mode (AuthService.isModoSuperAdmin) sees only the Superadministrador group, whatever AUGE_MENU groups the menu
+   * API returned. Any session in a normal system, a superadmin's included, sees its AUGE_MENU groups and no
+   * superadmin group.
    */
-  gruposVisibles(gruposMenu: MenuGroup[], esSuperAdmin: boolean): MenuGroup[] {
-    return esSuperAdmin ? this.gruposSuperAdmin(true) : [...gruposMenu];
+  gruposVisibles(gruposMenu: MenuGroup[], modoSuperAdmin: boolean): MenuGroup[] {
+    return modoSuperAdmin ? this.gruposSuperAdmin(true) : [...gruposMenu];
   }
 
   buildMenuGroups(menuTree: any[], permittedMenuIds: Set<number>): MenuGroup[] {
