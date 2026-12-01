@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { SuperadminPanelComponent } from './superadmin-panel.component';
 import { LogAccesoFila } from '../../services/logs-acceso.service';
 import {
@@ -363,6 +363,97 @@ describe('SuperadminPanelComponent', () => {
     expect(component.etiquetaEventoLista(fila('SEGUNDO_FACTOR_ACTIVADO'))).toBe('Doble factor activado');
     expect(component.etiquetaEventoLista(fila('BLOQUEO_SEGUNDO_FACTOR'))).toBe('Bloqueo por códigos fallidos');
     expect(component.etiquetaEventoLista(fila('EVENTO_NUEVO'))).toBe('Evento nuevo');
+  });
+
+  // "Actividad reciente" refreshes itself every 30 s while the page is visible, like "Conectados ahora".
+  describe('live recent activity', () => {
+    const S = 1000;
+    const MIN = 60 * S;
+    let visibilidad: DocumentVisibilityState = 'visible';
+    const cambiarVisibilidad = (estado: DocumentVisibilityState) => {
+      visibilidad = estado;
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+
+    beforeEach(() => {
+      visibilidad = 'visible';
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibilidad });
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(2026, 10, 26, 10, 42, 30));
+    });
+    afterEach(() => {
+      delete (document as unknown as Record<string, unknown>)['visibilityState'];
+    });
+
+    it('refreshes every 30 s with the chosen source, keeps the tab and ticks the relative times', () => {
+      let llamada = 0;
+      const { servicio, component, textos, boton, refrescar } = setup({
+        actividad: vi.fn(() => of(llamada++ < 2 ? actividad() : { ...actividad(), totalAccesos: 15, totalCambios: 3 }))
+      });
+      const avanzar = (ms: number) => {
+        vi.advanceTimersByTime(ms);
+        refrescar();
+      };
+      expect(textos('.act-list li')[0]).toContain('hace 10 min');
+      component.cambiarFuente('cambios');
+      component.irATab('usuarios');
+      refrescar();
+      expect(servicio.actividad).toHaveBeenCalledTimes(2);
+
+      avanzar(29 * S);
+      expect(servicio.actividad).toHaveBeenCalledTimes(2);
+      expect(textos('.act-list li')[0]).toContain('hace 10 min');
+      avanzar(1 * S);
+      expect(servicio.actividad).toHaveBeenCalledTimes(3);
+      expect(servicio.actividad).toHaveBeenLastCalledWith(SIETE_DIAS, 'cambios', 8);
+      expect(textos('.act-list li')[0]).toContain('hace 11 min');
+      expect(boton('Ver los 15 accesos')).toBeDefined();
+      expect(boton('Ver los 3 cambios')).toBeDefined();
+      expect(component.fuente()).toBe('cambios');
+      expect(component.tab()).toBe('usuarios');
+      // Only the activity: the rest of the panel is not reloaded.
+      expect(servicio.resumen).toHaveBeenCalledTimes(1);
+      expect(servicio.calendario).toHaveBeenCalledTimes(1);
+      expect(servicio.usuarios).toHaveBeenCalledTimes(1);
+    });
+
+    it('pauses while hidden, refreshes as soon as it is visible again and stops on destroy', () => {
+      const { servicio, fixture } = setup();
+      expect(servicio.actividad).toHaveBeenCalledTimes(1);
+
+      cambiarVisibilidad('hidden');
+      vi.advanceTimersByTime(5 * MIN);
+      expect(servicio.actividad).toHaveBeenCalledTimes(1);
+
+      cambiarVisibilidad('visible');
+      expect(servicio.actividad).toHaveBeenCalledTimes(2);
+      vi.advanceTimersByTime(29 * S);
+      expect(servicio.actividad).toHaveBeenCalledTimes(2);
+      vi.advanceTimersByTime(1 * S);
+      expect(servicio.actividad).toHaveBeenCalledTimes(3);
+
+      fixture.destroy();
+      vi.advanceTimersByTime(5 * MIN);
+      cambiarVisibilidad('hidden');
+      cambiarVisibilidad('visible');
+      expect(servicio.actividad).toHaveBeenCalledTimes(3);
+    });
+
+    it('does not start a refresh while the previous one is still pending', () => {
+      const pendiente = new Subject<PanelActividad>();
+      let llamada = 0;
+      const { servicio } = setup({ actividad: vi.fn(() => (llamada++ === 0 ? of(actividad()) : pendiente)) });
+
+      vi.advanceTimersByTime(30 * S);
+      expect(servicio.actividad).toHaveBeenCalledTimes(2);
+      vi.advanceTimersByTime(30 * S);
+      expect(servicio.actividad).toHaveBeenCalledTimes(2);
+
+      pendiente.next(actividad());
+      pendiente.complete();
+      vi.advanceTimersByTime(30 * S);
+      expect(servicio.actividad).toHaveBeenCalledTimes(3);
+    });
   });
 
   it('shows only the server denial for a non-superadmin (403)', () => {

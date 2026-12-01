@@ -65,6 +65,8 @@ export type PanelTab = 'uso' | 'sistemas' | 'usuarios' | 'accesos' | 'cambios';
 const LIMITE_ACTIVIDAD = 8;
 const LIMITE_USUARIOS = 6;
 const ESPERA_TEXTO_MS = 350;
+/** "Actividad reciente" refreshes every 30 s while the page is visible, like "Conectados ahora" (SONDEO_MS). */
+const SONDEO_ACTIVIDAD_MS = 30_000;
 
 /**
  * Superadmin usage dashboard "Panel" (odd/tasks/superadmin-panel.md T3, S1-S3, S5), from artboard
@@ -72,6 +74,8 @@ const ESPERA_TEXTO_MS = 350;
  * ranges; applied on change, no Consultar button), 4 cards, recent activity, and tabs Uso por día (53-week
  * heatmap, hours of the chosen day, failure reasons) / Sistemas / Usuarios / Lista de accesos / Cambios
  * auditados. Superadmin only (route guard + server 403). Read-only; password values are never shown.
+ * "Actividad reciente" (with the totals of its buttons) refreshes alone every 30 s while the page is visible, keeping
+ * the query and the chosen source; its relative times count from the server clock of the summary.
  */
 @Component({
   selector: 'app-superadmin-panel',
@@ -148,6 +152,11 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
   primeroCambios = 0;
   readonly tiposAuditoria = signal<Array<{ label: string; value: string }>>([{ label: 'Todos', value: '' }]);
 
+  /** Client clock for the relative times; it ticks with each activity refresh. */
+  private readonly ahora = signal(Date.now());
+  /** Server clock (`resumen.generado`) minus client clock when the summary arrived. */
+  private readonly desfase = signal(0);
+
   readonly cargando = signal(false);
   readonly errorCarga = signal(false);
   readonly accesoDenegado = signal('');
@@ -182,12 +191,28 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
   private cargadoTab: Partial<Record<PanelTab, string>> = {};
   private esperas = new Map<string, ReturnType<typeof setTimeout>>();
   private tiposCargados = false;
+  private sondeo: ReturnType<typeof setInterval> | null = null;
+
+  private readonly alCambiarVisibilidad = (): void => {
+    if (this.visible()) {
+      this.refrescarActividad();
+      this.programarSondeo();
+    } else {
+      this.pausarSondeo();
+    }
+  };
 
   ngOnInit(): void {
     this.aplicar();
+    document.addEventListener('visibilitychange', this.alCambiarVisibilidad);
+    if (this.visible()) {
+      this.programarSondeo();
+    }
   }
 
   ngOnDestroy(): void {
+    document.removeEventListener('visibilitychange', this.alCambiarVisibilidad);
+    this.pausarSondeo();
     this.subs.forEach((s) => s.unsubscribe());
     this.esperas.forEach((t) => clearTimeout(t));
   }
@@ -239,6 +264,10 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
     this.errorCarga.set(false);
     this.cargando.set(true);
     this.cargar('resumen', this.servicio.resumen(c), (r) => {
+      const t = Date.now();
+      const servidor = new Date(r.generado).getTime();
+      this.desfase.set(Number.isFinite(servidor) ? servidor - t : 0);
+      this.ahora.set(t);
       this.resumen.set(r);
       if (r.retencion) this.retencion.set(r.retencion);
       this.cargando.set(false);
@@ -269,6 +298,27 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
 
   private cargarActividad(): void {
     this.cargar('actividad', this.servicio.actividad(this.consulta(), this.fuente(), LIMITE_ACTIVIDAD), (r) => this.actividad.set(r));
+  }
+
+  /** Automatic refresh with the current query and source; skipped while the previous request is pending. */
+  private refrescarActividad(): void {
+    this.ahora.set(Date.now());
+    if (this.subs.get('actividad')?.closed === false) return;
+    this.cargarActividad();
+  }
+
+  private programarSondeo(): void {
+    this.pausarSondeo();
+    this.sondeo = setInterval(() => this.refrescarActividad(), SONDEO_ACTIVIDAD_MS);
+  }
+
+  private pausarSondeo(): void {
+    if (this.sondeo !== null) clearInterval(this.sondeo);
+    this.sondeo = null;
+  }
+
+  private visible(): boolean {
+    return document.visibilityState !== 'hidden';
   }
 
   // ---------- tabs ----------
@@ -587,7 +637,7 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
   }
 
   hace(fecha: string): string {
-    return hace(fecha, this.resumen()?.generado ?? this.ahoraLocal());
+    return hace(fecha, this.horaLocal(new Date(this.ahora() + this.desfase())));
   }
 
   tituloFecha(fecha: string): string {
@@ -644,7 +694,10 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
   }
 
   private ahoraLocal(): string {
-    const d = new Date();
+    return this.horaLocal(new Date());
+  }
+
+  private horaLocal(d: Date): string {
     return `${aIso(d)}T${dos(d.getHours())}:${dos(d.getMinutes())}:${dos(d.getSeconds())}`;
   }
 }
