@@ -1,4 +1,4 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, ElementRef, HostListener, ViewChild, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { CommonPrimeNgModules } from '../../../shared/primeng-imports';
@@ -13,9 +13,12 @@ import { AuthState } from '../../../state';
   styleUrls: ['./profile.component.css']
 })
 export class ProfileComponent {
-  showDropdown = false;
+  // A signal, so closing the menu from a document listener or code re-renders under zoneless change detection.
+  readonly showDropdown = signal(false);
+  @ViewChild('trigger') private trigger?: ElementRef<HTMLButtonElement>;
 
   // Inyección moderna
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly authService = inject(AuthService);
   private readonly authState = inject(AuthState);
   private readonly router = inject(Router);
@@ -27,7 +30,22 @@ export class ProfileComponent {
   readonly inicial = computed(() => this.nombre().charAt(0).toUpperCase());
 
   toggleDropdown(): void {
-    this.showDropdown = !this.showDropdown;
+    this.showDropdown.update((abierto) => !abierto);
+  }
+
+  // A click anywhere outside the menu closes it; clicks on its button or panel keep their own handling.
+  @HostListener('document:click', ['$event'])
+  cerrarAlHacerClicFuera(event: MouseEvent): void {
+    if (this.showDropdown() && !this.host.nativeElement.contains(event.target as Node)) {
+      this.showDropdown.set(false);
+    }
+  }
+
+  @HostListener('document:keydown.escape')
+  cerrarConEscape(): void {
+    if (!this.showDropdown()) return;
+    this.showDropdown.set(false);
+    this.trigger?.nativeElement.focus();
   }
 
   logout(): void {
@@ -51,7 +69,7 @@ export class ProfileComponent {
   }
 
   goToChangePass(): void {
-    this.showDropdown = false;
+    this.showDropdown.set(false);
     this.router.navigate(['/cambiar-clave']);
   }
 }

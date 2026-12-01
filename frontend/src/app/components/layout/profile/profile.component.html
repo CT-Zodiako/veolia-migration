@@ -1,11 +1,11 @@
 <div class="profile-container">
-  <button type="button" class="profile-button" (click)="toggleDropdown()">
+  <button #trigger type="button" class="profile-button" (click)="toggleDropdown()">
     <span class="profile-avatar">{{ inicial() }}</span>
     <span class="profile-name">{{ nombre() }}</span>
     <i class="pi pi-angle-down profile-chevron"></i>
   </button>
 
-  <div *ngIf="showDropdown" class="profile-dropdown">
+  <div *ngIf="showDropdown()" class="profile-dropdown">
     <div class="dropdown-header">
       <div class="name">{{ user()?.SISU_NOMBRE }} {{ user()?.SISU_APELLIDO }}</div>
       <div class="email">{{ user()?.SISU_CORREO }}</div>

@@ -1,3 +1,4 @@
+import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { of, throwError } from 'rxjs';
@@ -16,6 +17,8 @@ function setup(logout = vi.fn(() => of({}))) {
   TestBed.configureTestingModule({
     imports: [ProfileComponent],
     providers: [
+      // The app is zoneless (main.ts): render the profile menu the same way.
+      provideZonelessChangeDetection(),
       { provide: AuthService, useValue: authService },
       { provide: Router, useValue: router }
     ]
@@ -69,7 +72,41 @@ describe('ProfileComponent (legacy components/layout/AppProfile.vue)', () => {
     component.toggleDropdown();
     component.goToChangePass();
     expect(router.navigate).toHaveBeenCalledWith(['/cambiar-clave']);
-    expect(component.showDropdown).toBe(false);
+    expect(component.showDropdown()).toBe(false);
+  });
+
+  // User: "arregla esto cuando doy clic en otor lado no se cierra": the user menu closes on a click anywhere
+  // outside it and on Escape, but not on a click inside its own panel.
+  async function abrirMenu() {
+    const r = setup();
+    r.fixture.autoDetectChanges();
+    const trigger = r.el.querySelector('.profile-button') as HTMLButtonElement;
+    trigger.click();
+    await r.fixture.whenStable();
+    expect(r.el.querySelector('.profile-dropdown')).not.toBeNull();
+    return { ...r, trigger };
+  }
+
+  it('closes the user menu on a click anywhere outside it', async () => {
+    const { fixture, el } = await abrirMenu();
+    document.body.click();
+    await fixture.whenStable();
+    expect(el.querySelector('.profile-dropdown')).toBeNull();
+  });
+
+  it('keeps the user menu open on a click inside it', async () => {
+    const { fixture, el } = await abrirMenu();
+    (el.querySelector('.dropdown-header') as HTMLElement).click();
+    await fixture.whenStable();
+    expect(el.querySelector('.profile-dropdown')).not.toBeNull();
+  });
+
+  it('closes the user menu on Escape and returns focus to its button', async () => {
+    const { fixture, el, trigger } = await abrirMenu();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await fixture.whenStable();
+    expect(el.querySelector('.profile-dropdown')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
   });
 
   // Legacy AppProfile.vue:17,23: menu labels "Cambiar Clave" and "Salir".

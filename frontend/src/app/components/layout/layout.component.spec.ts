@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { Subject, of, throwError } from 'rxjs';
@@ -347,6 +347,8 @@ describe('LayoutComponent shell (rendered)', () => {
     TestBed.configureTestingModule({
       imports: [LayoutComponent],
       providers: [
+        // The app is zoneless (main.ts): render the shell the same way.
+        provideZonelessChangeDetection(),
         provideRouter([{ path: '**', component: BlankPageComponent }]),
         MessageService,
         {
@@ -452,6 +454,46 @@ describe('LayoutComponent shell (rendered)', () => {
     expect(normal.classList.contains('sistema-dropdown-item-superadmin')).toBe(false);
     expect(superAdmin.querySelector('.pi-shield')).not.toBeNull();
     expect(superAdmin.classList.contains('sistema-dropdown-item-superadmin')).toBe(true);
+  });
+
+  // User: "arregla esto cuando doy clic en otor lado no se cierra": the system selector closes on a click
+  // anywhere outside it and on Escape, but not on a click inside its own panel.
+  const DOS_SISTEMAS = [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }, { SIST_ID: 3, SIST_NOMBRE: 'SUI853' }];
+
+  async function abrirSelectorSistema() {
+    const r = await render('/', false, DOS_SISTEMAS);
+    r.fixture.autoDetectChanges();
+    const trigger = r.el.querySelector('.sistema-switch-button') as HTMLButtonElement;
+    trigger.click();
+    await r.fixture.whenStable();
+    expect(r.el.querySelector('.sistema-dropdown')).not.toBeNull();
+    return { ...r, trigger };
+  }
+
+  it('closes the system selector on a click anywhere outside it', async () => {
+    const { fixture, el } = await abrirSelectorSistema();
+    document.body.click();
+    await fixture.whenStable();
+    expect(el.querySelector('.sistema-dropdown')).toBeNull();
+  });
+
+  it('keeps the system selector open on a click inside it until a system is chosen', async () => {
+    const { fixture, el } = await abrirSelectorSistema();
+    (el.querySelector('.sistema-dropdown') as HTMLElement).click();
+    await fixture.whenStable();
+    expect(el.querySelector('.sistema-dropdown')).not.toBeNull();
+    (el.querySelectorAll('.sistema-dropdown-item')[1] as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(TestBed.inject(AuthService).switchSistema).toHaveBeenCalledWith(3);
+    expect(el.querySelector('.sistema-dropdown')).toBeNull();
+  });
+
+  it('closes the system selector on Escape and returns focus to its button', async () => {
+    const { fixture, el, trigger } = await abrirSelectorSistema();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await fixture.whenStable();
+    expect(el.querySelector('.sistema-dropdown')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
   });
 
   it('marks the current "Control" option in the selector button with a shield', async () => {

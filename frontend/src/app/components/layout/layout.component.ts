@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit, ChangeDetectorRef, inject } from '@angular/core';
+import { Component, ElementRef, HostListener, OnDestroy, OnInit, ChangeDetectorRef, ViewChild, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterModule } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -42,7 +42,10 @@ export class LayoutComponent implements OnInit, OnDestroy {
   sistemasDisponibles: Sistema[] = [];
   sistemaSeleccionadoId: number | null = null;
   cambiandoSistema = false;
-  showSistemaDropdown = false;
+  // A signal, so closing the selector from a document listener or code re-renders under zoneless change detection.
+  readonly showSistemaDropdown = signal(false);
+  @ViewChild('sistemaSwitch') private sistemaSwitch?: ElementRef<HTMLElement>;
+  @ViewChild('sistemaTrigger') private sistemaTrigger?: ElementRef<HTMLButtonElement>;
 
   constructor(
     private authService: AuthService,
@@ -143,6 +146,21 @@ export class LayoutComponent implements OnInit, OnDestroy {
         this.cdr.detectChanges();
       }
     });
+  }
+
+  // A click anywhere outside the system selector closes it; clicks on its button or panel keep their own handling.
+  @HostListener('document:click', ['$event'])
+  cerrarSelectorAlHacerClicFuera(event: MouseEvent): void {
+    if (this.showSistemaDropdown() && !this.sistemaSwitch?.nativeElement.contains(event.target as Node)) {
+      this.showSistemaDropdown.set(false);
+    }
+  }
+
+  @HostListener('document:keydown.escape')
+  cerrarSelectorConEscape(): void {
+    if (!this.showSistemaDropdown()) return;
+    this.showSistemaDropdown.set(false);
+    this.sistemaTrigger?.nativeElement.focus();
   }
 
   toggleSidebar(): void {
