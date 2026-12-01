@@ -541,6 +541,76 @@ describe('SuperAdminPerfilComponent', () => {
       expect(el.querySelector('.error-message')?.textContent?.trim()).toBe(mensaje);
     });
   });
+
+  // ---------- KPI cards: counts of the whole list (not the table filters), computed client-side ----------
+
+  describe('KPI cards', () => {
+    // 6 users: 4 active (1, 2, 4, 6), 2 inactive; superadmins 1, 2 (active) and 3 (inactive); second factor required on
+    // 1 (enrolled), 2 (pending) and 4 (not enrolled); not required on 3 and 6 (6 is enrolled anyway); 5 unknown (no flag).
+    const KPI: UsuarioPerfil[] = [
+      { sisuId: 1, nombre: 'Ana', apellido: 'Uno', correo: 'ana@veolia.com', activo: true, superAdmin: true, segundoFactor: 'ACTIVO', segundoFactorActivoDesde: '2026-11-18T10:00:00', dobleFactor: true },
+      { sisuId: 2, nombre: 'Beto', apellido: 'Dos', correo: 'beto@veolia.com', activo: true, superAdmin: true, segundoFactor: 'PENDIENTE', segundoFactorActivoDesde: null, dobleFactor: true },
+      { sisuId: 3, nombre: 'Caro', apellido: 'Tres', correo: 'caro@veolia.com', activo: false, superAdmin: true, segundoFactor: 'SIN_ENROLAR', segundoFactorActivoDesde: null, dobleFactor: false },
+      { sisuId: 4, nombre: 'Dani', apellido: 'Cuatro', correo: 'dani@veolia.com', activo: true, superAdmin: false, segundoFactor: 'SIN_ENROLAR', segundoFactorActivoDesde: null, dobleFactor: true },
+      { sisuId: 5, nombre: 'Eva', apellido: 'Cinco', correo: 'eva@veolia.com', activo: false, superAdmin: false, segundoFactor: 'ACTIVO', segundoFactorActivoDesde: '2026-11-19T09:00:00' },
+      { sisuId: 6, nombre: 'Fede', apellido: 'Seis', correo: 'fede@veolia.com', activo: true, superAdmin: false, segundoFactor: 'ACTIVO', segundoFactorActivoDesde: '2026-11-20T09:00:00', dobleFactor: false }
+    ];
+
+    const tarjetas = (el: HTMLElement) => Array.from(el.querySelectorAll('.kpi-cards article')).map((a) => ({
+      label: a.querySelector('.kpi-label')?.textContent?.replace(/\s+/g, ' ').trim(),
+      value: a.querySelector('.kpi-value')?.textContent?.trim(),
+      foot: a.querySelector('.kpi-foot')?.textContent?.replace(/\s+/g, ' ').trim()
+    }));
+
+    const ESPERADAS = [
+      { label: 'Usuarios', value: '6', foot: 'Totales de todos los usuarios; los filtros solo afectan a la tabla.' },
+      { label: 'Activos', value: '4', foot: 'Inactivos: 2' },
+      { label: 'Superadministradores activos', value: '2', foot: 'Con el perfil, incluidos inactivos: 3' },
+      { label: 'Doble factor exigido', value: '3', foot: 'Enrolados: 1 · No exigido: 2 · Sin dato: 1' }
+    ];
+
+    it('shows the totals, active/inactive, active superadmins and the required second factor with its enrolment', () => {
+      const { el } = setup({ listar: vi.fn(() => of(KPI.map((u) => ({ ...u })))) });
+
+      expect(tarjetas(el)).toEqual(ESPERADAS);
+    });
+
+    // A row without `dobleFactor` is unknown: counted as "Sin dato", never as "No exigido" nor as required.
+    it('counts an unknown dobleFactor as unknown and hides that count when every flag is known', () => {
+      const { el } = setup({ listar: vi.fn(() => of(KPI.filter((u) => u.sisuId !== 5).map((u) => ({ ...u })))) });
+
+      expect(tarjetas(el)[3]).toEqual({ label: 'Doble factor exigido', value: '3', foot: 'Enrolados: 1 · No exigido: 2' });
+    });
+
+    it('reflects the whole list, not the table filters', () => {
+      const { fixture, component, el, filas } = setup({ listar: vi.fn(() => of(KPI.map((u) => ({ ...u })))) });
+
+      component.nombreFilter = 'ana';
+      fixture.detectChanges();
+
+      expect(filas()).toHaveLength(1);
+      expect(tarjetas(el)).toEqual(ESPERADAS);
+    });
+
+    it('updates after an action reloads the list', () => {
+      const listar = vi.fn(() => of(KPI.map((u) => ({ ...u }))));
+      const { fixture, component, el, perfil } = setup({ listar });
+      listar.mockImplementation(() => of(KPI.map((u) => ({ ...u, dobleFactor: u.sisuId === 6 ? true : u.dobleFactor }))));
+
+      component.cambiarDobleFactor(KPI[5]);
+      fixture.detectChanges();
+
+      expect(perfil.activarDobleFactor).toHaveBeenCalledWith(6);
+      expect(tarjetas(el)[3]).toEqual({ label: 'Doble factor exigido', value: '4', foot: 'Enrolados: 2 · No exigido: 1 · Sin dato: 1' });
+    });
+
+    it('shows no counts until the list has loaded, nor when it could not be loaded', () => {
+      const { el } = setup({ listar: vi.fn(() => throwError(() => ({ status: 500 }))) });
+
+      expect(tarjetas(el).map((t) => t.value)).toEqual(['—', '—', '—', '—']);
+      expect(tarjetas(el).every((t) => t.foot === undefined)).toBe(true);
+    });
+  });
 });
 
 // odd/tasks/roles-prevalecen.md L11 follow-up: the app is zoneless (main.ts has no provideZoneChangeDetection). A state
@@ -592,9 +662,13 @@ describe('SuperAdminPerfilComponent confirmed changes in a zoneless app (roles-p
     await fixture.whenStable();
     expect(textos('.success-message')).toEqual(['Perfil de superadministrador otorgado']);
 
+    expect(textos('.kpi-cards article:nth-child(3) .kpi-value')).toEqual(['1']);
+
     listarDespues$.next(USUARIOS.map((u) => ({ ...u, superAdmin: u.superAdmin || u.sisuId === 44 })));
     listarDespues$.complete();
     await fixture.whenStable();
     expect(textos('tbody tr .perfil')).toEqual(['Sí', 'Sí', 'No']);
+    // KPI cards follow the reloaded list without a manual detectChanges.
+    expect(textos('.kpi-cards article:nth-child(3) .kpi-value')).toEqual(['2']);
   });
 });

@@ -58,6 +58,87 @@
   display: inline-flex;
 }
 
+/* KPI cards: same look as the superadmin Panel (superadmin-panel.component.css .kpi-*). */
+.kpi-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+  margin-bottom: 20px;
+}
+
+.kpi-cards > article {
+  transition: opacity 0.15s;
+}
+
+.kpi-cards.cargando > article {
+  opacity: 0.6;
+}
+
+.kpi-cards > .card-section {
+  margin-bottom: 0;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+}
+
+.kpi-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-body);
+}
+
+.kpi-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: var(--color-bg-soft);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-primary);
+  font-size: 14px;
+}
+
+.kpi-value {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+  margin: 8px 0 2px;
+}
+
+.kpi-foot {
+  font-size: 12px;
+  color: var(--color-text-body);
+  margin-top: 8px;
+}
+
+.kpi-foot b {
+  color: var(--color-text-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kpi-cards > article {
+    transition: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .kpi-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .kpi-cards {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* T8b password reset dialog */
 .dialogo-clave .form-group {
   display: flex;

@@ -18,6 +18,21 @@ const MOTIVO_PROPIA_CUENTA = 'No puede restablecer su propio doble factor: pída
 const MOTIVO_NO_DISPONIBLE = 'Estado del doble factor no disponible';
 // odd/tasks/doble-factor-por-usuario.md T4b (S4): same text as the server's 400 for the own account.
 const MOTIVO_PROPIO_DOBLE_FACTOR = 'No puede cambiar su propio doble factor: pídaselo a otro superadministrador.';
+
+/** KPI cards: counts of the whole loaded list (the table filters do not apply). */
+export interface KpisSuperAdmin {
+  total: number;
+  activos: number;
+  inactivos: number;
+  superAdminsActivos: number;
+  superAdmins: number;
+  dobleFactorExigido: number;
+  /** Required and enrolled (segundoFactor ACTIVO). */
+  dobleFactorEnrolados: number;
+  dobleFactorNoExigido: number;
+  /** No `dobleFactor` flag from the server: unknown, never counted as not required. */
+  dobleFactorSinDato: number;
+}
 /**
  * F6 exclusive superadmin screen (docs/requerimientos-seguridad-accesos.md §8 RF-F6-3..6;
  * odd/tasks/seguridad.md S1, S4): users with their superadmin flag; grant or revoke after a
@@ -43,6 +58,8 @@ const MOTIVO_PROPIO_DOBLE_FACTOR = 'No puede cambiar su propio doble factor: pí
 })
 export class SuperAdminPerfilComponent implements OnInit {
   usuarios: UsuarioPerfil[] = [];
+  /** The list was loaded at least once: until then (or when it fails) the KPI cards show no counts. */
+  listaCargada = false;
   nombreFilter = '';
   correoFilter = '';
   cargando = false;
@@ -77,6 +94,25 @@ export class SuperAdminPerfilComponent implements OnInit {
     const correo = this.correoFilter.trim().toLowerCase();
     return this.usuarios.filter((u) =>
       `${u.nombre} ${u.apellido}`.toLowerCase().includes(nombre) && (u.correo ?? '').toLowerCase().includes(correo));
+  }
+
+  /** KPI cards over the whole list, so they stay the same while the table is filtered; null until the list loads. */
+  get kpis(): KpisSuperAdmin | null {
+    if (!this.listaCargada) return null;
+    const u = this.usuarios;
+    const exigidos = u.filter((x) => x.dobleFactor === true);
+    const activos = u.filter((x) => x.activo).length;
+    return {
+      total: u.length,
+      activos,
+      inactivos: u.length - activos,
+      superAdminsActivos: u.filter((x) => x.superAdmin && x.activo).length,
+      superAdmins: u.filter((x) => x.superAdmin).length,
+      dobleFactorExigido: exigidos.length,
+      dobleFactorEnrolados: exigidos.filter((x) => x.segundoFactor === 'ACTIVO').length,
+      dobleFactorNoExigido: u.filter((x) => x.dobleFactor === false).length,
+      dobleFactorSinDato: u.filter((x) => typeof x.dobleFactor !== 'boolean').length
+    };
   }
 
   ngOnInit(): void {
@@ -355,6 +391,7 @@ export class SuperAdminPerfilComponent implements OnInit {
       next: (usuarios) => {
         this.cargando = false;
         this.usuarios = usuarios ?? [];
+        this.listaCargada = true;
         this.cdr.markForCheck();
       },
       error: (err: any) => {

@@ -5,6 +5,42 @@
     <div *ngIf="error" class="error-message">{{ error }}</div>
     <div *ngIf="exito" class="success-message">{{ exito }}</div>
 
+    <!-- KPI cards: same look as the Panel's; counts of the whole list (the table filters do not apply). -->
+    @let k = kpis;
+    <div class="kpi-cards" [class.cargando]="cargando || procesando">
+      <article class="card-section" aria-labelledby="kpi-l-usuarios">
+        <div class="kpi-label"><span class="kpi-icon"><i class="pi pi-users" aria-hidden="true"></i></span><span id="kpi-l-usuarios">Usuarios</span></div>
+        <div class="kpi-value">{{ k ? k.total : '—' }}</div>
+        @if (k) {
+          <div class="kpi-foot">Totales de todos los usuarios; los filtros solo afectan a la tabla.</div>
+        }
+      </article>
+      <article class="card-section" aria-labelledby="kpi-l-activos">
+        <div class="kpi-label"><span class="kpi-icon"><i class="pi pi-check-circle" aria-hidden="true"></i></span><span id="kpi-l-activos">Activos</span></div>
+        <div class="kpi-value">{{ k ? k.activos : '—' }}</div>
+        @if (k) {
+          <div class="kpi-foot">Inactivos: <b>{{ k.inactivos }}</b></div>
+        }
+      </article>
+      <article class="card-section" aria-labelledby="kpi-l-superadmins">
+        <div class="kpi-label"><span class="kpi-icon"><i class="pi pi-shield" aria-hidden="true"></i></span><span id="kpi-l-superadmins">Superadministradores activos</span></div>
+        <div class="kpi-value">{{ k ? k.superAdminsActivos : '—' }}</div>
+        @if (k) {
+          <div class="kpi-foot">Con el perfil, incluidos inactivos: <b>{{ k.superAdmins }}</b></div>
+        }
+      </article>
+      <article class="card-section" aria-labelledby="kpi-l-doble-factor">
+        <div class="kpi-label"><span class="kpi-icon"><i class="pi pi-lock" aria-hidden="true"></i></span><span id="kpi-l-doble-factor">Doble factor exigido</span></div>
+        <div class="kpi-value">{{ k ? k.dobleFactorExigido : '—' }}</div>
+        @if (k) {
+          <div class="kpi-foot">
+            Enrolados: <b>{{ k.dobleFactorEnrolados }}</b> · No exigido: <b>{{ k.dobleFactorNoExigido }}</b>
+            @if (k.dobleFactorSinDato) { · Sin dato: <b>{{ k.dobleFactorSinDato }}</b> }
+          </div>
+        }
+      </article>
+    </div>
+
     <div class="card-section">
       <small class="field-help">
         El perfil de superadministrador permite consultar y exportar los logs de acceso y la auditoría. No otorga
