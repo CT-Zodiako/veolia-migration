@@ -1,7 +1,8 @@
+import { ApplicationRef, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { of } from 'rxjs';
-import { ConfirmationService } from 'primeng/api';
+import { Observable, Subject, of } from 'rxjs';
+import { Confirmation, ConfirmationService } from 'primeng/api';
 import { Table } from 'primeng/table';
 import { EmpresasConfigComponent } from './empresas-config.component';
 import { EmpresaItem, EmpresasService } from '../../services/empresas.service';
@@ -73,5 +74,52 @@ describe('EmpresasConfigComponent', () => {
     component.nombreFilter = 'et';
     fixture.detectChanges();
     expect(columna(fixture, 1)).toEqual(['Beta', 'Zeta']);
+  });
+});
+
+// odd/tasks/roles-prevalecen.md L11 follow-up: the app is zoneless (main.ts has no provideZoneChangeDetection). The
+// confirmation dialog's `accept` is a listener of the dialog's view, not of this one: a state change made there re-renders
+// this view only when it is announced; otherwise the view stays stale and the dev-mode check throws NG0100.
+describe('EmpresasConfigComponent delete in a zoneless app (roles-prevalecen L11)', () => {
+  it('shows the loading state as soon as the deletion is confirmed, then the reloaded list', async () => {
+    const eliminar$ = new Subject<unknown>();
+    const recarga$ = new Subject<EmpresaItem[]>();
+    const service = {
+      getEmpresas: vi.fn((): Observable<EmpresaItem[]> => of([empresa(1, 'Zeta', '1'), empresa(2, 'Beta', '1')])),
+      eliminar: vi.fn(() => eliminar$)
+    };
+    const confirmation = { confirm: vi.fn() };
+    TestBed.configureTestingModule({
+      imports: [EmpresasConfigComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: EmpresasService, useValue: service },
+        { provide: ConfirmationService, useValue: confirmation }
+      ]
+    });
+    const appRef = TestBed.inject(ApplicationRef);
+    const fixture = TestBed.createComponent(EmpresasConfigComponent);
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    const filas = () => Array.from(el.querySelectorAll<HTMLTableRowElement>('tbody tr'));
+
+    filas().find((tr) => tr.cells[1]?.textContent?.trim() === 'Zeta')!.querySelector('.pi-trash')!.closest('button')!.click();
+    await fixture.whenStable();
+    expect(service.eliminar).not.toHaveBeenCalled();
+    // The dialog's accept button: its click is a listener of the dialog's view, which schedules the tick.
+    (confirmation.confirm.mock.calls[0][0] as Confirmation).accept!();
+    appRef.tick();
+    expect(service.eliminar).toHaveBeenCalledTimes(1);
+    expect(el.querySelector('.table-container')).toBeNull();
+    expect(el.textContent).toContain('Cargando...');
+
+    service.getEmpresas.mockImplementation(() => recarga$);
+    eliminar$.next({});
+    eliminar$.complete();
+    recarga$.next([empresa(2, 'Beta', '1')]);
+    recarga$.complete();
+    await fixture.whenStable();
+    expect(filas().map((tr) => tr.cells[1]?.textContent?.trim())).toEqual(['Beta']);
   });
 });

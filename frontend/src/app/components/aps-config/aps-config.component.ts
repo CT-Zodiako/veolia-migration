@@ -109,6 +109,9 @@ export class ApsConfigComponent implements OnInit {
 
   private confirmarEliminar(item: ApsConfigItem): void {
     this.loading = true;
+    // Runs from the confirmation dialog's `accept`, not a listener of this view: the app is zoneless (main.ts), so announce
+    // the change or this view stays stale and throws NG0100 (odd/tasks/roles-prevalecen.md L11).
+    this.cdr.markForCheck();
     this.apsService.eliminar(item.APSA_ID).subscribe({
       next: () => {
         this.loadData();

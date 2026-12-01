@@ -324,6 +324,9 @@ export class SuperAdminPerfilComponent implements OnInit {
     this.procesando = true;
     this.error = '';
     this.exito = '';
+    // Runs from the confirmation dialog's `accept` (a listener of the dialog's view). The app is zoneless (main.ts): announce
+    // each state change, here and in the answer, or this view stays stale and throws NG0100 (roles-prevalecen L11).
+    this.cdr.markForCheck();
     cambio.subscribe({
       next: (respuesta) => {
         this.procesando = false;
@@ -337,6 +340,7 @@ export class SuperAdminPerfilComponent implements OnInit {
         }
         this.exito = respuesta?.message ?? '';
         this.cargar();
+        this.cdr.markForCheck();
       },
       error: (err: any) => {
         this.procesando = false;

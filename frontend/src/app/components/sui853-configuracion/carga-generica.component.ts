@@ -1,4 +1,4 @@
-import { Component, DestroyRef, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, DestroyRef, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -20,6 +20,9 @@ export class CargaGenericaComponent implements OnInit {
   private readonly service = inject(Sui853ConfiguracionService);
   private readonly confirmation = inject(ConfirmationService);
   private readonly destroyRef = inject(DestroyRef);
+  // The app is zoneless (main.ts): the dialog's `accept` and the API answers are not listeners of this view, so their
+  // state changes are announced with markForCheck or the view stays stale and throws NG0100 (roles-prevalecen L11).
+  private readonly cdr = inject(ChangeDetectorRef);
   tables: string[] = [];
   sheets: DriveSheet[] = [];
   sheetId = '';
@@ -120,9 +123,10 @@ export class CargaGenericaComponent implements OnInit {
       defaultFocus: 'reject',
       acceptButtonStyleClass: 'p-button-danger',
       rejectButtonStyleClass: 'p-button-secondary p-button-text',
-      reject: () => { this.confirming = false; },
+      reject: () => { this.confirming = false; this.cdr.markForCheck(); },
       accept: () => {
         this.confirming = false;
+        this.cdr.markForCheck();
         if (this.destroyRef.destroyed || !this.canLoad || table !== this.tableName) return;
         this.insert(table, true);
       }
@@ -148,7 +152,7 @@ export class CargaGenericaComponent implements OnInit {
     this.busy = true;
     this.error = '';
     this.success = '';
-    request.pipe(takeUntilDestroyed(this.destroyRef), finalize(() => { this.busy = false; })).subscribe({
+    request.pipe(takeUntilDestroyed(this.destroyRef), finalize(() => { this.busy = false; this.cdr.markForCheck(); })).subscribe({
       next: response => {
         if (response.status !== 200) {
           this.error = 'La operación no pudo completarse. Verifique los datos y sus permisos.';

@@ -1,9 +1,10 @@
+import { ApplicationRef, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Observable, of, throwError } from 'rxjs';
+import { Observable, Subject, of, throwError } from 'rxjs';
 import { Confirmation, ConfirmationService } from 'primeng/api';
 import { RolesComponent } from './roles.component';
 import { AuthService, MenuCatalogItem } from '../../services/auth.service';
-import { Rol, RolDetalle, RolesService } from '../../services/roles.service';
+import { Rol, RolDetalle, RolRespuesta, RolesService } from '../../services/roles.service';
 
 // odd/tasks/roles.md T4 (S1 RF-F1-1..6/9, S3 D1/D2, S5 artboard design/roles/03-tarjetas-matriz.html):
 // role cards (state, users, items, coverage per system), roles × menu-items matrix saved per role,
@@ -261,5 +262,111 @@ describe('RolesComponent', () => {
     component.descartarMatriz();
     fixture.detectChanges();
     expect(texto('.matriz-barra .cambios')).toEqual(['Sin cambios']);
+  });
+});
+
+// odd/tasks/roles-prevalecen.md L11 follow-up: the app is zoneless (main.ts has no provideZoneChangeDetection), so a state
+// change made from the confirmation dialog's `accept` (a listener of the dialog's view) or from the API answer re-renders
+// this view only when it is announced; otherwise the view stays stale and the dev-mode check throws NG0100.
+describe('RolesComponent confirmed changes in a zoneless app (roles-prevalecen L11)', () => {
+  it('deactivates a role from its card: disables the actions, shows the answer while reloading, then the reloaded card', async () => {
+    const desactivar$ = new Subject<RolRespuesta>();
+    const listarDespues$ = new Subject<Rol[]>();
+    const roles = {
+      listar: vi.fn((): Observable<Rol[]> => of([resumen(ANALISTA), resumen(AUDITOR)])),
+      obtener: vi.fn((id: number) => of({ ...[ANALISTA, AUDITOR].find((r) => r.id === id)! })),
+      desactivar: vi.fn(() => desactivar$)
+    };
+    const confirmation = { confirm: vi.fn() };
+    TestBed.configureTestingModule({
+      imports: [RolesComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: RolesService, useValue: roles },
+        { provide: AuthService, useValue: { getMenuCatalog: vi.fn(() => of(CATALOGO)) } },
+        { provide: ConfirmationService, useValue: confirmation }
+      ]
+    });
+    const appRef = TestBed.inject(ApplicationRef);
+    const fixture = TestBed.createComponent(RolesComponent);
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    const boton = (etiqueta: string) => el.querySelector(`button[aria-label="${etiqueta}"]`) as HTMLButtonElement;
+    const texto = (sel: string) => Array.from(el.querySelectorAll(sel)).map((n) => (n.textContent ?? '').trim());
+
+    boton('Desactivar Analista tarifas').click();
+    await fixture.whenStable();
+    expect(roles.desactivar).not.toHaveBeenCalled();
+    // The dialog's accept button: its click is a listener of the dialog's view, which schedules the tick.
+    ultimaConfirmacion(confirmation).accept!();
+    appRef.tick();
+    expect(roles.desactivar).toHaveBeenCalledWith(1);
+    expect(boton('Desactivar Analista tarifas').disabled).toBe(true);
+
+    roles.listar.mockImplementation(() => listarDespues$);
+    desactivar$.next({ message: 'Rol desactivado' });
+    desactivar$.complete();
+    appRef.tick();
+    await fixture.whenStable();
+    expect(texto('.success-message')).toEqual(['Rol desactivado']);
+    expect(boton('Desactivar Analista tarifas').disabled).toBe(false);
+
+    listarDespues$.next([{ ...resumen(ANALISTA), estado: 0, activo: false }, resumen(AUDITOR)]);
+    listarDespues$.complete();
+    await fixture.whenStable();
+    expect(roles.listar).toHaveBeenCalledTimes(2);
+    expect(texto('.rol-card .pill')).toEqual(['Inactivo', 'Inactivo']);
+    expect(texto('.success-message')).toEqual(['Rol desactivado']);
+  });
+
+  it('creates a role from the side panel: closes it and shows the answer while the list reloads', async () => {
+    const crear$ = new Subject<RolRespuesta>();
+    const listarDespues$ = new Subject<Rol[]>();
+    const roles = {
+      listar: vi.fn((): Observable<Rol[]> => of([resumen(ANALISTA)])),
+      obtener: vi.fn((id: number) => of({ ...[ANALISTA, AUDITOR].find((r) => r.id === id)! })),
+      crear: vi.fn(() => crear$)
+    };
+    TestBed.configureTestingModule({
+      imports: [RolesComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: RolesService, useValue: roles },
+        { provide: AuthService, useValue: { getMenuCatalog: vi.fn(() => of(CATALOGO)) } },
+        { provide: ConfirmationService, useValue: { confirm: vi.fn() } }
+      ]
+    });
+    const appRef = TestBed.inject(ApplicationRef);
+    const fixture = TestBed.createComponent(RolesComponent);
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    const texto = (sel: string) => Array.from(el.querySelectorAll(sel)).map((n) => (n.textContent ?? '').trim());
+    const botonTexto = (t: string) => Array.from(el.querySelectorAll('button')).find((b) => b.textContent!.trim() === t)!;
+
+    botonTexto('Nuevo rol').click();
+    await fixture.whenStable();
+    const nombre = el.querySelector('#rol-nombre') as HTMLInputElement;
+    nombre.value = 'Auditor histórico';
+    nombre.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    botonTexto('Crear rol').click();
+    await fixture.whenStable();
+    expect(roles.crear).toHaveBeenCalledWith({ nombre: 'Auditor histórico', descripcion: null, items: [] });
+    expect(el.querySelector('.drawer')).not.toBeNull();
+
+    roles.listar.mockImplementation(() => listarDespues$);
+    crear$.next({ message: 'Rol creado' });
+    crear$.complete();
+    appRef.tick();
+    await fixture.whenStable();
+    expect(el.querySelector('.drawer')).toBeNull();
+    expect(texto('.success-message')).toEqual(['Rol creado']);
+
+    listarDespues$.next([resumen(ANALISTA), resumen(AUDITOR)]);
+    listarDespues$.complete();
+    await fixture.whenStable();
+    expect(texto('.rol-card h3')).toEqual(['Analista tarifas', 'Auditor histórico']);
   });
 });

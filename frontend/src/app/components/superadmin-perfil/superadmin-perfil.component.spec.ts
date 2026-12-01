@@ -1,6 +1,7 @@
+import { ApplicationRef, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { of, throwError } from 'rxjs';
+import { Observable, Subject, of, throwError } from 'rxjs';
 import { Confirmation, ConfirmationService } from 'primeng/api';
 import { Router } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
@@ -539,5 +540,61 @@ describe('SuperAdminPerfilComponent', () => {
       expect(el.querySelector('p-table')).toBeNull();
       expect(el.querySelector('.error-message')?.textContent?.trim()).toBe(mensaje);
     });
+  });
+});
+
+// odd/tasks/roles-prevalecen.md L11 follow-up: the app is zoneless (main.ts has no provideZoneChangeDetection). A state
+// change made from the confirmation dialog's `accept` (a listener of the dialog's view) or from the API answer re-renders
+// this view only when it is announced; otherwise the view stays stale and the dev-mode check throws NG0100.
+describe('SuperAdminPerfilComponent confirmed changes in a zoneless app (roles-prevalecen L11)', () => {
+  it('grants the profile: disables the actions, shows the answer while reloading, then the reloaded list', async () => {
+    const otorgar$ = new Subject<{ message: string }>();
+    const listarDespues$ = new Subject<UsuarioPerfil[]>();
+    const perfil = {
+      listar: vi.fn((): Observable<UsuarioPerfil[]> => of(USUARIOS.map((u) => ({ ...u })))),
+      otorgar: vi.fn(() => otorgar$)
+    };
+    const confirmation = { confirm: vi.fn() };
+    TestBed.configureTestingModule({
+      imports: [SuperAdminPerfilComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: SuperAdminPerfilService, useValue: perfil },
+        { provide: ConfirmationService, useValue: confirmation },
+        { provide: AuthService, useValue: { sisuIdSesion: vi.fn(() => 999), quitarSuperAdminDeSesion: vi.fn() } },
+        { provide: NotificationService, useValue: { success: vi.fn() } },
+        { provide: Router, useValue: { navigate: vi.fn(() => Promise.resolve(true)) } },
+        { provide: PoliticaClaveService, useValue: { obtenerVigente: vi.fn(() => of(POLITICA)) } },
+        provideNoopAnimations()
+      ]
+    });
+    const appRef = TestBed.inject(ApplicationRef);
+    const fixture = TestBed.createComponent(SuperAdminPerfilComponent);
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    const otorgarAda = () => el.querySelectorAll('tbody tr')[1].querySelector('.accion-otorgar button') as HTMLButtonElement;
+    const textos = (sel: string) => Array.from(el.querySelectorAll(sel)).map((n) => (n.textContent ?? '').trim());
+
+    otorgarAda().click();
+    await fixture.whenStable();
+    expect(perfil.otorgar).not.toHaveBeenCalled();
+    // The dialog's accept button: its click is a listener of the dialog's view, which schedules the tick.
+    (confirmation.confirm.mock.calls[0][0] as Confirmation).accept!();
+    appRef.tick();
+    expect(perfil.otorgar).toHaveBeenCalledWith(44);
+    expect(otorgarAda().disabled).toBe(true);
+
+    perfil.listar.mockImplementation(() => listarDespues$);
+    otorgar$.next({ message: 'Perfil de superadministrador otorgado' });
+    otorgar$.complete();
+    appRef.tick();
+    await fixture.whenStable();
+    expect(textos('.success-message')).toEqual(['Perfil de superadministrador otorgado']);
+
+    listarDespues$.next(USUARIOS.map((u) => ({ ...u, superAdmin: u.superAdmin || u.sisuId === 44 })));
+    listarDespues$.complete();
+    await fixture.whenStable();
+    expect(textos('tbody tr .perfil')).toEqual(['Sí', 'Sí', 'No']);
   });
 });

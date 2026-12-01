@@ -299,6 +299,8 @@ export class RolesComponent implements OnInit {
         this.formRol = null;
         this.exito = respuesta?.message || (rol ? 'Rol actualizado' : 'Rol creado');
         this.cargar();
+        // Zoneless (L11): the API answer is not a listener of this view.
+        this.cdr.markForCheck();
       },
       error: (err: unknown) => {
         this.guardandoFormulario = false;
@@ -369,15 +371,22 @@ export class RolesComponent implements OnInit {
     });
   }
 
+  /**
+   * Runs from the confirmation dialog's `accept` (a listener of the dialog's view, not of this one) and from the API
+   * answer. The app is zoneless (main.ts), so each state change is announced with markForCheck; otherwise this view
+   * stays stale and the dev-mode check throws NG0100 (odd/tasks/roles-prevalecen.md L11).
+   */
   private aplicar(cambio: Observable<RolRespuesta>): void {
     this.procesando = true;
     this.error = '';
     this.exito = '';
+    this.cdr.markForCheck();
     cambio.subscribe({
       next: (respuesta) => {
         this.procesando = false;
         this.exito = respuesta?.message ?? '';
         this.cargar();
+        this.cdr.markForCheck();
       },
       error: (err: unknown) => {
         this.procesando = false;

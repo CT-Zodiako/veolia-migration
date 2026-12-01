@@ -272,9 +272,16 @@ export class UsuariosComponent implements OnInit, AfterViewInit, OnDestroy {
     });
   }
 
+  /**
+   * confirmarRestablecerSegundoFactor and confirmarResetPassword run from the confirmation dialog's `accept` (a listener
+   * of the dialog's view, not of this one). The app is zoneless (main.ts), so their state changes are announced with
+   * markForCheck, like every API answer below; otherwise this view stays stale and the dev-mode check throws NG0100
+   * (odd/tasks/roles-prevalecen.md L11).
+   */
   private confirmarRestablecerSegundoFactor(sisuId: number): void {
     this.error = '';
     this.success = '';
+    this.cdr.markForCheck();
     this.usuariosService.restablecerSegundoFactor(sisuId).subscribe({
       next: (respuesta) => {
         this.success = respuesta?.message || 'Doble factor restablecido';
@@ -330,9 +337,11 @@ export class UsuariosComponent implements OnInit, AfterViewInit, OnDestroy {
         next: (resultado: Usuario[]) => {
           const usr = resultado.length > 0 ? resultado[0] : usuario;
           this.populateForm(usr);
+          this.cdr.markForCheck();
         },
         error: () => {
           this.populateForm(usuario);
+          this.cdr.markForCheck();
         }
       });
     } else {
@@ -406,10 +415,12 @@ export class UsuariosComponent implements OnInit, AfterViewInit, OnDestroy {
           this.success = 'Usuario actualizado correctamente';
           this.loadUsuarios();
           this.closeForm();
+          this.cdr.markForCheck();
         },
         error: (err: any) => {
           this.error = err.error?.message || 'Error al actualizar usuario';
           this.loading = false;
+          this.cdr.markForCheck();
         }
       });
     } else {
@@ -423,10 +434,12 @@ export class UsuariosComponent implements OnInit, AfterViewInit, OnDestroy {
           this.success = 'Usuario creado correctamente';
           this.loadUsuarios();
           this.closeForm();
+          this.cdr.markForCheck();
         },
         error: (err: any) => {
           this.error = err.error?.message || 'Error al crear usuario';
           this.loading = false;
+          this.cdr.markForCheck();
         }
       });
     }
@@ -484,6 +497,7 @@ export class UsuariosComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private confirmarResetPassword(sisuId: number): void {
     this.loading = true;
+    this.cdr.markForCheck();
     this.authService.resetPass(sisuId).subscribe({
       next: (newPass: string) => {
         this.nuevaClave = newPass;

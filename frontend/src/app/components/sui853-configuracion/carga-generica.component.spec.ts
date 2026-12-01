@@ -1,5 +1,6 @@
+import { ApplicationRef, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { Subject, of } from 'rxjs';
 import { Confirmation, ConfirmationService } from 'primeng/api';
 import { CargaGenericaComponent } from './carga-generica.component';
 import { Sui853ConfiguracionService } from '../../services/sui853-configuracion.service';
@@ -208,5 +209,86 @@ describe('CargaGenericaComponent (30006, legacy sui853/views/configuracion/cargu
   it('shows the legacy <h1> "Carga genérica desde Google Drive" as top-bar title (cargueGenerico.vue:8)', () => {
     expect(LayoutComponent.prototype.getPageTitle.call({ router: { url: '/cargaGenerica' } } as unknown as LayoutComponent))
       .toContain('Carga genérica desde Google Drive');
+  });
+});
+
+// odd/tasks/roles-prevalecen.md L11 follow-up: the app is zoneless (main.ts has no provideZoneChangeDetection). The
+// confirmation dialog's `accept` (a listener of the dialog's view) and the API answers are not listeners of this view:
+// a state change made there re-renders it only when announced; otherwise it stays stale and the dev-mode check throws NG0100.
+describe('CargaGenericaComponent truncate and load in a zoneless app (roles-prevalecen L11)', () => {
+  // Drives the screen as a user up to "Cargar datos e insertar" with "Truncar tabla antes de cargar" on.
+  async function hastaConfirmar() {
+    const truncar$ = new Subject<{ status: number; data: unknown }>();
+    const cargar$ = new Subject<unknown>();
+    const service = {
+      tablasSui: vi.fn(() => of({ status: 200, data: ['TGEN_A', 'TGEN_B'] })),
+      listarHojasDrive: vi.fn(() => of({ status: 200, data: { ok: true, source: 'DRIVE_SHEETS', sheets: [{ sheetId: 7, title: 'Hoja 1', index: 0, rowCount: 10, columnCount: 3 }] } })),
+      cargaDriveDinamica: vi.fn((request: { previewOnly: boolean }) => request.previewOnly ? of({ status: 200, data: PREVIEW }) : cargar$),
+      truncateTable: vi.fn(() => truncar$)
+    };
+    const confirmation = { confirm: vi.fn() };
+    TestBed.configureTestingModule({
+      imports: [CargaGenericaComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: Sui853ConfiguracionService, useValue: service },
+        { provide: ConfirmationService, useValue: confirmation }
+      ]
+    });
+    const appRef = TestBed.inject(ApplicationRef);
+    const fixture = TestBed.createComponent(CargaGenericaComponent);
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    const boton = (texto: string) => Array.from(el.querySelectorAll('button')).find((b) => b.textContent!.trim() === texto)!;
+    const textos = (sel: string) => Array.from(el.querySelectorAll(sel)).map((n) => (n.textContent ?? '').trim());
+
+    const sheetId = el.querySelector('#spreadsheet-id') as HTMLInputElement;
+    sheetId.value = 'abc123';
+    sheetId.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    boton('Buscar').click();
+    await fixture.whenStable();
+    const tabla = el.querySelector('#sui-table') as HTMLSelectElement;
+    tabla.value = 'TGEN_A';
+    tabla.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    (el.querySelector('p-toggleswitch input') as HTMLInputElement).click();
+    await fixture.whenStable();
+    boton('Consultar columnas').click();
+    await fixture.whenStable();
+    boton('Cargar datos e insertar').click();
+    await fixture.whenStable();
+    expect(boton('Cargar datos e insertar').disabled).toBe(true);
+    const confirmacion = confirmation.confirm.mock.calls[0][0] as Confirmation;
+    return { fixture, appRef, service, truncar$, cargar$, confirmacion, boton, textos };
+  }
+
+  it('shows the progress as soon as the truncate is confirmed, then the load result', async () => {
+    const { fixture, appRef, service, truncar$, cargar$, confirmacion, textos } = await hastaConfirmar();
+    expect(service.truncateTable).not.toHaveBeenCalled();
+
+    // The dialog's accept button: its click is a listener of the dialog's view, which schedules the tick.
+    confirmacion.accept!();
+    appRef.tick();
+    expect(service.truncateTable).toHaveBeenCalledWith('TGEN_A');
+    expect(textos('[role="status"]')).toEqual(['Procesando, por favor espera...']);
+
+    truncar$.next({ status: 200, data: { ok: true } });
+    truncar$.complete();
+    cargar$.next({ status: 200, data: { ok: true, source: 'DB_INSERT', insertResult: { ok: true, code: 'OK', inserted: 42 } } });
+    cargar$.complete();
+    appRef.tick();
+    await fixture.whenStable();
+    expect(textos('[role="status"]')).toEqual(['Proceso ejecutado correctamente. Filas insertadas: 42']);
+  });
+
+  it('unlocks the screen when the truncate is rejected, without truncating', async () => {
+    const { appRef, service, confirmacion, boton } = await hastaConfirmar();
+
+    confirmacion.reject!();
+    appRef.tick();
+    expect(service.truncateTable).not.toHaveBeenCalled();
+    expect(boton('Cargar datos e insertar').disabled).toBe(false);
   });
 });

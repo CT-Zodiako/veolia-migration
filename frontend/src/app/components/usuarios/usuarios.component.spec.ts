@@ -1,7 +1,7 @@
-import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { ApplicationRef, CUSTOM_ELEMENTS_SCHEMA, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { Confirmation, ConfirmationService } from 'primeng/api';
 import { Table } from 'primeng/table';
 import { UsuariosComponent } from './usuarios.component';
@@ -28,13 +28,17 @@ function render(opts: {
   rolesPorUsuario?: () => unknown;
   estadosSegundoFactor?: () => unknown;
   restablecerSegundoFactor?: (sisuId: number) => unknown;
+  getUserbyId?: () => unknown;
   sisuIdSesion?: number;
+  /** Bootstraps like main.ts (no provideZoneChangeDetection): only notified views re-render (roles-prevalecen L11). */
+  zoneless?: boolean;
 } = {}) {
   const auth = {
     getAllUsers: vi.fn(opts.getAllUsers ?? (() => of(usuarios.map((u) => ({ ...u }))))),
     updateUsuario: vi.fn(opts.updateUsuario ?? (() => of({ rowsAffected: 1 }))),
     resetPass: vi.fn(opts.resetPass ?? (() => of('Nueva123'))),
     registro: vi.fn(opts.registro ?? (() => of({ rowsAffected: 1 }))),
+    getUserbyId: vi.fn(opts.getUserbyId ?? (() => of([]))),
     sisuIdSesion: vi.fn(() => opts.sisuIdSesion ?? 99)
   };
   // odd/tasks/doble-factor.md T5/T6: "Doble factor" column; by default nobody is enrolled.
@@ -53,6 +57,7 @@ function render(opts: {
   TestBed.configureTestingModule({
     imports: [UsuariosComponent],
     providers: [
+      ...(opts.zoneless ? [provideZonelessChangeDetection()] : []),
       { provide: AuthService, useValue: auth },
       { provide: RolesService, useValue: roles },
       { provide: UsuariosService, useValue: segundoFactor },
@@ -525,5 +530,191 @@ describe('UsuariosComponent', () => {
     expect(component.error).toBe(message);
     expect(component.success).toBe('');
     expect(fixture.nativeElement.querySelector('.error-message')?.textContent?.trim()).toBe(message);
+  }, RENDER_TIMEOUT);
+});
+
+// odd/tasks/roles-prevalecen.md L11 follow-up: the app is zoneless (main.ts has no provideZoneChangeDetection). A state
+// change made from the confirmation dialog's `accept` (a listener of the dialog's view) or from an API answer re-renders
+// this view only when it is announced; otherwise the view stays stale and the dev-mode check throws NG0100.
+describe('UsuariosComponent in a zoneless app (roles-prevalecen L11)', () => {
+  // The tabs read ResizeObserver (absent in jsdom) after the view is created: tear the fixture down before restoring it.
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  async function renderZoneless(opts: Parameters<typeof render>[0] = {}) {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    const r = render({ ...opts, zoneless: true });
+    const appRef = TestBed.inject(ApplicationRef);
+    r.fixture.autoDetectChanges();
+    await r.fixture.whenStable();
+    const el = r.fixture.nativeElement as HTMLElement;
+    const fila = (apellido: string) => Array.from(el.querySelectorAll<HTMLTableRowElement>('tbody tr')).find((tr) => tr.cells[1]?.textContent?.trim() === apellido)!;
+    const textos = (sel: string) => Array.from(el.querySelectorAll(sel)).map((n) => (n.textContent ?? '').trim());
+    return { ...r, appRef, el, fila, textos };
+  }
+
+  const MENSAJE_2FA = 'Doble factor restablecido: deberá activarlo de nuevo en su próximo ingreso.';
+
+  it('clears the previous message as soon as a second-factor reset is confirmed, then shows the new answer', async () => {
+    const respuestas = [new Subject<{ message: string }>(), new Subject<{ message: string }>()];
+    const { fixture, appRef, confirmation, segundoFactor, fila, textos } = await renderZoneless({
+      estadosSegundoFactor: () => of(ESTADOS),
+      restablecerSegundoFactor: (sisuId: number) => respuestas[sisuId === 1 ? 0 : 1]
+    });
+
+    (fila('Zuluaga').querySelector('.accion-segundo-factor button') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    (confirmation.confirm.mock.calls[0][0] as Confirmation).accept!();
+    appRef.tick();
+    respuestas[0].next({ message: MENSAJE_2FA });
+    respuestas[0].complete();
+    await fixture.whenStable();
+    expect(textos('.success-message')).toEqual([MENSAJE_2FA]);
+
+    (fila('Méndez').querySelector('.accion-segundo-factor button') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    // The dialog's accept button: its click is a listener of the dialog's view, which schedules the tick.
+    (confirmation.confirm.mock.calls[1][0] as Confirmation).accept!();
+    appRef.tick();
+    expect(segundoFactor.restablecerSegundoFactor).toHaveBeenLastCalledWith(3);
+    expect(textos('.success-message')).toEqual([]);
+
+    respuestas[1].next({ message: 'Restablecido' });
+    respuestas[1].complete();
+    await fixture.whenStable();
+    expect(textos('.success-message')).toEqual(['Restablecido']);
+  }, RENDER_TIMEOUT);
+
+  it('resets a password from the row and shows the new password once the API answers', async () => {
+    const respuesta = new Subject<string>();
+    const { fixture, appRef, auth, confirmation, fila } = await renderZoneless({ resetPass: () => respuesta });
+
+    (fila('Zuluaga').querySelector('button[aria-label="Reiniciar contraseña"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    (confirmation.confirm.mock.calls[0][0] as Confirmation).accept!();
+    appRef.tick();
+    expect(auth.resetPass).toHaveBeenCalledWith(1);
+
+    respuesta.next('Nueva123');
+    respuesta.complete();
+    await fixture.whenStable();
+    expect(document.body.querySelector('.nueva-clave')?.textContent?.trim()).toBe('Nueva123');
+  }, RENDER_TIMEOUT);
+
+  it.each([
+    ['the user reloaded by ID arrives', (r: Subject<Usuario[]>) => r.next([{ ...usuarios[0], SISU_NOMBRE: 'Ana María' }]), 'Ana María'],
+    ['reloading the user by ID fails (the listed row is used)', (r: Subject<Usuario[]>) => r.error({ status: 500 }), 'Ana']
+  ])('fills the edit form when %s', async (_caso, responder, nombre) => {
+    const recargado = new Subject<Usuario[]>();
+    const { fixture, appRef, el, fila } = await renderZoneless({ getUserbyId: () => recargado });
+
+    (fila('Zuluaga').querySelector('button[aria-label="Editar usuario"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    responder(recargado);
+    recargado.complete();
+    appRef.tick();
+    await fixture.whenStable();
+    const valor = (campo: string) => (el.querySelector(`.modal-content input[name="${campo}"]`) as HTMLInputElement).value;
+    expect([valor('nombre'), valor('apellido'), valor('correo')]).toEqual([nombre, 'Zuluaga', 'ana@veolia.com']);
+  }, RENDER_TIMEOUT);
+
+  // Fake test values only: runs of "a" plus "1" and "#".
+  async function enviarNuevoUsuario(ctx: Awaited<ReturnType<typeof renderZoneless>>) {
+    const { fixture, el } = ctx;
+    (Array.from(el.querySelectorAll('button')).find((b) => b.textContent!.trim() === 'Nuevo Usuario') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    const escribir = (campo: string, valor: string) => {
+      const input = el.querySelector(`.modal-content input[name="${campo}"]`) as HTMLInputElement;
+      input.value = valor;
+      input.dispatchEvent(new Event('input'));
+    };
+    escribir('nombre', 'Ada');
+    escribir('apellido', 'Lovelace');
+    escribir('correo', 'ada@veolia.com');
+    escribir('password', 'a'.repeat(8) + '1#');
+    escribir('confirmPassword', 'a'.repeat(8) + '1#');
+    await fixture.whenStable();
+    (el.querySelector('.modal-content button[type="submit"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(ctx.auth.registro).toHaveBeenCalledWith(expect.objectContaining({ correo: 'ada@veolia.com' }));
+  }
+
+  it('shows the server rejection of a new user in the form', async () => {
+    const registro = new Subject<unknown>();
+    const ctx = await renderZoneless({ registro: () => registro });
+    await enviarNuevoUsuario(ctx);
+
+    registro.error({ status: 400, error: { message: 'El correo ya existe' } });
+    ctx.appRef.tick();
+    await ctx.fixture.whenStable();
+    expect(ctx.textos('.modal-content .error-message')).toEqual(['El correo ya existe']);
+    expect(ctx.textos('.modal-content button[type="submit"]')).toEqual(['Guardar']);
+  }, RENDER_TIMEOUT);
+
+  it('closes the form as soon as the new user is created, while the list reloads', async () => {
+    const registro = new Subject<unknown>();
+    const recarga = new Subject<Usuario[]>();
+    const ctx = await renderZoneless({ registro: () => registro });
+    await enviarNuevoUsuario(ctx);
+
+    ctx.auth.getAllUsers.mockImplementation(() => recarga);
+    registro.next({ rowsAffected: 1 });
+    registro.complete();
+    ctx.appRef.tick();
+    await ctx.fixture.whenStable();
+    expect(ctx.el.querySelector('.modal-content')).toBeNull();
+
+    recarga.next([...usuarios, { SISU_ID: 4, SISU_NOMBRE: 'Ada', SISU_APELLIDO: 'Lovelace', SISU_CORREO: 'ada@veolia.com', SISU_ESTADO: 1 }]);
+    recarga.complete();
+    await ctx.fixture.whenStable();
+    expect(ctx.fila('Lovelace').cells[2].textContent?.trim()).toBe('Ada');
+  }, RENDER_TIMEOUT);
+
+  it('shows the server rejection of an edited user in the form', async () => {
+    const actualizar = new Subject<unknown>();
+    const { fixture, appRef, el, fila, textos } = await renderZoneless({
+      getUserbyId: () => of([{ ...usuarios[0] }]),
+      updateUsuario: () => actualizar
+    });
+    (fila('Zuluaga').querySelector('button[aria-label="Editar usuario"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    (el.querySelector('.modal-content button[type="submit"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(textos('.modal-content button[type="submit"]')).toEqual(['Guardando...']);
+
+    actualizar.error({ status: 409, error: { message: 'El correo ya existe' } });
+    appRef.tick();
+    await fixture.whenStable();
+    expect(textos('.modal-content .error-message')).toEqual(['El correo ya existe']);
+    expect(textos('.modal-content button[type="submit"]')).toEqual(['Guardar']);
+  }, RENDER_TIMEOUT);
+
+  it('closes the form as soon as the edited user is saved, while the list reloads', async () => {
+    const actualizar = new Subject<unknown>();
+    const recarga = new Subject<Usuario[]>();
+    const { fixture, appRef, auth, el, fila } = await renderZoneless({
+      getUserbyId: () => of([{ ...usuarios[0] }]),
+      updateUsuario: () => actualizar
+    });
+    (fila('Zuluaga').querySelector('button[aria-label="Editar usuario"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    (el.querySelector('.modal-content button[type="submit"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+
+    auth.getAllUsers.mockImplementation(() => recarga);
+    actualizar.next({ rowsAffected: 1 });
+    actualizar.complete();
+    appRef.tick();
+    await fixture.whenStable();
+    expect(el.querySelector('.modal-content')).toBeNull();
+
+    recarga.next(usuarios.map((u) => ({ ...u, SISU_NOMBRE: `${u.SISU_NOMBRE}.` })));
+    recarga.complete();
+    await fixture.whenStable();
+    expect(auth.getAllUsers).toHaveBeenCalledTimes(2);
+    expect(fila('Zuluaga').cells[2].textContent?.trim()).toBe('Ana.');
   }, RENDER_TIMEOUT);
 });

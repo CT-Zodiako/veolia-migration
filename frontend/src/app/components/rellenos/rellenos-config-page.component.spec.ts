@@ -1,7 +1,8 @@
+import { ApplicationRef, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { of } from 'rxjs';
-import { ConfirmationService } from 'primeng/api';
+import { Observable, Subject, of } from 'rxjs';
+import { Confirmation, ConfirmationService } from 'primeng/api';
 import { Table } from 'primeng/table';
 import { RellenosConfigPageComponent } from './rellenos-config-page.component';
 import { RellenosService } from '../../services/rellenos.service';
@@ -59,5 +60,52 @@ describe('RellenosConfigPageComponent grid', () => {
 
     expect(editarRelleno).toHaveBeenCalledWith(1, expect.objectContaining({ rell_estado: 0 }));
     expect(item.RELL_ESTADO).toBe(0);
+  });
+});
+
+// odd/tasks/roles-prevalecen.md L11 follow-up: the app is zoneless (main.ts has no provideZoneChangeDetection). The
+// confirmation dialog's `accept` is a listener of the dialog's view, not of this one: a state change made there re-renders
+// this view only when it is announced; otherwise the view stays stale and the dev-mode check throws NG0100.
+describe('RellenosConfigPageComponent delete in a zoneless app (roles-prevalecen L11)', () => {
+  it('shows the loading state as soon as the deletion is confirmed, then the reloaded list', async () => {
+    const eliminar$ = new Subject<unknown>();
+    const recarga$ = new Subject<RellenoItem[]>();
+    const service = {
+      getRellenos: vi.fn((): Observable<RellenoItem[]> => of([relleno(1, 'Tunja'), relleno(2, 'Doña Juana')])),
+      eliminarRelleno: vi.fn(() => eliminar$)
+    };
+    const confirmation = { confirm: vi.fn() };
+    TestBed.configureTestingModule({
+      imports: [RellenosConfigPageComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: RellenosService, useValue: service },
+        { provide: ConfirmationService, useValue: confirmation }
+      ]
+    });
+    const appRef = TestBed.inject(ApplicationRef);
+    const fixture = TestBed.createComponent(RellenosConfigPageComponent);
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    const filas = () => Array.from(el.querySelectorAll<HTMLTableRowElement>('tbody tr'));
+
+    filas().find((tr) => tr.cells[1]?.textContent?.trim() === 'Tunja')!.querySelector('.pi-trash')!.closest('button')!.click();
+    await fixture.whenStable();
+    expect(service.eliminarRelleno).not.toHaveBeenCalled();
+    // The dialog's accept button: its click is a listener of the dialog's view, which schedules the tick.
+    (confirmation.confirm.mock.calls[0][0] as Confirmation).accept!();
+    appRef.tick();
+    expect(service.eliminarRelleno).toHaveBeenCalledTimes(1);
+    expect(el.querySelector('.table-container')).toBeNull();
+    expect(el.textContent).toContain('Cargando...');
+
+    service.getRellenos.mockImplementation(() => recarga$);
+    eliminar$.next({});
+    eliminar$.complete();
+    recarga$.next([relleno(2, 'Doña Juana')]);
+    recarga$.complete();
+    await fixture.whenStable();
+    expect(filas().map((tr) => tr.cells[1]?.textContent?.trim())).toEqual(['Doña Juana']);
   });
 });

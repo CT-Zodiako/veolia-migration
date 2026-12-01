@@ -1,7 +1,8 @@
+import { ApplicationRef, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { of } from 'rxjs';
-import { ConfirmationService } from 'primeng/api';
+import { Observable, Subject, of } from 'rxjs';
+import { Confirmation, ConfirmationService } from 'primeng/api';
 import { Table } from 'primeng/table';
 import { ApsConfigComponent } from './aps-config.component';
 import { ApsConfigItem, ApsService } from '../../services/aps.service';
@@ -45,5 +46,52 @@ describe('ApsConfigComponent grid', () => {
     component.nombreFilter = 'cá';
     fixture.detectChanges();
     expect(nombres(fixture)).toEqual(['Cajicá']);
+  });
+});
+
+// odd/tasks/roles-prevalecen.md L11 follow-up: the app is zoneless (main.ts has no provideZoneChangeDetection). The
+// confirmation dialog's `accept` is a listener of the dialog's view, not of this one: a state change made there re-renders
+// this view only when it is announced; otherwise the view stays stale and the dev-mode check throws NG0100.
+describe('ApsConfigComponent delete in a zoneless app (roles-prevalecen L11)', () => {
+  it('shows the loading state as soon as the deletion is confirmed, then the reloaded list', async () => {
+    const eliminar$ = new Subject<unknown>();
+    const recarga$ = new Subject<ApsConfigItem[]>();
+    const service = {
+      consultaGeneral: vi.fn((): Observable<ApsConfigItem[]> => of([{ APSA_ID: 1, APSA_NOMAPS: 'Zipaquirá', APSA_ESTADO: 1 }, { APSA_ID: 2, APSA_NOMAPS: 'Bogotá', APSA_ESTADO: 1 }])),
+      eliminar: vi.fn(() => eliminar$)
+    };
+    const confirmation = { confirm: vi.fn() };
+    TestBed.configureTestingModule({
+      imports: [ApsConfigComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: ApsService, useValue: service },
+        { provide: ConfirmationService, useValue: confirmation }
+      ]
+    });
+    const appRef = TestBed.inject(ApplicationRef);
+    const fixture = TestBed.createComponent(ApsConfigComponent);
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    const filas = () => Array.from(el.querySelectorAll<HTMLTableRowElement>('tbody tr'));
+
+    filas().find((tr) => tr.cells[1]?.textContent?.trim() === 'Zipaquirá')!.querySelector('.pi-trash')!.closest('button')!.click();
+    await fixture.whenStable();
+    expect(service.eliminar).not.toHaveBeenCalled();
+    // The dialog's accept button: its click is a listener of the dialog's view, which schedules the tick.
+    (confirmation.confirm.mock.calls[0][0] as Confirmation).accept!();
+    appRef.tick();
+    expect(service.eliminar).toHaveBeenCalledTimes(1);
+    expect(el.querySelector('.table-container')).toBeNull();
+    expect(el.textContent).toContain('Cargando...');
+
+    service.consultaGeneral.mockImplementation(() => recarga$);
+    eliminar$.next({});
+    eliminar$.complete();
+    recarga$.next([{ APSA_ID: 2, APSA_NOMAPS: 'Bogotá', APSA_ESTADO: 1 }]);
+    recarga$.complete();
+    await fixture.whenStable();
+    expect(filas().map((tr) => tr.cells[1]?.textContent?.trim())).toEqual(['Bogotá']);
   });
 });
