@@ -35,7 +35,7 @@ export class LoginComponent implements OnDestroy {
   password = '';
   idSistema: number | null = null;
   sistemas: Sistema[] = [];
-  /** superadmin-multisistema S4: the "Superadministrador" option is shown apart from the normal systems. */
+  /** superadmin-multisistema S4: the "Control" option is shown apart from the normal systems. */
   readonly esOpcionSuperAdmin = esOpcionSuperAdmin;
   error = '';
   loading = false;
@@ -679,7 +679,7 @@ export class LoginComponent implements OnDestroy {
           localStorage.setItem('jwtOken', response.auth_token);
           localStorage.setItem('usuario', JSON.stringify(response.usuario));
           localStorage.setItem('sistema', JSON.stringify(response.sistema));
-          // T8 (S6) by mode (superadmin-multisistema S4): the "Superadministrador" option lands on its Panel; a
+          // T8 (S6) by mode (superadmin-multisistema S4): the "Control" option lands on its Panel; a
           // normal system lands on Inicio, a superadmin's included.
           const modoSuperAdmin = response.usuario?.esSuperAdmin === true && esOpcionSuperAdmin(response.sistema);
           this.router.navigate([modoSuperAdmin ? RUTA_INICIO_SUPERADMIN : '/']);

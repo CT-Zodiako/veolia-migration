@@ -125,9 +125,9 @@ describe('LoginComponent (legacy views/Auth/Login.vue)', () => {
     expect(router.navigate).toHaveBeenCalledWith(['/']);
   });
 
-  // odd/tasks/superadmin-multisistema.md T4 (S4): a superadmin sees their normal systems plus the "Superadministrador"
+  // odd/tasks/superadmin-multisistema.md T4 (S4): a superadmin sees their normal systems plus the "Control"
   // option (SIST_ID -1, last). Choosing it gives the superadmin-only view on /panel; a normal system lands on "/".
-  const OPCION_SUPERADMIN = { SIST_ID: -1, SIST_NOMBRE: 'Superadministrador', esModoSuperAdmin: true };
+  const OPCION_SUPERADMIN = { SIST_ID: -1, SIST_NOMBRE: 'Control', esModoSuperAdmin: true };
   const SISTEMAS_SUPERADMIN = [...SISTEMAS, OPCION_SUPERADMIN];
 
   function enSistemasSuperAdmin() {
@@ -141,17 +141,17 @@ describe('LoginComponent (legacy views/Auth/Login.vue)', () => {
     });
   }
 
-  it('offers a superadmin the "Superadministrador" option after their systems, marked with a shield', () => {
+  it('offers a superadmin the "Control" option after their systems, marked with a shield', () => {
     const { fixture, el } = enSistemasSuperAdmin();
     fixture.detectChanges();
     const opciones = Array.from(el.querySelectorAll('.system-options .system-option'));
-    expect(opciones.map(b => b.querySelector('.system-option-name')?.textContent?.trim())).toEqual(['VEO-Regulator', 'SUI853', 'Superadministrador']);
+    expect(opciones.map(b => b.querySelector('.system-option-name')?.textContent?.trim())).toEqual(['VEO-Regulator', 'SUI853', 'Control']);
     expect(opciones.map(b => b.classList.contains('system-option-superadmin'))).toEqual([false, false, true]);
     expect(opciones[2].querySelector('.system-option-name .pi-shield')).not.toBeNull();
     expect(opciones[0].querySelector('.pi-shield')).toBeNull();
   });
 
-  it('sends a superadmin who picks the "Superadministrador" option to /panel', () => {
+  it('sends a superadmin who picks the "Control" option to /panel', () => {
     const { component, authService, router } = enSistemasSuperAdmin();
     component.selectSistema(-1);
     expect(authService.login).toHaveBeenCalledWith({ correo: 'ana@veolia.com', pass: 'secreta', idSistema: -1, segundoFactorToken: 'prueba-codigo' });
@@ -160,7 +160,7 @@ describe('LoginComponent (legacy views/Auth/Login.vue)', () => {
     expect(router.navigate).toHaveBeenCalledWith(['/panel']);
   });
 
-  it('lets a superadmin pick the "Superadministrador" option by its number', () => {
+  it('lets a superadmin pick the "Control" option by its number', () => {
     const { component, authService } = enSistemasSuperAdmin();
     document.dispatchEvent(new KeyboardEvent('keydown', { key: '3' }));
     expect(component.idSistema).toBe(-1);

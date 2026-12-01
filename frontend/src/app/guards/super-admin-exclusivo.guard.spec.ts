@@ -8,7 +8,7 @@ import { SuperAdminExclusivoGuard } from './super-admin-exclusivo.guard';
 
 // odd/tasks/seguridad.md T8, S6 (user, verbatim): "los super admin solo ven tod la parte suepr admin no peuden ve
 // nada mas dle sitema"; "Menú + API: perfil exclusivo de verdad". Narrowed by odd/tasks/superadmin-multisistema.md
-// T4 (S4, "Sí, y cada uno separado"): only a session in superadmin mode (the "Superadministrador" option) is
+// T4 (S4, "Sí, y cada uno separado"): only a session in superadmin mode (the "Control" option) is
 // exclusive and lands on /panel for any other URL; a superadmin in a normal system navigates like any user and the
 // superadmin screens are closed there. The API denies those endpoints too (403).
 

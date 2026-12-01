@@ -16,14 +16,14 @@ namespace Veolia.Api.Tests;
 
 /// <summary>
 /// odd/tasks/superadmin-multisistema.md T1 (S2, S4, S6): login and system switch offer a superadmin their assigned
-/// systems plus "Superadministrador" (reserved SIST_ID -1); the session token carries the mode (claim modo=superadmin,
+/// systems plus "Control" (reserved SIST_ID -1); the session token carries the mode (claim modo=superadmin,
 /// idSistema -1) and the server re-checks the superadmin flag on every entry into that mode. A normal system still
 /// needs the assignment, superadmins included; non-superadmins never see nor get the mode. Second factor, access log
-/// (no system stored for the mode) and the Conectados presence ("Superadministrador") work for both modes.
+/// (no system stored for the mode) and the Conectados presence ("Control") work for both modes.
 /// </summary>
 public sealed class SuperAdminModoTests(AuthApiSmokeFactory factory) : IClassFixture<AuthApiSmokeFactory>
 {
-    private const string Opcion = "{\"SIST_ID\":-1,\"SIST_NOMBRE\":\"Superadministrador\",\"esModoSuperAdmin\":true}";
+    private const string Opcion = "{\"SIST_ID\":-1,\"SIST_NOMBRE\":\"Control\",\"esModoSuperAdmin\":true}";
     private const string Regulator = "{\"SIST_ID\":1,\"SIST_NOMBRE\":\"Regulator\"}";
     private const string Tarificador = "{\"SIST_ID\":2,\"SIST_NOMBRE\":\"Tarificador\"}";
     private const string SistemaNoEncontrado = "Sistema no encontrado para el usuario";
@@ -31,7 +31,7 @@ public sealed class SuperAdminModoTests(AuthApiSmokeFactory factory) : IClassFix
     // ---------- validate-credentials ----------
 
     [Fact]
-    public async Task ValidateCredentials_SuperAdmin_SeesTheAssignedSystemsPlusSuperadministrador()
+    public async Task ValidateCredentials_SuperAdmin_SeesTheAssignedSystemsPlusControl()
     {
         var e = Entorno();
 
@@ -41,7 +41,7 @@ public sealed class SuperAdminModoTests(AuthApiSmokeFactory factory) : IClassFix
     }
 
     [Fact]
-    public async Task ValidateCredentials_SuperAdminWithoutAssignedSystems_SeesOnlySuperadministrador()
+    public async Task ValidateCredentials_SuperAdminWithoutAssignedSystems_SeesOnlyControl()
     {
         var e = Entorno();
 
@@ -49,7 +49,7 @@ public sealed class SuperAdminModoTests(AuthApiSmokeFactory factory) : IClassFix
     }
 
     [Fact]
-    public async Task ValidateCredentials_NonSuperAdmin_NeverSeesSuperadministrador()
+    public async Task ValidateCredentials_NonSuperAdmin_NeverSeesControl()
     {
         var e = Entorno();
 
@@ -284,7 +284,7 @@ public sealed class SuperAdminModoTests(AuthApiSmokeFactory factory) : IClassFix
     // ---------- presence (Conectados) and logout ----------
 
     [Fact]
-    public async Task Presencia_SuperAdminMode_ShowsSuperadministrador_ThenTheNormalSystemAfterTheSwitch()
+    public async Task Presencia_SuperAdminMode_ShowsControl_ThenTheNormalSystemAfterTheSwitch()
     {
         var e = Entorno();
         var presencia = e.Services.GetRequiredService<PresenciaUsuarios>();
@@ -292,7 +292,7 @@ public sealed class SuperAdminModoTests(AuthApiSmokeFactory factory) : IClassFix
 
         Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(e.Client, HttpMethod.Post, "/api/v1/auth/presencia", new { activo = true }, tokenModo)).StatusCode);
         var enModo = Assert.Single(presencia.Listar().Usuarios);
-        Assert.Equal((TestJwt.SuperAdminSisuId, SistemaSuperAdmin.Nombre, true), (enModo.SisuId, enModo.Sistema, enModo.EsSuperAdmin));
+        Assert.Equal((TestJwt.SuperAdminSisuId, "Control", true), (enModo.SisuId, enModo.Sistema, enModo.EsSuperAdmin));
 
         await SendAsync(e.Client, HttpMethod.Post, "/api/v1/auth/presencia", new { activo = true }, TestJwt.Build(TestJwt.SuperAdminSisuId, idSistema: 10));
         Assert.Equal("Operaciones", Assert.Single(presencia.Listar().Usuarios).Sistema);

@@ -27,7 +27,7 @@ public sealed class SegundoFactorRestablecimientoContractTests(AuthApiSmokeFacto
     private const string NotAdminMessage = "No tiene permisos para administrar usuarios";
     private const string NotSuperAdminMessage = "Acceso denegado: esta opción es exclusiva del superadministrador";
     private const string ExclusivoMessage = "El perfil superadministrador solo puede acceder a la sección de superadministración.";
-    private const string ProtegidoMessage = "Esta cuenta es de superadministrador: se gestiona desde Superadministradores, en el modo Superadministrador. Desde Usuarios solo se le pueden asignar sistemas, menús y roles.";
+    private const string ProtegidoMessage = "Esta cuenta es de superadministrador: se gestiona desde Superadministradores, en el modo Control. Desde Usuarios solo se le pueden asignar sistemas, menús y roles.";
     private const string RestablecidoMessage = "Doble factor restablecido: deberá activarlo de nuevo en su próximo ingreso.";
     private const string SinSegundoFactorMessage = "El usuario no tiene doble factor activo ni pendiente: no hay nada que restablecer.";
     private const string PropioAdminMessage = "No puede restablecer su propio doble factor: pídaselo a otro administrador.";

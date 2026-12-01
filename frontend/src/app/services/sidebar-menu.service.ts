@@ -58,7 +58,7 @@ export class SidebarMenuService {
     // F1 (odd/tasks/roles.md T2b/T4): AUGE_MENU 206 "Roles" under Configuración, created by the T2b script (b4c6a3b).
     { label: 'Roles', path: '/roles', icon: 'users', keywords: ['roles'], menuId: 206 },
     // F2 Módulo de Seguridad (/seguridad): AUGE_MENU 205 ya no se mapea. Desde odd/tasks/seguridad.md T9 (S2, S6)
-    // la pantalla es del grupo estático Superadministrador (gruposSuperAdmin), así que la 205 no se muestra bajo
+    // la pantalla es del grupo estático Control (gruposSuperAdmin), así que la 205 no se muestra bajo
     // Configuración aunque siga activa (Database/SeguridadAccesos/F2-T9-MENU_205_DESACTIVAR.sql la desactiva).
     { label: 'Cálculo Tarifas', path: '/calculo', icon: 'calculator', keywords: ['calculo', 'tarifa', 'costos'], menuId: 401 },
     { label: 'Detallado Tarifas', path: '/tarifas', icon: 'file-text', keywords: ['tarifa', 'detallado tarifas'], menuId: 501 },
@@ -175,7 +175,7 @@ export class SidebarMenuService {
 
     return [{
       id: -600,
-      label: 'Superadministrador',
+      label: 'Control',
       icon: 'shield',
       expanded: false,
       children: [
@@ -191,7 +191,7 @@ export class SidebarMenuService {
 
   /**
    * odd/tasks/seguridad.md T8, S6 by mode (odd/tasks/superadmin-multisistema.md S4, "cada uno separado"): superadmin
-   * mode (AuthService.isModoSuperAdmin) sees only the Superadministrador group, whatever AUGE_MENU groups the menu
+   * mode (AuthService.isModoSuperAdmin) sees only the Control group, whatever AUGE_MENU groups the menu
    * API returned. Any session in a normal system, a superadmin's included, sees its AUGE_MENU groups and no
    * superadmin group.
    */
@@ -260,7 +260,7 @@ export class SidebarMenuService {
     'proyecciones': 'PLANEACIÓN',
     'informes proyecciones': 'PLANEACIÓN',
     'configuracion': 'SISTEMA',
-    'superadministrador': 'SISTEMA'
+    'control': 'SISTEMA'
   };
 
   private readonly sectionOrder: Array<string | null> = [null, 'OPERACIÓN', 'INFORMES', 'PLANEACIÓN', 'SISTEMA'];
@@ -280,7 +280,7 @@ export class SidebarMenuService {
     'proyecciones': 'pi-calendar',
     'informes proyecciones': 'pi-file',
     'configuracion': 'pi-sliders-h',
-    'superadministrador': 'pi-shield'
+    'control': 'pi-shield'
   };
 
   /** Groups the sidebar groups under the shell sections, keeping each section's groups in their original

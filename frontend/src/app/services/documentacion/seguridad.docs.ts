@@ -207,7 +207,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
     ],
     notas: [
       'Antes de asignar un rol, revisá qué opciones tiene: los permisos individuales que queden afuera, de cualquier sistema, se desactivan y no vuelven aunque después retires el rol.',
-      'También podés asignar roles a una cuenta de superadministrador: los usa cuando trabaja en ese sistema, no en la sección Superadministrador.',
+      'También podés asignar roles a una cuenta de superadministrador: los usa cuando trabaja en ese sistema, no en la sección Control.',
       'Un usuario puede tener varios roles. También los ves, como etiquetas, en la columna "Roles" de la pestaña Usuarios.',
       'El usuario ve el cambio la próxima vez que ingresa, recarga la página o cambia de sistema.',
       'Los roles se crean en Configuración > Roles (ver "Crear y administrar roles").'
@@ -249,7 +249,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
     categoria: 'Superadministrador',
     audiencia: 'superadmin',
     titulo: 'Qué ve y qué hace un superadministrador',
-    contenido: 'Al ingresar elegís "Superadministrador" o uno de los sistemas que tenés asignados. Con "Superadministrador" solo ves la sección Superadministrador, tu ayuda en este Centro de documentación y el cambio de tu contraseña; en un sistema asignado trabajás con tus propios menús y roles de ese sistema, como cualquier usuario. Pasás de uno a otro con el selector de sistema.',
+    contenido: 'Al ingresar elegís "Control" o uno de los sistemas que tenés asignados. Con "Control" solo ves la sección Control, tu ayuda en este Centro de documentación y el cambio de tu contraseña; en un sistema asignado trabajás con tus propios menús y roles de ese sistema, como cualquier usuario. Pasás de uno a otro con el selector de sistema.',
     ruta: '/panel',
     secciones: [
       {
@@ -261,26 +261,26 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       {
         titulo: 'Qué no incluye',
         parrafos: [
-          'La sección no da funciones de administración: con "Superadministrador" no gestionás usuarios, roles ni permisos, ni ves las pantallas de operación. Ser administrador tampoco da acceso a esta sección.'
+          'La sección no da funciones de administración: con "Control" no gestionás usuarios, roles ni permisos, ni ves las pantallas de operación. Ser administrador tampoco da acceso a esta sección.'
         ]
       },
       {
         titulo: 'Tus sistemas asignados',
         parrafos: [
-          'Tus sistemas, menús y roles se asignan en Configuración > Usuarios del sistema normal (pestañas Sistemas y Permisos, con su sección Roles), igual que a cualquier usuario: lo hace quien tenga acceso de administrador en ese sistema, también vos si trabajás en él con ese acceso. Con "Superadministrador" no hay pantallas de asignación. Dentro de un sistema normal ser superadministrador no te da nada extra y no ves la sección Superadministrador.',
-          'Si no tenés ningún sistema asignado, igual podés entrar como "Superadministrador".'
+          'Tus sistemas, menús y roles se asignan en Configuración > Usuarios del sistema normal (pestañas Sistemas y Permisos, con su sección Roles), igual que a cualquier usuario: lo hace quien tenga acceso de administrador en ese sistema, también vos si trabajás en él con ese acceso. Con "Control" no hay pantallas de asignación. Dentro de un sistema normal ser superadministrador no te da nada extra y no ves la sección Control.',
+          'Si no tenés ningún sistema asignado, igual podés entrar como "Control".'
         ]
       }
     ],
     pasos: [
       'Ingresá con tu correo, tu contraseña y, si tenés el doble factor activado, el código de tu app autenticadora.',
-      'En la lista de sistemas elegí "Superadministrador": la aplicación te lleva directo al Panel.',
-      'Usá el menú lateral para moverte entre las pantallas de la sección Superadministrador.',
-      'Para trabajar en uno de tus sistemas, elegilo en el selector de sistema de la barra superior; para volver, elegí "Superadministrador" en el mismo selector.'
+      'En la lista de sistemas elegí "Control": la aplicación te lleva directo al Panel.',
+      'Usá el menú lateral para moverte entre las pantallas de la sección Control.',
+      'Para trabajar en uno de tus sistemas, elegilo en el selector de sistema de la barra superior; para volver, elegí "Control" en el mismo selector.'
     ],
     notas: [
-      'Con "Superadministrador", si abrís la dirección de otra pantalla, la aplicación te devuelve al Panel.',
-      'Cada opción es separada: las pantallas de la sección Superadministrador solo funcionan con "Superadministrador", y las de un sistema solo dentro de ese sistema.',
+      'Con "Control", si abrís la dirección de otra pantalla, la aplicación te devuelve al Panel.',
+      'Cada opción es separada: las pantallas de la sección Control solo funcionan con "Control", y las de un sistema solo dentro de ese sistema.',
       'Recomendamos tener al menos dos superadministradores activos, para que uno pueda ayudar al otro (por ejemplo, restablecer su contraseña o su doble factor).'
     ]
   },
@@ -397,8 +397,8 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       'Siempre tiene que quedar al menos un superadministrador activo: el último no se puede retirar ni desactivar.',
       'Con un solo superadministrador, si pierde la contraseña o el celular nadie puede ayudarlo desde la aplicación.',
       'Sobre tu propia cuenta no podés restablecer la contraseña (usá "Cambiar Clave") ni el doble factor (pedíselo a otro superadministrador).',
-      'Al otorgar el perfil, esa cuenta suma la opción "Superadministrador" al elegir el sistema y conserva sus sistemas, menús y roles asignados.',
-      'Los sistemas, menús y roles de una cuenta de superadministrador se asignan en Configuración > Usuarios del sistema normal (pestañas Sistemas y Permisos, con su sección Roles), como a cualquier usuario: lo hace quien tenga acceso de administrador en ese sistema, también un superadministrador que trabaje en él con ese acceso. Con "Superadministrador" no hay pantallas de asignación.',
+      'Al otorgar el perfil, esa cuenta suma la opción "Control" al elegir el sistema y conserva sus sistemas, menús y roles asignados.',
+      'Los sistemas, menús y roles de una cuenta de superadministrador se asignan en Configuración > Usuarios del sistema normal (pestañas Sistemas y Permisos, con su sección Roles), como a cualquier usuario: lo hace quien tenga acceso de administrador en ese sistema, también un superadministrador que trabaje en él con ese acceso. Con "Control" no hay pantallas de asignación.',
       'El doble factor de las cuentas que no son de superadministrador lo restablece un administrador desde Configuración > Usuarios.',
       'Cada cambio queda registrado en la auditoría.'
     ]
@@ -410,7 +410,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
     contenido: 'En Módulo de Seguridad el superadministrador define la política de las contraseñas nuevas: la longitud mínima y si se exige al menos un número y un carácter especial.',
     ruta: '/seguridad',
     pasos: [
-      'Abrí Módulo de Seguridad en la sección Superadministrador.',
+      'Abrí Módulo de Seguridad en la sección Control.',
       'Fijá la "Longitud mínima": no puede ser menor que el mínimo del sistema (10 caracteres).',
       'Marcá o desmarcá "Exigir al menos un número" y "Exigir al menos un carácter especial".',
       'Tocá "Guardar".'

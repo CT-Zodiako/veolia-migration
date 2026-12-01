@@ -4,7 +4,7 @@ import { SuperAdminGuard } from './super-admin.guard';
 import { AuthService } from '../services/auth.service';
 
 // F6 (RF-F6-8, odd/tasks/seguridad.md S1): the superadmin screens are not a menu: AUGE_MENU never grants them.
-// odd/tasks/superadmin-multisistema.md T4 (S4): they open only in superadmin mode (the "Superadministrador"
+// odd/tasks/superadmin-multisistema.md T4 (S4): they open only in superadmin mode (the "Control"
 // option); a superadmin working in a normal system is sent to Inicio like anyone else. The server checks too.
 
 function setup(sesion: { esSuperAdmin: boolean; modoSuperAdmin: boolean }) {

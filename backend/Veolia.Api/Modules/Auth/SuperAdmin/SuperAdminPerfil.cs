@@ -86,7 +86,7 @@ public static class SuperAdminMensajes
 
     // T4b, L17 as amended by superadmin-multisistema T2/T6 (S5): any users-screen write on a superadmin account other
     // than assigning systems, menus and roles.
-    public const string ObjetivoProtegido = "Esta cuenta es de superadministrador: se gestiona desde Superadministradores, en el modo Superadministrador. Desde Usuarios solo se le pueden asignar sistemas, menús y roles.";
+    public const string ObjetivoProtegido = "Esta cuenta es de superadministrador: se gestiona desde Superadministradores, en el modo Control. Desde Usuarios solo se le pueden asignar sistemas, menús y roles.";
 
     // RF-F6-5: "siempre debe existir al menos un superadministrador activo ... con un mensaje claro".
     public const string UltimoRetiro = "No se puede retirar el perfil al último superadministrador activo: otorgue el perfil a otro usuario antes de retirarlo.";

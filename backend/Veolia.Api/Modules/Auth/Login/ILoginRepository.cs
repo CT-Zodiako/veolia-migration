@@ -41,7 +41,7 @@ public interface ILoginDobleFactorRepository
 }
 
 /// <summary>
-/// odd/tasks/superadmin-multisistema.md T1 (S4, S6): what the "Superadministrador" option of login and the system list
+/// odd/tasks/superadmin-multisistema.md T1 (S4, S6): what the "Control" option of login and the system list
 /// needs from the database. Implemented by <see cref="LoginRepository"/>; without it (test doubles) the option is never
 /// listed and a login with <see cref="Veolia.Api.Infrastructure.Auth.AuthJwt.IdSistemaSuperAdmin"/> goes through
 /// <see cref="ILoginRepository.LoginAsync"/> like any unassigned system. Kept apart so existing implementations need no change.

@@ -20,7 +20,7 @@ namespace Veolia.Api.Modules.Auth.Login;
 /// authenticated session without asking the code again.
 /// odd/tasks/conectados.md T2 (S7): logout also removes the user from the connected users
 /// (<see cref="PresenciaUsuarios"/>) at once, without changing its response.
-/// odd/tasks/superadmin-multisistema.md T1 (S2, S4, S6): an active superadmin also gets the "Superadministrador" entry
+/// odd/tasks/superadmin-multisistema.md T1 (S2, S4, S6): an active superadmin also gets the "Control" entry
 /// (<see cref="SistemaSuperAdmin"/>, SIST_ID <see cref="AuthJwt.IdSistemaSuperAdmin"/>) in validate-credentials and, for
 /// their own account, getSistemasByCorreo. Choosing it in login or switchSistema re-checks the flag on the server and
 /// issues a superadmin-mode token (<see cref="AuthJwt.IssueModoSuperAdmin"/>) without needing an assigned system;
@@ -72,7 +72,7 @@ public class LoginController(
             return StatusCode(StatusCodes.Status500InternalServerError, contractMapper.MapLoginError(500, "Error de autenticación"));
         }
 
-        // superadmin-multisistema T1 (S4): a superadmin also picks the "Superadministrador" mode, even with no system.
+        // superadmin-multisistema T1 (S4): a superadmin also picks the "Control" mode, even with no system.
         var esSuperAdmin = await ReadEsSuperAdminAsync(sisuId, cancellationToken);
         IReadOnlyList<object> sistemas = esSuperAdmin ? [.. validacion.Sistemas, SistemaSuperAdmin.Opcion()] : validacion.Sistemas;
 
@@ -255,7 +255,7 @@ public class LoginController(
         return Ok(sistemas);
     }
 
-    // T1 (S4): only the caller's own account gets the "Superadministrador" entry, so nobody learns from this route
+    // T1 (S4): only the caller's own account gets the "Control" entry, so nobody learns from this route
     // whether another e-mail is a superadmin. The flag drives a list only (degrades to false, like the login flag).
     private async Task<bool> OfreceModoSuperAdminAsync(string correo, CancellationToken cancellationToken)
         => TryReadTokenContext(out var caller)

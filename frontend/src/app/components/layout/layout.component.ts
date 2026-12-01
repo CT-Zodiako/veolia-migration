@@ -86,7 +86,7 @@ export class LayoutComponent implements OnInit, OnDestroy {
     return this.authService.isModoSuperAdmin() ? RUTA_INICIO_SUPERADMIN : '/';
   }
 
-  /** superadmin-multisistema S4: the selector marks the "Superadministrador" option apart from the normal systems. */
+  /** superadmin-multisistema S4: the selector marks the "Control" option apart from the normal systems. */
   readonly esOpcionSuperAdmin = esOpcionSuperAdmin;
 
   get enModoSuperAdmin(): boolean {

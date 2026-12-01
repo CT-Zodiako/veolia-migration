@@ -92,11 +92,11 @@ describe('AuthService superadmin flag', () => {
   });
 });
 
-// odd/tasks/superadmin-multisistema.md T4 (S4): a superadmin picks either the "Superadministrador" option (SIST_ID -1,
+// odd/tasks/superadmin-multisistema.md T4 (S4): a superadmin picks either the "Control" option (SIST_ID -1,
 // esModoSuperAdmin) or one of their normal systems; the session is in superadmin mode only in the first case.
 describe('AuthService superadmin mode (superadmin-multisistema S4)', () => {
   const base = `${environment.apiBaseUrl}/api/v1/auth`;
-  const OPCION_SUPERADMIN = { SIST_ID: -1, SIST_NOMBRE: 'Superadministrador', esModoSuperAdmin: true };
+  const OPCION_SUPERADMIN = { SIST_ID: -1, SIST_NOMBRE: 'Control', esModoSuperAdmin: true };
 
   function setup() {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
@@ -113,7 +113,7 @@ describe('AuthService superadmin mode (superadmin-multisistema S4)', () => {
 
   afterEach(() => localStorage.clear());
 
-  it('is in superadmin mode after a superadmin logs into the "Superadministrador" option', () => {
+  it('is in superadmin mode after a superadmin logs into the "Control" option', () => {
     expect(login({ SISU_ID: 9, esSuperAdmin: true }, OPCION_SUPERADMIN).service.isModoSuperAdmin()).toBe(true);
   });
 
@@ -124,7 +124,7 @@ describe('AuthService superadmin mode (superadmin-multisistema S4)', () => {
   });
 
   it('recognises the option by its reserved id when the flag is missing', () => {
-    expect(login({ SISU_ID: 9, esSuperAdmin: true }, { SIST_ID: -1, SIST_NOMBRE: 'Superadministrador' }).service.isModoSuperAdmin()).toBe(true);
+    expect(login({ SISU_ID: 9, esSuperAdmin: true }, { SIST_ID: -1, SIST_NOMBRE: 'Control' }).service.isModoSuperAdmin()).toBe(true);
   });
 
   it('reads the mode from the stored session after a reload', () => {
@@ -136,7 +136,7 @@ describe('AuthService superadmin mode (superadmin-multisistema S4)', () => {
     expect(setup().service.isModoSuperAdmin()).toBe(false);
   });
 
-  it('follows a system switch into and out of the "Superadministrador" option', () => {
+  it('follows a system switch into and out of the "Control" option', () => {
     const { service, backend } = login({ SISU_ID: 9, esSuperAdmin: true }, { SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' });
     service.switchSistema(-1).subscribe();
     backend.expectOne(`${base}/switchSistema`).flush({ status: 200, message: 'OK', auth_token: 'token-sa', sistema: OPCION_SUPERADMIN });

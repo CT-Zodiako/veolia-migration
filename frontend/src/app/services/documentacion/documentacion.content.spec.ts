@@ -224,7 +224,7 @@ describe('Contenido del Centro de documentación: seguridad', () => {
 });
 
 // odd/tasks/superadmin-multisistema.md T5 (S7, rule S2-S5; supersedes seguridad.md S6): a superadmin chooses
-// "Superadministrador" (superadmin screens only) or one of their assigned systems (own menus and roles, like any user),
+// "Control" (superadmin screens only) or one of their assigned systems (own menus and roles, like any user),
 // switching with the system selector; admins and superadmins assign systems, menus and roles to superadmin accounts,
 // while edit, password reset, deactivation, APS and second-factor reset stay restricted.
 describe('Contenido del Centro de documentación: superadministrador en varios sistemas', () => {
@@ -240,17 +240,17 @@ describe('Contenido del Centro de documentación: superadministrador en varios s
 
   it('explains the two modes and the system selector to the superadmin', () => {
     const t = texto('Qué ve y qué hace un superadministrador');
-    expect(t).toMatch(/elegís "Superadministrador" o uno de los sistemas que tenés asignados/);
+    expect(t).toMatch(/elegís "Control" o uno de los sistemas que tenés asignados/);
     expect(t).toMatch(/tus propios menús y roles de ese sistema, como cualquier usuario/);
     expect(t).toMatch(/selector de sistema/);
-    expect(t).toMatch(/Si no tenés ningún sistema asignado, igual podés entrar como "Superadministrador"/);
+    expect(t).toMatch(/Si no tenés ningún sistema asignado, igual podés entrar como "Control"/);
   });
 
   // T6 (S5 clarified, L12): assignment stays in Configuración > Usuarios of the normal system, done by whoever has
   // administrator access there (a superadmin too, when working there with that access); the superadmin mode has none.
   it('says where and by whom systems, menus and roles of a superadmin account are assigned', () => {
     const donde = /Configuración > Usuarios del sistema normal \(pestañas Sistemas y Permisos, con su sección Roles\)/;
-    const sinPantallas = /Con "Superadministrador" no hay pantallas de asignación/;
+    const sinPantallas = /Con "Control" no hay pantallas de asignación/;
 
     const propio = texto('Qué ve y qué hace un superadministrador');
     expect(propio).toMatch(donde);
@@ -264,14 +264,21 @@ describe('Contenido del Centro de documentación: superadministrador en varios s
 
     const usuarios = texto('Crear y editar usuarios');
     expect(usuarios).toMatch(/lo hace quien tenga acceso de administrador en este sistema, también un superadministrador que trabaje acá con ese acceso/);
-    expect(usuarios).toMatch(/con "Superadministrador" no hay pantallas de asignación/);
+    expect(usuarios).toMatch(/con "Control" no hay pantallas de asignación/);
 
     expect(DOCUMENTACION.filter(a => /un administrador o un superadministrador desde Configuración > Usuarios/.test(textoDe(a))).map(a => a.titulo)).toEqual([]);
   });
 
   it('tells a superadmin working in a normal system how to get back', () => {
-    expect(texto('Ingresar y elegir el sistema')).toMatch(/superadministrador.*"Superadministrador".*como cualquier usuario/);
-    expect(texto('Cambiar de sistema sin cerrar sesión')).toMatch(/superadministrador.*"Superadministrador"/);
+    expect(texto('Ingresar y elegir el sistema')).toMatch(/superadministrador.*"Control".*como cualquier usuario/);
+    expect(texto('Cambiar de sistema sin cerrar sesión')).toMatch(/superadministrador.*"Control"/);
+  });
+
+  // L15 (rename): the system option, its mode and the sidebar group are called "Control"; the profile keeps its name.
+  it('names the system option, its mode and the menu group "Control"', () => {
+    const viejo = /"Superadministrador"|(modo|sección|grupo|opción) Superadministrador\b/;
+    expect(DOCUMENTACION.filter(a => viejo.test(textoDe(a))).map(a => a.titulo)).toEqual([]);
+    expect(texto('Qué ve y qué hace un superadministrador')).toMatch(/solo ves la sección Control/);
   });
 
   it('lets admins assign systems, menus and roles to superadmin accounts and keeps the rest restricted', () => {
@@ -285,7 +292,7 @@ describe('Contenido del Centro de documentación: superadministrador en varios s
   });
 });
 
-// Visibilidad por modo (superadmin-multisistema S4; reemplaza a seguridad.md S6): en modo Superadministrador solo se
+// Visibilidad por modo (superadmin-multisistema S4; reemplaza a seguridad.md S6): en modo Control solo se
 // ven Seguridad, esa sección y la pregunta del doble factor; en un sistema normal nunca se ve la sección Superadministrador.
 describe('Contenido del Centro de documentación: audiencia', () => {
   const visibles = (modoSuperAdmin: boolean) => DOCUMENTACION.filter(a => visibleParaPerfil(a, modoSuperAdmin));

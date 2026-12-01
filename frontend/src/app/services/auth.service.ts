@@ -45,14 +45,14 @@ export interface LoginResponse {
 export interface Sistema {
   SIST_ID: number;
   SIST_NOMBRE: string;
-  /** odd/tasks/superadmin-multisistema.md T1 (S4): only on the "Superadministrador" option (active superadmins). */
+  /** odd/tasks/superadmin-multisistema.md T1 (S4): only on the "Control" option (active superadmins). */
   esModoSuperAdmin?: boolean;
 }
 
-/** odd/tasks/superadmin-multisistema.md T1 (S4): reserved SIST_ID of the "Superadministrador" option. */
+/** odd/tasks/superadmin-multisistema.md T1 (S4): reserved SIST_ID of the "Control" option. */
 export const ID_SISTEMA_SUPERADMIN = -1;
 
-/** S4: the "Superadministrador" option (as listed by the API or stored as the session system). */
+/** S4: the "Control" option (as listed by the API or stored as the session system). */
 export function esOpcionSuperAdmin(sistema: { SIST_ID?: number; esModoSuperAdmin?: boolean } | null | undefined): boolean {
   return sistema?.esModoSuperAdmin === true || sistema?.SIST_ID === ID_SISTEMA_SUPERADMIN;
 }
@@ -128,7 +128,7 @@ export class AuthService {
   }
 
   /**
-   * odd/tasks/superadmin-multisistema.md T4 (S4): the session works in the "Superadministrador" option, the only
+   * odd/tasks/superadmin-multisistema.md T4 (S4): the session works in the "Control" option, the only
    * mode where the superadmin view is exclusive; in a normal system a superadmin navigates like any user. Read from
    * the session system (AuthState, else the stored one, so it survives a reload). It also needs the superadmin flag,
    * so an own profile revocation (T4b, L16) leaves the mode at once. Only a UI gate: the token carries the mode.

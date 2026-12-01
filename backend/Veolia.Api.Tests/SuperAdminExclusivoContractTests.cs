@@ -328,7 +328,7 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
     }
 
     // T4 contract: a superadmin who revoked their own flag while in the mode can still load the layout (empty menus),
-    // list their systems (no "Superadministrador" entry any more) and switch to an assigned normal system; switching
+    // list their systems (no "Control" entry any more) and switch to an assigned normal system; switching
     // back into the mode is refused (404, flag re-checked).
     [Fact]
     public async Task ModoSuperAdmin_ProfileLost_CanLeaveTheMode()
@@ -344,7 +344,7 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
         Assert.Equal((HttpStatusCode.OK, 0), (menu.StatusCode, (await ReadJsonAsync(menu)).GetArrayLength()));
         Assert.Equal((HttpStatusCode.OK, 0), (arbol.StatusCode, (await ReadJsonAsync(arbol)).GetArrayLength()));
         Assert.Equal(HttpStatusCode.OK, sistemas.StatusCode);
-        Assert.DoesNotContain("Superadministrador", await sistemas.Content.ReadAsStringAsync());
+        Assert.DoesNotContain("esModoSuperAdmin", await sistemas.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.OK, aNormal.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, aModo.StatusCode);
     }

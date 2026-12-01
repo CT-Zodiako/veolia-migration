@@ -6,7 +6,7 @@ namespace Veolia.Api.Modules.Auth.Seguridad;
 /// <summary>
 /// F2 "Módulo de Seguridad" (docs/requerimientos-seguridad-accesos.md §4, odd/tasks/seguridad.md S2).
 /// T9 (S2, S6; user, verbatim: "lo de modulo de seguridad paso a lo de superusuarios a ese menu"): the screen
-/// moved to the Superadministrador section, so its endpoints (seguridad/politicaClave GET and PUT) are reserved to
+/// moved to the Control section, so its endpoints (seguridad/politicaClave GET and PUT) are reserved to
 /// active superadmins, checked server-side before anything else; admins (menu 204) and everyone else get the
 /// superadmin guard's 403 (superadmin-multisistema T2: the session must be in the superadmin mode too). They are
 /// allowlisted for that mode ([PermitirSuperAdmin]). The active policy
