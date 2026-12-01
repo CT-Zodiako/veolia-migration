@@ -9,8 +9,8 @@ namespace Veolia.Api.Tests;
 /// F1 roles API, T3 (odd/tasks/roles.md S1, S2, S4; docs/requerimientos-seguridad-accesos.md §3 RF-F1-1..10, RNF
 /// seguridad). Every endpoint checks the existing user-admin authorization (menu 204 of system 1, effective
 /// permissions) server-side before reading the body or touching the repository (RF-F1-10); then validates the request
-/// (400), and maps the repository outcome to 404/409/200 with clear Spanish messages. A role assignment on a
-/// superadmin target by a non-superadmin answers 403 (T4b, L17).
+/// (400), and maps the repository outcome to 404/409/200 with clear Spanish messages. An admin may assign roles to a
+/// superadmin target (superadmin-multisistema S5, superseding T4b L17 on this path).
 /// </summary>
 public sealed class RolesContractTests(AuthApiSmokeFactory factory) : IClassFixture<AuthApiSmokeFactory>
 {
@@ -296,23 +296,21 @@ public sealed class RolesContractTests(AuthApiSmokeFactory factory) : IClassFixt
         Assert.Contains($"Asignar:{Otro}:7:{TestJwt.AdminSisuId}", Roles.Calls);
     }
 
-    // T4b (L17): an admin who is not superadmin cannot change a superadmin's assignments (403, nothing changes).
-    // T8 (S6, supersedes the old "admin + superadmin may" half): a superadmin caller is denied every roles endpoint
-    // by the exclusive profile, even when it also holds menu 204, so nothing reaches the repository either.
+    // superadmin-multisistema S5 (supersedes T4b L17 on this path): an admin may assign or remove a role of a
+    // superadmin account; the change reaches the audited repository with the admin as actor.
+    // T8 (S6): a superadmin caller is denied every roles endpoint by the exclusive profile, even when it also holds
+    // menu 204, so nothing reaches the repository either.
     [Theory]
     [InlineData("asignar")]
     [InlineData("retirar")]
-    public async Task SuperAdminTarget_OnlyASuperAdminCaller(string accion)
+    public async Task SuperAdminTarget_AdminCallerIsAllowed(string accion)
     {
         var url = $"{Base}/usuarios/{TestJwt.SuperAdminSisuId}/{accion}";
         var operacion = accion == "asignar" ? "Asignar" : "Retirar";
 
-        var denied = await AdminAsync("POST", url, "{\"rolId\":7}");
-        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
-        Assert.Equal(
-            "Solo un superadministrador puede modificar, restablecer la contraseña o cambiar las asignaciones de otro superadministrador.",
-            (await JsonAsync(denied)).GetProperty("message").GetString());
-        Assert.DoesNotContain($"{operacion}:{TestJwt.SuperAdminSisuId}:7:{TestJwt.AdminSisuId}", Roles.Calls);
+        var allowed = await AdminAsync("POST", url, "{\"rolId\":7}");
+        Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+        Assert.Contains($"{operacion}:{TestJwt.SuperAdminSisuId}:7:{TestJwt.AdminSisuId}", Roles.Calls);
 
         var exclusivo = await SendAsync("POST", url, "{\"rolId\":7}", TestJwt.Build(TestJwt.AdminSuperAdminSisuId));
         Assert.Equal(HttpStatusCode.Forbidden, exclusivo.StatusCode);

@@ -287,13 +287,12 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
     }
 
     // T4b (L17): "Solo un superadmin edita/resetea superadmins" — an admin's write on a superadmin target
-    // answers 403 with a clear message and nothing reaches the repository's write.
+    // answers 403 with a clear message and nothing reaches the repository's write. Systems and menus are
+    // assignable since superadmin-multisistema S5 (next test).
     [Theory]
     [InlineData("/api/v1/auth/updateUsuario")]
     [InlineData("/api/v1/auth/resetPass")]
     [InlineData("/api/v1/auth/setApsxUsuario")]
-    [InlineData("/api/v1/auth/asignarSistema")]
-    [InlineData("/api/v1/auth/uptUserMenu")]
     public async Task AdminWrite_OnSuperAdminTarget_Returns403WithClearMessage(string url)
     {
         var (client, _, _) = Build();
@@ -304,6 +303,22 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal(SuperAdminMensajes.ObjetivoProtegido, (await ReadJsonAsync(response)).GetProperty("message").GetString());
         Assert.Empty(factory.Actores);
+    }
+
+    // superadmin-multisistema S5: an admin may assign systems and menus to a superadmin target; the change reaches
+    // the audited repository with the admin as actor.
+    [Theory]
+    [InlineData("/api/v1/auth/asignarSistema", "AsignarSistema")]
+    [InlineData("/api/v1/auth/uptUserMenu", "UptUserMenu")]
+    public async Task AdminAssignment_OnSuperAdminTarget_IsAllowed(string url, string operacion)
+    {
+        var (client, _, _) = Build();
+        factory.Actores.Clear();
+
+        var response = await SendAsync(client, "POST", url, Cuerpo(TestJwt.SuperAdminSisuId), TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal([$"{operacion}:actor={TestJwt.AdminSisuId}"], factory.Actores);
     }
 
     // The users list marks superadmin rows as protected for a caller who is not superadmin, so the screen

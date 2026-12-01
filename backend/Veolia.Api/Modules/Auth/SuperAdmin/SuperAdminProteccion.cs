@@ -30,6 +30,9 @@ public sealed class SuperAdminProtegidoFilterAttribute : ExceptionFilterAttribut
 /// row (so a concurrent grant waits, as the grant locks it too) and, only when the target is a superadmin,
 /// reads whether the caller is an active superadmin. The caller's row is read without a lock so every path
 /// keeps the single lock order "active superadmins, then target" used by grant/revoke (no deadlock).
+/// odd/tasks/superadmin-multisistema.md S5 ("Admins y superadmins"): the systems, menus and roles assignment
+/// paths use <see cref="BloquearObjetivoAsync"/> instead (same target lock, no caller check); password reset,
+/// edit/deactivate, APS and second-factor reset keep <see cref="ExigirPermisoSobreObjetivoAsync"/>.
 /// </summary>
 public static class SuperAdminProteccion
 {
@@ -38,8 +41,7 @@ public static class SuperAdminProteccion
 
     public static async Task ExigirPermisoSobreObjetivoAsync(IDbConnection connection, IDbTransaction transaction, long objetivoSisuId, long actorSisuId, CancellationToken cancellationToken)
     {
-        var flag = await connection.QueryFirstOrDefaultAsync<int?>(
-            new CommandDefinition(ObjetivoSql, new { objetivo = objetivoSisuId }, transaction, cancellationToken: cancellationToken));
+        var flag = await LeerObjetivoBloqueadoAsync(connection, transaction, objetivoSisuId, cancellationToken);
         if (flag != 1)
         {
             return;
@@ -52,4 +54,16 @@ public static class SuperAdminProteccion
             throw new SuperAdminProtegidoException();
         }
     }
+
+    /// <summary>
+    /// S5: locks the target row as the first statement (same lock order and serialization of the audited
+    /// before/after snapshots as before) without refusing a superadmin target: admins and superadmins may assign
+    /// systems, menus and roles to a superadmin account.
+    /// </summary>
+    public static Task BloquearObjetivoAsync(IDbConnection connection, IDbTransaction transaction, long objetivoSisuId, CancellationToken cancellationToken)
+        => LeerObjetivoBloqueadoAsync(connection, transaction, objetivoSisuId, cancellationToken);
+
+    private static Task<int?> LeerObjetivoBloqueadoAsync(IDbConnection connection, IDbTransaction transaction, long objetivoSisuId, CancellationToken cancellationToken)
+        => connection.QueryFirstOrDefaultAsync<int?>(
+            new CommandDefinition(ObjetivoSql, new { objetivo = objetivoSisuId }, transaction, cancellationToken: cancellationToken));
 }

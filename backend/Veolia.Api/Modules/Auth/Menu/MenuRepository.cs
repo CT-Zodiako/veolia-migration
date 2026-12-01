@@ -227,7 +227,8 @@ WHEN NOT MATCHED THEN
 
         using var connection = await OpenConnectionAsync(cancellationToken);
         using var transaction = connection.BeginTransaction();
-        await SuperAdminProteccion.ExigirPermisoSobreObjetivoAsync(connection, transaction, id, actorSisuId, cancellationToken);
+        // superadmin-multisistema S5: admins and superadmins may assign menus to a superadmin (target lock only).
+        await SuperAdminProteccion.BloquearObjetivoAsync(connection, transaction, id, cancellationToken);
         var antes = await AuditoriaEscritura.LeerIdsAsync(connection, transaction, MenusActivosSql, new { id, sistema }, cancellationToken);
 
         var rowsAffected = await connection.ExecuteAsync(

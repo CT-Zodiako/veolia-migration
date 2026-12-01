@@ -15,7 +15,7 @@ namespace Veolia.Api.Modules.Auth.Roles;
 /// F1 roles (docs/requerimientos-seguridad-accesos.md §3 RF-F1-1..9, §7 RF-F5-3/-7/-8; odd/tasks/roles.md T3 S1, S2,
 /// S4) on the TARIFICADOR tables of Database/SeguridadAccesos/F1-T2-ROLES.sql (unqualified names, CURRENT_SCHEMA).
 /// Each change is one transaction with bind variables only: lock the role (or, for an assignment, the target user
-/// first through <see cref="SuperAdminProteccion"/>), decide, write the change with the AUGE_ROL dates/actors, write
+/// first through <see cref="SuperAdminProteccion.BloquearObjetivoAsync"/>), decide, write the change with the AUGE_ROL dates/actors, write
 /// its AUGE_AUDITORIA rows (ROL_*), commit; every refusal returns before writing and the transaction rolls back.
 /// The schema has no cascades: role links are deleted explicitly, and AUGE_USUAMENU is never touched (S2).
 /// </summary>
@@ -384,15 +384,15 @@ ORDER BY ur.SISU_ID, UPPER(r.ROL_NOMBRE), r.ROL_ID";
     public Task<RolCambio> RetirarAsync(long sisuId, long rolId, long actorSisuId, CancellationToken cancellationToken)
         => CambiarAsignacionAsync(sisuId, rolId, actorSisuId, asignar: false, cancellationToken);
 
-    // RF-F1-7 (D1: several roles per user). The first statement is the L17 superadmin rule on the locked target
-    // (SuperAdminProteccion); a user role change is a change of the user (RF-F5-3: last-change date) and is audited
-    // with the target user. Removing a role deletes only the link: the direct permissions stay (S2).
+    // RF-F1-7 (D1: several roles per user). The first statement locks the target user (SuperAdminProteccion); since
+    // superadmin-multisistema S5 admins and superadmins may assign roles to a superadmin account. A user role change
+    // is a change of the user (RF-F5-3: last-change date) and is audited with the target user. Removing a role deletes only the link: the direct permissions stay (S2).
     private async Task<RolCambio> CambiarAsignacionAsync(long sisuId, long rolId, long actorSisuId, bool asignar, CancellationToken cancellationToken)
     {
         using var connection = await OpenConnectionAsync(cancellationToken);
         using var transaction = connection.BeginTransaction();
 
-        await SuperAdminProteccion.ExigirPermisoSobreObjetivoAsync(connection, transaction, sisuId, actorSisuId, cancellationToken);
+        await SuperAdminProteccion.BloquearObjetivoAsync(connection, transaction, sisuId, cancellationToken);
         var existe = await connection.ExecuteScalarAsync<long>(new CommandDefinition(UsuarioExisteSql, new { sisuId }, transaction, cancellationToken: cancellationToken));
         if (existe == 0)
         {

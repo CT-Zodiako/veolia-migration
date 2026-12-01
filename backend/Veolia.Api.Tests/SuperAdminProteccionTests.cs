@@ -14,7 +14,7 @@ namespace Veolia.Api.Tests;
 /// <summary>
 /// odd/tasks/seguridad.md T4b (S1, S4, L16, L17): "Solo un superadmin edita/resetea superadmins" — every
 /// admin write on a superadmin target is refused inside its transaction unless the caller is an active
-/// superadmin; menu assignment only touches (and audits) the request's system; the users read path
+/// superadmin (since superadmin-multisistema S5, except systems/menus/roles assignment); menu assignment only touches (and audits) the request's system; the users read path
 /// survives missing F5 columns and the audit write path names the F5 scripts when they are missing.
 /// </summary>
 public sealed class SuperAdminProteccionTests
@@ -41,13 +41,12 @@ public sealed class SuperAdminProteccionTests
     private static bool HayEscrituras(AudRecConnection db)
         => db.Sqls.Any(s => s.StartsWith("UPDATE", StringComparison.Ordinal) || s.StartsWith("MERGE", StringComparison.Ordinal) || s.StartsWith("INSERT", StringComparison.Ordinal));
 
-    // L17: an admin (not superadmin) cannot reset, edit or reassign a superadmin; nothing is written or audited.
+    // L17: an admin (not superadmin) cannot reset, edit or change the APS of a superadmin; nothing is written or
+    // audited. Systems and menus are assignable by admins since superadmin-multisistema S5 (test below).
     [Theory]
     [InlineData("resetPass")]
     [InlineData("updateUsuario")]
     [InlineData("setApsxUsuario")]
-    [InlineData("asignarSistema")]
-    [InlineData("uptUserMenu")]
     public async Task AdminWrite_OnSuperAdminTarget_IsRefusedInsideTheTransaction(string operacion)
     {
         var db = Db(objetivoSuperAdmin: true, actorSuperAdmin: false);
@@ -67,8 +66,6 @@ public sealed class SuperAdminProteccionTests
     [InlineData("resetPass", true, true)]
     [InlineData("updateUsuario", true, true)]
     [InlineData("setApsxUsuario", true, true)]
-    [InlineData("asignarSistema", true, true)]
-    [InlineData("uptUserMenu", true, true)]
     [InlineData("resetPass", false, false)]
     [InlineData("updateUsuario", false, false)]
     public async Task Write_ByASuperAdminOrOnAnOrdinaryUser_IsApplied(string operacion, bool objetivoSuperAdmin, bool actorSuperAdmin)
@@ -80,6 +77,27 @@ public sealed class SuperAdminProteccionTests
         Assert.True(HayEscrituras(db));
         Assert.Equal("commit", db.TransactionEvents[^1]);
         Assert.Equal(objetivoSuperAdmin, db.Sqls.Contains(ActorSuperAdmin));
+    }
+
+    // superadmin-multisistema S5: an admin or a superadmin may assign systems and menus to a superadmin; the
+    // target row is still locked in the transaction, the caller is not checked.
+    [Theory]
+    [InlineData("asignarSistema", false)]
+    [InlineData("uptUserMenu", false)]
+    [InlineData("asignarSistema", true)]
+    [InlineData("uptUserMenu", true)]
+    public async Task Assignment_OnSuperAdminTarget_ByAdminOrSuperAdmin_IsApplied(string operacion, bool actorSuperAdmin)
+    {
+        var db = Db(objetivoSuperAdmin: true, actorSuperAdmin);
+
+        await Escribir(operacion, db);
+
+        var bloqueo = db.Commands.FindIndex(c => c.Sql == Objetivo);
+        Assert.Equal(0, bloqueo);
+        Assert.NotNull(db.CommandTransactions[bloqueo]);
+        Assert.True(HayEscrituras(db));
+        Assert.DoesNotContain(ActorSuperAdmin, db.Sqls);
+        Assert.Equal(["begin", "commit"], db.TransactionEvents);
     }
 
     // R3-menu-audit-scope: only options of the request's system are activated, so the before/after snapshot

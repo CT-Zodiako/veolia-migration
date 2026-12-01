@@ -449,9 +449,9 @@ internal sealed class StubMenuRepository(ConcurrentQueue<string>? actores = null
         return Task.FromResult<IReadOnlyList<long>>([11, 22]);
     }
 
+    // superadmin-multisistema S5: menu assignment on a superadmin target is allowed (no L17 emulation).
     public Task<object?> UptUserMenuAsync(long id, IReadOnlyList<long> options, int sistema, long actorSisuId, CancellationToken cancellationToken)
     {
-        StubUsuariosRepository.ExigirPermiso(id, actorSisuId);
         Calls.Enqueue($"UptUserMenu:{id}");
         actores.Enqueue($"UptUserMenu:actor={actorSisuId}");
         return Task.FromResult<object?>(new { rowsAffected = 2 });
@@ -599,9 +599,9 @@ internal sealed class StubRolesRepository : IRolesRepository
     public Task<RolCambio> RetirarAsync(long sisuId, long rolId, long actorSisuId, CancellationToken cancellationToken)
         => CambiarAsignacion("Retirar", sisuId, rolId, actorSisuId, asignar: false);
 
+    // superadmin-multisistema S5: role assignment on a superadmin target is allowed (no L17 emulation).
     private Task<RolCambio> CambiarAsignacion(string operacion, long sisuId, long rolId, long actorSisuId, bool asignar)
     {
-        StubUsuariosRepository.ExigirPermiso(sisuId, actorSisuId);
         Calls.Enqueue($"{operacion}:{sisuId}:{rolId}:{actorSisuId}");
         return Task.FromResult(new RolCambio((sisuId, rolId) switch
         {
@@ -657,9 +657,9 @@ internal sealed class StubAsignacionesRepository(ConcurrentQueue<string>? actore
         ));
     }
 
+    // superadmin-multisistema S5: system assignment on a superadmin target is allowed (no L17 emulation).
     public Task<string> AsignarSistemaAsync(long sisuId, IReadOnlyList<long> asignados, IReadOnlyList<long> noAsignados, long actorSisuId, CancellationToken cancellationToken)
     {
-        StubUsuariosRepository.ExigirPermiso(sisuId, actorSisuId);
         Calls.Enqueue($"AsignarSistema:{sisuId}");
         actores.Enqueue($"AsignarSistema:actor={actorSisuId}");
         return Task.FromResult("Sistemas actualizados");

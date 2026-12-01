@@ -346,16 +346,19 @@ public sealed class RolesRepositoryTests
         AssertTodoEnLaTransaccion(db);
     }
 
-    // T4b (L17): a superadmin target only accepts the change from an active superadmin; nothing is written.
+    // superadmin-multisistema S5 (supersedes T4b L17 on this path): an admin may assign a role to a superadmin
+    // target; the target is still locked first, the caller is not checked, and the change is audited.
     [Fact]
-    public async Task Asignar_SuperAdminTarget_ByANonSuperAdmin_Throws_AndWritesNothing()
+    public async Task Asignar_SuperAdminTarget_ByANonSuperAdmin_IsApplied_AndAudited()
     {
         var db = Asignacion(superAdminObjetivo: 1);
 
-        await Assert.ThrowsAsync<SuperAdminProtegidoException>(() => Repo(db).AsignarAsync(303, 7, Actor, default));
+        Assert.Equal(RolResultado.Aplicado, (await Repo(db).AsignarAsync(303, 7, Actor, default)).Resultado);
 
-        AssertSinEscrituras(db);
-        AssertTodoEnLaTransaccion(db, commit: false);
+        Assert.Equal(SuperAdminProteccion.ObjetivoSql, db.Commands[0].Sql);
+        Assert.DoesNotContain(SuperAdminProteccion.ActorSql, db.Sqls);
+        Assert.Equal(new RegistroAuditoria(AuditoriaTipos.RolAsignado, Actor, 303, "Rol 7 (Analistas)", "No", "Sí"), Assert.Single(db.Auditorias));
+        AssertTodoEnLaTransaccion(db);
     }
 
     [Fact]
@@ -418,13 +421,18 @@ public sealed class RolesRepositoryTests
         Assert.DoesNotContain("commit", db.TransactionEvents);
     }
 
+    // superadmin-multisistema S5: an admin may also remove a role from a superadmin target (audited).
     [Fact]
-    public async Task Retirar_SuperAdminTarget_ByANonSuperAdmin_Throws()
+    public async Task Retirar_SuperAdminTarget_ByANonSuperAdmin_IsApplied_AndAudited()
     {
-        var db = Asignacion(superAdminObjetivo: 1);
+        var db = Asignacion(yaAsignado: 1, superAdminObjetivo: 1);
 
-        await Assert.ThrowsAsync<SuperAdminProtegidoException>(() => Repo(db).RetirarAsync(303, 7, Actor, default));
-        AssertSinEscrituras(db);
+        Assert.Equal(RolResultado.Aplicado, (await Repo(db).RetirarAsync(303, 7, Actor, default)).Resultado);
+
+        Assert.Equal(SuperAdminProteccion.ObjetivoSql, db.Commands[0].Sql);
+        Assert.DoesNotContain(SuperAdminProteccion.ActorSql, db.Sqls);
+        Assert.Equal(new RegistroAuditoria(AuditoriaTipos.RolRetirado, Actor, 303, "Rol 7 (Analistas)", "Sí", "No"), Assert.Single(db.Auditorias));
+        AssertTodoEnLaTransaccion(db);
     }
 
     // ---------- Lecturas (RF-F1-9, RF-F1-7) ----------

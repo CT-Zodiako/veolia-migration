@@ -83,10 +83,10 @@ public interface IRolesRepository
     /// <summary>The roles (active or not) of every user that holds at least one, in one query, ordered by SISU_ID.</summary>
     Task<IReadOnlyList<UsuarioConRoles>> RolesPorUsuarioAsync(CancellationToken cancellationToken);
 
-    /// <summary>Throws <see cref="SuperAdmin.SuperAdminProtegidoException"/> for a superadmin target and a non-superadmin actor.</summary>
+    /// <summary>superadmin-multisistema S5: an admin or a superadmin may assign a role to a superadmin account.</summary>
     Task<RolCambio> AsignarAsync(long sisuId, long rolId, long actorSisuId, CancellationToken cancellationToken);
 
-    /// <summary>Throws <see cref="SuperAdmin.SuperAdminProtegidoException"/> for a superadmin target and a non-superadmin actor.</summary>
+    /// <summary>superadmin-multisistema S5: an admin or a superadmin may remove a role from a superadmin account.</summary>
     Task<RolCambio> RetirarAsync(long sisuId, long rolId, long actorSisuId, CancellationToken cancellationToken);
 }
 

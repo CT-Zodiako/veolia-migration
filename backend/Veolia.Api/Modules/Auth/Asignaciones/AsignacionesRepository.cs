@@ -178,7 +178,8 @@ WHERE USUA_ID = :sisuId
 
         using var connection = await OpenConnectionAsync(cancellationToken);
         using var transaction = connection.BeginTransaction();
-        await SuperAdminProteccion.ExigirPermisoSobreObjetivoAsync(connection, transaction, sisuId, actorSisuId, cancellationToken);
+        // superadmin-multisistema S5: admins and superadmins may assign systems to a superadmin (target lock only).
+        await SuperAdminProteccion.BloquearObjetivoAsync(connection, transaction, sisuId, cancellationToken);
         var antes = await AuditoriaEscritura.LeerIdsAsync(connection, transaction, SistemasActivosSql, new { sisuId }, cancellationToken);
 
         foreach (var sistemaId in asignados.Distinct())

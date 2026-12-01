@@ -15,7 +15,6 @@ namespace Veolia.Api.Modules.Auth.Roles;
 /// </summary>
 [ApiController]
 [Route("api/v1/auth/roles")]
-[SuperAdminProtegidoFilter] // T4b (L17): an assignment change on a superadmin target by a non-superadmin answers 403.
 public class RolesController(
     IRolesRepository rolesRepository,
     IUserAdminAuthorization userAdminAuthorization) : ControllerBase
