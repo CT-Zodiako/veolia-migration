@@ -194,14 +194,54 @@ describe('Contenido del Centro de documentación: seguridad', () => {
   });
 });
 
-// Visibilidad por perfil (seguridad.md S6, perfil exclusivo): un superadministrador solo ve Seguridad, su sección y
-// la pregunta del doble factor; los demás usuarios nunca ven la sección Superadministrador.
+// odd/tasks/superadmin-multisistema.md T5 (S7, rule S2-S5; supersedes seguridad.md S6): a superadmin chooses
+// "Superadministrador" (superadmin screens only) or one of their assigned systems (own menus and roles, like any user),
+// switching with the system selector; admins and superadmins assign systems, menus and roles to superadmin accounts,
+// while edit, password reset, deactivation, APS and second-factor reset stay restricted.
+describe('Contenido del Centro de documentación: superadministrador en varios sistemas', () => {
+  const articulo = (titulo: string) => DOCUMENTACION.find(a => a.titulo === titulo);
+  const texto = (titulo: string) => (articulo(titulo) ? textoDe(articulo(titulo)!) : '');
+
+  it('no longer describes the superadmin profile as exclusive', () => {
+    const exclusivos = DOCUMENTACION.filter(a =>
+      /perfil exclusivo|deja de ver el sistema normal|sin este perfil|no usás el resto del sistema/i.test(textoDe(a))
+    );
+    expect(exclusivos.map(a => a.titulo)).toEqual([]);
+  });
+
+  it('explains the two modes and the system selector to the superadmin', () => {
+    const t = texto('Qué ve y qué hace un superadministrador');
+    expect(t).toMatch(/elegís "Superadministrador" o uno de los sistemas que tenés asignados/);
+    expect(t).toMatch(/tus propios menús y roles de ese sistema, como cualquier usuario/);
+    expect(t).toMatch(/selector de sistema/);
+    expect(t).toMatch(/Si no tenés ningún sistema asignado, igual podés entrar como "Superadministrador"/);
+    expect(t).toMatch(/un administrador o un superadministrador/);
+  });
+
+  it('tells a superadmin working in a normal system how to get back', () => {
+    expect(texto('Ingresar y elegir el sistema')).toMatch(/superadministrador.*"Superadministrador".*como cualquier usuario/);
+    expect(texto('Cambiar de sistema sin cerrar sesión')).toMatch(/superadministrador.*"Superadministrador"/);
+  });
+
+  it('lets admins assign systems, menus and roles to superadmin accounts and keeps the rest restricted', () => {
+    const usuarios = texto('Crear y editar usuarios');
+    expect(usuarios).toMatch(/cuenta de superadministrador podés asignar sistemas, permisos y roles/);
+    expect(usuarios).toMatch(/no podés editarla, reiniciarle la contraseña, desactivarla, cambiarle los APS ni restablecerle el doble factor/);
+    expect(usuarios).not.toMatch(/no se modifican desde acá/);
+    expect(texto('Asignar roles a un usuario')).toMatch(/cuenta de superadministrador/);
+    expect(texto('Restablecer el doble factor de un usuario')).toMatch(/cuentas de superadministrador no podés hacerlo/);
+    expect(texto('Gestionar los superadministradores')).toMatch(/conserva sus sistemas, menús y roles/);
+  });
+});
+
+// Visibilidad por modo (superadmin-multisistema S4; reemplaza a seguridad.md S6): en modo Superadministrador solo se
+// ven Seguridad, esa sección y la pregunta del doble factor; en un sistema normal nunca se ve la sección Superadministrador.
 describe('Contenido del Centro de documentación: audiencia', () => {
-  const visibles = (esSuperAdmin: boolean) => DOCUMENTACION.filter(a => visibleParaPerfil(a, esSuperAdmin));
+  const visibles = (modoSuperAdmin: boolean) => DOCUMENTACION.filter(a => visibleParaPerfil(a, modoSuperAdmin));
   const categorias = (lista: ArticuloDocumentacion[]) => [...new Set(lista.map(a => a.categoria))];
   const SOLO_SUPERADMIN = new Set([...RUTAS_SUPERADMIN].filter(r => r !== 'cambiar-clave' && r !== 'documentacion').map(r => '/' + r));
 
-  it('shows a superadmin only Seguridad, Superadministrador and the two-step FAQ', () => {
+  it('shows the superadmin mode only Seguridad, Superadministrador and the two-step FAQ', () => {
     const lista = visibles(true);
     expect(categorias(lista).sort()).toEqual(['Preguntas frecuentes', 'Seguridad', 'Superadministrador']);
     expect(lista.filter(a => a.categoria === CATEGORIA_FAQ).map(a => a.titulo)).toEqual([
@@ -211,7 +251,7 @@ describe('Contenido del Centro de documentación: audiencia', () => {
     expect(lista.filter(a => a.categoria === 'Superadministrador').length).toBe(7);
   });
 
-  it('hides the Superadministrador section from everyone else and keeps the rest', () => {
+  it('hides the Superadministrador section from every normal-system session and keeps the rest', () => {
     const lista = visibles(false);
     expect(categorias(lista)).not.toContain('Superadministrador');
     expect(lista.length).toBe(DOCUMENTACION.filter(a => a.categoria !== 'Superadministrador').length);

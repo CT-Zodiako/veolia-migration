@@ -151,6 +151,7 @@ Not before the merge:
 - The seed script loads only the first one. After the deployment, that superadmin signs in, enrolls the two-factor and grants the second one in Superadministradores.
 - Why two: the last active superadmin cannot be revoked or deactivated, and only another superadmin can reset a superadmin's password or two-factor. A lone superadmin who loses the password or the phone needs database recovery.
 - The superadmin profile is exclusive. These accounts see only the Superadministrador section (Panel, Logs de Acceso, Auditoría, Superadministradores, Módulo de Seguridad, Llaves de API) and get 403 on every normal screen. Use dedicated accounts with real e-mail addresses, not someone's everyday account.
+  - **Note (2026-11-30):** this exclusive profile is superseded by [`odd/tasks/superadmin-multisistema.md`](../odd/tasks/superadmin-multisistema.md) S2-S5. At login and in the system selector, a superadmin chooses **Superadministrador** (the section above only, landing on Panel) or one of their assigned normal systems, where they get only their own menus and roles of that system, like any user. Admins and superadmins can assign systems, menus and roles to superadmin accounts. Password reset, deactivation, APS and two-factor reset of superadmin accounts stay restricted.
 
 Run the scripts close to the merge. From script 4 (menu 205) and script 9 (menu 206) on, the current production frontend may already list the new menu items for admins until the new frontend is deployed.
 

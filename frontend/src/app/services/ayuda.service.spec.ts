@@ -5,8 +5,9 @@ import { AuthService } from './auth.service';
 import { NotificationService } from './notification.service';
 import { ArticuloDocumentacion, DOCUMENTACION_ARTICULOS } from './documentacion';
 
-// RT-5 + seguridad.md S6 (perfil exclusivo): the documentation a session sees depends on its profile.
-// Sin audiencia = usuarios del sistema normal; 'todos' = cualquier sesión; 'superadmin' = solo superadministradores.
+// RT-5: the documentation a session sees depends on its mode (seguridad.md S6, exclusive profile, superseded by
+// superadmin-multisistema.md S2-S5). Sin audiencia = sesiones en un sistema normal; 'todos' = cualquier sesión;
+// 'superadmin' = solo el modo Superadministrador.
 // odd/tasks/superadmin-multisistema.md T4 (S4): keyed on the session mode — a superadmin working in a normal system
 // reads the normal help, like any user there.
 

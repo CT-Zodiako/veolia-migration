@@ -34,7 +34,7 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
       'Si no tenés ningún sistema asignado, vas a ver "No tiene sistemas activos asignados"; un administrador te lo asigna desde Configuración > Usuarios, pestaña Sistemas.',
       'Para salir, tocá tu nombre arriba a la derecha y elegí "Salir".',
       'Si tu sesión vence mientras trabajás, la aplicación te devuelve a esta pantalla para que vuelvas a ingresar.',
-      'Si tu cuenta es de superadministrador, llegás al Panel de la sección Superadministrador en lugar de Inicio.'
+      'Si tu cuenta es de superadministrador, en la lista también ves "Superadministrador": elegilo para ir al Panel de esa sección, o elegí uno de tus sistemas para trabajar con tus menús y roles de ese sistema, como cualquier usuario.'
     ]
   },
   {
@@ -77,6 +77,7 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
     ],
     notas: [
       'El selector solo aparece si tenés asignado más de un sistema.',
+      'Si tu cuenta es de superadministrador, el selector también muestra "Superadministrador" (aparece aunque tengas un solo sistema asignado): elegilo para pasar a esa sección, y elegí uno de tus sistemas para volver a trabajar en él.',
       'Tus accesos de Inicio y los últimos APS, año y mes que elegiste se guardan por separado para cada sistema.',
       'Si el cambio falla, seguís en el sistema en el que estabas.'
     ]
@@ -254,7 +255,7 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
       'La contraseña reiniciada se muestra una sola vez; al cerrar la ventana ya no se puede volver a ver. Recomendale al usuario cambiarla desde "Cambiar Clave".',
       'Un usuario nuevo no ve nada hasta que le asignes sistemas, permisos (o roles) y APS en las otras pestañas.',
       'La contraseña de un usuario nuevo tiene que cumplir la política de seguridad vigente.',
-      'Las cuentas de superadministrador no se modifican desde acá: solo otro superadministrador puede hacerlo, desde su sección.'
+      'A una cuenta de superadministrador podés asignar sistemas, permisos y roles como a cualquier usuario (un superadministrador también puede hacerlo). Lo demás sigue restringido: no podés editarla, reiniciarle la contraseña, desactivarla, cambiarle los APS ni restablecerle el doble factor; la contraseña, la activación y el doble factor los gestiona otro superadministrador desde Superadministradores.'
     ]
   },
   {

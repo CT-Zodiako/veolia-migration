@@ -2,9 +2,9 @@ import { ArticuloDocumentacion } from './documentacion.model';
 
 /** Documentación de seguridad y accesos (odd/tasks/seguridad.md RT-5): verificación en dos pasos y contraseñas
  *  para todos, roles y doble factor para administradores, y la sección Superadministrador.
- *  Audiencia (seguridad.md S6, perfil exclusivo): Seguridad y la pregunta del doble factor son para 'todos';
- *  Superadministrador solo para 'superadmin', con enlace a sus pantallas; Configuración, para los usuarios del
- *  sistema normal (valor por defecto). */
+ *  Audiencia por modo (superadmin-multisistema S4, reemplaza a seguridad.md S6): Seguridad y la pregunta del doble
+ *  factor son para 'todos'; Superadministrador solo para el modo 'superadmin', con enlace a sus pantallas;
+ *  Configuración, para las sesiones en un sistema normal (valor por defecto). */
 export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
   // ---------------------------------------------------------- Seguridad (todos los usuarios)
   {
@@ -205,6 +205,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
     ],
     notas: [
       'Retirar un rol nunca quita los permisos directos del usuario.',
+      'También podés asignar roles a una cuenta de superadministrador: los usa cuando trabaja en ese sistema, no en la sección Superadministrador.',
       'Un usuario puede tener varios roles. También los ves, como etiquetas, en la columna "Roles" de la pestaña Usuarios.',
       'El usuario ve el cambio la próxima vez que ingresa, recarga la página o cambia de sistema.',
       'Los roles se crean en Configuración > Roles (ver "Crear y administrar roles").'
@@ -246,7 +247,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
     categoria: 'Superadministrador',
     audiencia: 'superadmin',
     titulo: 'Qué ve y qué hace un superadministrador',
-    contenido: 'El superadministrador es un perfil exclusivo de supervisión: con él solo ves la sección Superadministrador, tu ayuda en este Centro de documentación y el cambio de tu contraseña; no usás el resto del sistema.',
+    contenido: 'Al ingresar elegís "Superadministrador" o uno de los sistemas que tenés asignados. Con "Superadministrador" solo ves la sección Superadministrador, tu ayuda en este Centro de documentación y el cambio de tu contraseña; en un sistema asignado trabajás con tus propios menús y roles de ese sistema, como cualquier usuario. Pasás de uno a otro con el selector de sistema.',
     ruta: '/panel',
     secciones: [
       {
@@ -258,18 +259,26 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       {
         titulo: 'Qué no incluye',
         parrafos: [
-          'No da funciones de administración: no gestiona usuarios, roles ni permisos, ni ve las pantallas de operación. Ser administrador tampoco da acceso a esta sección.'
+          'La sección no da funciones de administración: con "Superadministrador" no gestionás usuarios, roles ni permisos, ni ves las pantallas de operación. Ser administrador tampoco da acceso a esta sección.'
+        ]
+      },
+      {
+        titulo: 'Tus sistemas asignados',
+        parrafos: [
+          'Tus sistemas, menús y roles te los asigna un administrador o un superadministrador desde Configuración > Usuarios, igual que a cualquier usuario. Dentro de un sistema normal ser superadministrador no te da nada extra y no ves la sección Superadministrador.',
+          'Si no tenés ningún sistema asignado, igual podés entrar como "Superadministrador".'
         ]
       }
     ],
     pasos: [
       'Ingresá con tu correo, tu contraseña y, si tenés el doble factor activado, el código de tu app autenticadora.',
-      'La aplicación te lleva directo al Panel.',
-      'Usá el menú lateral para moverte entre las pantallas de la sección Superadministrador.'
+      'En la lista de sistemas elegí "Superadministrador": la aplicación te lleva directo al Panel.',
+      'Usá el menú lateral para moverte entre las pantallas de la sección Superadministrador.',
+      'Para trabajar en uno de tus sistemas, elegilo en el selector de sistema de la barra superior; para volver, elegí "Superadministrador" en el mismo selector.'
     ],
     notas: [
-      'Si abrís la dirección de otra pantalla, la aplicación te devuelve al Panel.',
-      'Para operar el sistema hace falta una cuenta de usuario sin este perfil.',
+      'Con "Superadministrador", si abrís la dirección de otra pantalla, la aplicación te devuelve al Panel.',
+      'Cada opción es separada: las pantallas de la sección Superadministrador solo funcionan con "Superadministrador", y las de un sistema solo dentro de ese sistema.',
       'Recomendamos tener al menos dos superadministradores activos, para que uno pueda ayudar al otro (por ejemplo, restablecer su contraseña o su doble factor).'
     ]
   },
@@ -386,7 +395,8 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       'Siempre tiene que quedar al menos un superadministrador activo: el último no se puede retirar ni desactivar.',
       'Con un solo superadministrador, si pierde la contraseña o el celular nadie puede ayudarlo desde la aplicación.',
       'Sobre tu propia cuenta no podés restablecer la contraseña (usá "Cambiar Clave") ni el doble factor (pedíselo a otro superadministrador).',
-      'Al otorgar el perfil, esa cuenta deja de ver el sistema normal y solo ve la sección Superadministrador.',
+      'Al otorgar el perfil, esa cuenta suma la opción "Superadministrador" al elegir el sistema y conserva sus sistemas, menús y roles asignados.',
+      'Los sistemas, menús y roles de una cuenta de superadministrador los asigna un administrador o un superadministrador desde Configuración > Usuarios, como a cualquier usuario.',
       'El doble factor de las cuentas que no son de superadministrador lo restablece un administrador desde Configuración > Usuarios.',
       'Cada cambio queda registrado en la auditoría.'
     ]
