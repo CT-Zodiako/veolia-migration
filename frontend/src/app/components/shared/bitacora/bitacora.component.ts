@@ -15,7 +15,9 @@ import { NgClass } from '@angular/common';
  *   </li>
  * </app-bitacora-dia>
  *
- * The projected content is styled by the consumer's stylesheet (it belongs to the consumer's template).
+ * The projected content is styled by the consumer's stylesheet (it belongs to the consumer's template); the screen
+ * parts around the blocks (log card, bar, filter chips, sentence, loading/empty/error states) are in
+ * bitacora-pantalla.css, which the consumer adds to its styleUrls.
  * Narrow screens use a container query on the day group (≤ 640 px): the time column hides and the
  * time moves to the meta line, the side column moves under the sentence.
  */

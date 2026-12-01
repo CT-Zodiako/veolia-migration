@@ -1,87 +1,6 @@
-/* Shared layout of the superadmin screens: ../shared/superadmin-pantalla.css */
-/* Log card (control-bitacora S2/S3, artboard 02-bitacora-por-dia .tcard): day groups and events come from
-   ../shared/bitacora; the parts projected into them (sentence, meta items, burst list) are styled here. */
-.bitacora {
-  padding: 0;
-  overflow: clip;
-}
-
-.bitacora-barra {
-  display: flex;
-  align-items: center;
-  gap: 8px 12px;
-  flex-wrap: wrap;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--color-border);
-}
-
-.bitacora-barra h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.3;
-  color: var(--color-brand-strong);
-}
-
-.count {
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-
-.num {
-  font-variant-numeric: tabular-nums;
-}
-
-.chips {
-  display: inline-flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 3px 1px 10px;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  background: var(--color-bg-soft);
-  color: var(--color-text-primary);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.chip button {
-  width: 22px;
-  height: 22px;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  display: grid;
-  place-items: center;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  font-size: 10px;
-}
-
-.chip button:hover {
-  background: var(--color-border);
-  color: var(--color-text-primary);
-}
-
-.chip button:focus-visible,
-.ver-intentos:focus-visible {
-  outline: 2px solid var(--color-brand-accent);
-  outline-offset: 2px;
-}
-
-/* Sentence and meta items projected into app-bitacora-evento. */
-[bitacora-frase] b {
-  color: var(--color-text-primary);
-  font-weight: 600;
-}
-
+/* Shared layout of the superadmin screens: ../shared/superadmin-pantalla.css; log card, filter chips, sentence and
+   states: ../shared/bitacora/bitacora-pantalla.css. Here: the parts only this log projects into app-bitacora-evento
+   (superadmin badge, result, burst list) and the KPI cards. */
 .badge-superadmin {
   display: inline-flex;
   align-items: center;
@@ -139,6 +58,11 @@
   color: var(--color-brand-accent);
 }
 
+.ver-intentos:focus-visible {
+  outline: 2px solid var(--color-brand-accent);
+  outline-offset: 2px;
+}
+
 .ver-intentos {
   display: inline-flex;
   align-items: center;
@@ -187,107 +111,6 @@
 .intentos .num {
   font-weight: 600;
   color: var(--color-text-primary);
-}
-
-/* States: loading, no results, error (artboard .loading-cap / .state). */
-.estado-cargando {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--color-border);
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-
-.spin {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  border: 2px solid var(--color-border);
-  border-top-color: var(--color-text-secondary);
-  animation: spin 0.9s linear infinite;
-}
-
-.esqueleto {
-  display: grid;
-  grid-template-columns: 40px 28px 1fr;
-  gap: 12px;
-  align-items: center;
-  padding: 12px 16px;
-}
-
-.esqueleto div {
-  display: grid;
-  gap: 6px;
-}
-
-.skel {
-  display: block;
-  height: 10px;
-  border-radius: 4px;
-  background: var(--color-border);
-  animation: pulso 1.4s ease-in-out infinite;
-}
-
-.skel.nodo {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-}
-
-.estado {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 28px 16px;
-  text-align: center;
-  font-size: 14px;
-  color: var(--color-text-body);
-}
-
-.estado b {
-  color: var(--color-text-primary);
-}
-
-.estado .chips {
-  justify-content: center;
-  margin: 2px 0 4px;
-}
-
-.estado-icono {
-  width: 40px;
-  height: 40px;
-  margin-bottom: 4px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: var(--color-bg-soft);
-  border: 1px solid var(--color-border);
-  color: var(--color-text-secondary);
-}
-
-.estado-error .estado-icono {
-  background: var(--color-bg-danger-soft);
-  border-color: var(--color-border-danger-soft);
-  color: var(--color-brand-accent);
-}
-
-.estado-error b {
-  color: var(--color-brand-strong);
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes pulso {
-  50% {
-    opacity: 0.45;
-  }
 }
 
 /* KPI cards: same look as the superadmin panel cards (superadmin-panel.component.css .kpi-*). */
@@ -366,11 +189,6 @@
   .ver-intentos .pi {
     transition: none;
   }
-
-  .spin,
-  .skel {
-    animation: none;
-  }
 }
 
 @media (max-width: 1280px) {
@@ -388,11 +206,5 @@
 @media (max-width: 760px) {
   .kpi-cards {
     grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 760px) {
-  .bitacora-barra {
-    padding: 12px;
   }
 }

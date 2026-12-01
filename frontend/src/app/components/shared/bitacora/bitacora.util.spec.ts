@@ -1,4 +1,4 @@
-import { VENTANA_RAFAGA_MS, agruparPorDia, agruparRafagas, relativoHoy, textoRafaga, tituloDia } from './bitacora.util';
+import { VENTANA_RAFAGA_MS, agruparPorDia, agruparRafagas, nombreSistema, relativoHoy, textoRafaga, tituloDia } from './bitacora.util';
 
 // Shared bitácora helpers (odd/tasks/control-bitacora.md T1, S2; artboard design/control-tablas/02-bitacora-por-dia.html).
 
@@ -84,5 +84,14 @@ describe('bitacora.util', () => {
     expect(relativoHoy('2026-12-01T09:42:18', '2026-12-01T09:46:00')).toBe('hace 3 min');
     expect(relativoHoy('2026-12-01T07:12:00', '2026-12-01T09:46:00')).toBe('hace 2 horas');
     expect(relativoHoy('2026-11-30T23:59:00', '2026-12-01T09:46:00')).toBe('');
+  });
+
+  // The list APIs return only the system id: the name comes from allSistemas; an unknown id keeps its number.
+  it('names a system from the loaded names, or "Sistema N" when its name is unknown', () => {
+    const nombres = new Map([[1, 'VEO-REGULATOR'], [2, 'SUI853']]);
+
+    expect(nombreSistema(1, nombres)).toBe('VEO-REGULATOR');
+    expect(nombreSistema(9, nombres)).toBe('Sistema 9');
+    expect(nombreSistema(2, new Map())).toBe('Sistema 2');
   });
 });

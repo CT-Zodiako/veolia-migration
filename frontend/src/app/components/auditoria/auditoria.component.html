@@ -65,52 +65,86 @@
     </div>
     <div *ngIf="errorResumen" class="error-message kpi-error">{{ errorResumen }}</div>
 
-    <div *ngIf="error" class="error-message">{{ error }}</div>
+    <div *ngIf="error && error !== errorCarga" class="error-message">{{ error }}</div>
     <div *ngIf="aviso" class="success-message">{{ aviso }}</div>
 
-    <div class="card-section">
-      <p-table
-        [value]="filas"
-        [lazy]="true"
-        [lazyLoadOnInit]="false"
-        [loading]="cargando"
-        [paginator]="true"
-        [rows]="tamanoPagina"
-        [first]="primero"
-        [totalRecords]="total"
-        [showCurrentPageReport]="true"
-        currentPageReportTemplate="{first} - {last} de {totalRecords}"
-        [tableStyle]="{ 'min-width': '100%' }"
-        (onLazyLoad)="cambiarPagina($event)"
-      >
-        <ng-template pTemplate="header">
-          <tr>
-            <th>Fecha-hora</th>
-            <th>Tipo de cambio</th>
-            <th>Realizado por</th>
-            <th>Usuario afectado</th>
-            <th>Qué cambió</th>
-            <th>Valor anterior</th>
-            <th>Valor nuevo</th>
-          </tr>
-        </ng-template>
-        <ng-template pTemplate="body" let-fila>
-          <tr>
-            <td class="nowrap">{{ fechaHora(fila) }}</td>
-            <td>{{ fila.tipoEtiqueta }}</td>
-            <td>{{ fila.actorCorreo || fila.actorSisuId }}</td>
-            <td>{{ fila.objetivoCorreo || fila.objetivoSisuId }}</td>
-            <td>{{ fila.campo }}</td>
-            <td class="valor" [title]="fila.valorAnterior || ''">{{ fila.valorAnterior }}</td>
-            <td class="valor" [title]="fila.valorNuevo || ''">{{ fila.valorNuevo }}</td>
-          </tr>
-        </ng-template>
-        <ng-template pTemplate="emptymessage">
-          <tr>
-            <td colspan="7">No hay registros para el filtro seleccionado.</td>
-          </tr>
-        </ng-template>
-      </p-table>
-    </div>
+    <!-- control-bitacora S2/S3: the page as a log of sentences grouped by day, the difference visible on each change. -->
+    <section class="card-section bitacora" aria-labelledby="auditoria-bitacora-titulo" [attr.aria-busy]="cargando">
+      <div class="bitacora-barra">
+        <h2 id="auditoria-bitacora-titulo">Bitácora de cambios</h2>
+        @if (!errorCarga && !cargando) {<span class="count">{{ conteo }}</span>}
+        <ng-container *ngTemplateOutlet="chipsFiltro"></ng-container>
+      </div>
+
+      @if (cargando) {
+        <div class="estado-cargando" role="status"><span class="spin" aria-hidden="true"></span>Cargando auditoría…</div>
+        @for (ancho of [75, 60, 70, 55]; track $index) {
+          <div class="esqueleto" aria-hidden="true">
+            <span class="skel"></span><span class="skel nodo"></span>
+            <div><span class="skel" [style.width.%]="ancho"></span><span class="skel" [style.width.%]="ancho / 2"></span></div>
+          </div>
+        }
+      } @else if (errorCarga) {
+        <div class="estado estado-error" role="alert">
+          <span class="estado-icono" aria-hidden="true"><i class="pi pi-exclamation-triangle"></i></span>
+          <b>{{ errorCarga }}</b>
+          <span>El registro es de solo lectura: no se modificó nada. Se conservan sus filtros.</span>
+          <p-button type="button" icon="pi pi-refresh" label="Reintentar" severity="secondary" [outlined]="true" (onClick)="reintentar()"></p-button>
+        </div>
+      } @else if (!dias.length) {
+        <div class="estado estado-vacio">
+          <span class="estado-icono" aria-hidden="true"><i class="pi pi-search"></i></span>
+          <b>No hay registros para el filtro seleccionado.</b>
+          @if (chips.length) {
+            <ng-container *ngTemplateOutlet="chipsFiltro"></ng-container>
+            <p-button type="button" class="limpiar-filtros" icon="pi pi-filter-slash" label="Limpiar filtros" severity="secondary"
+              [outlined]="true" (onClick)="limpiar()"></p-button>
+          }
+        </div>
+      } @else {
+        @for (dia of dias; track dia.titulo) {
+          <app-bitacora-dia [titulo]="dia.titulo" [resumen]="dia.resumen" [destacado]="dia.destacado">
+            @for (c of dia.cambios; track c.fila.id) {
+              <li app-bitacora-evento [fecha]="c.fila.fecha" [relativo]="c.relativo" [icono]="c.icono" [etiqueta]="c.fila.tipoEtiqueta"
+                [tono]="c.seguridad ? 'seguridad' : 'normal'">
+                <span bitacora-frase><b>{{ c.actor }}</b> {{ c.verbo }}@if (c.objetivo) {&ngsp;<b>{{ c.objetivo }}</b>}</span>
+                @if (c.seguridad) {<span bitacora-meta class="seguridad">Cambio de seguridad</span>}
+                <div bitacora-detalle class="cambio">
+                  <span class="campo">{{ c.campo }}:</span>&ngsp;
+                  @if (c.oculto) {
+                    <span class="na">no se registra el valor (las contraseñas nunca se guardan)</span>
+                  } @else if (c.lista) {
+                    @for (item of c.lista; track $index) {
+                      @switch (item.estado) {
+                        @case ('agregado') {<span class="d-agregado"><span aria-hidden="true">+ </span><span class="sr-only">agregado </span>{{ item.texto }}</span>}
+                        @case ('quitado') {<span class="d-quitado"><span aria-hidden="true">− </span><span class="sr-only">quitado </span>{{ item.texto }}</span>}
+                        @default {<span class="d-igual">{{ item.texto }}</span>}
+                      }&ngsp;
+                    }
+                  } @else {
+                    <span class="val val-antes" [title]="c.antes">{{ c.antes }}</span><i class="pi pi-arrow-right" aria-hidden="true"></i><span class="sr-only"> pasó a </span><span class="val val-nuevo" [title]="c.despues">{{ c.despues }}</span>
+                  }
+                </div>
+              </li>
+            }
+          </app-bitacora-dia>
+        }
+      }
+
+      @if (total > 0) {
+        <p-paginator [rows]="tamanoPagina" [first]="primero" [totalRecords]="total" [showCurrentPageReport]="true"
+          currentPageReportTemplate="{first} - {last} de {totalRecords}" (onPageChange)="cambiarPagina($event)"></p-paginator>
+      }
+    </section>
+
+    <ng-template #chipsFiltro>
+      @if (chips.length) {
+        <span class="chips">
+          @for (chip of chips; track chip.clave) {
+            <span class="chip">{{ chip.texto }}<button type="button" [attr.aria-label]="'Quitar filtro ' + chip.nombre" (click)="quitarFiltro(chip.clave)"><i class="pi pi-times" aria-hidden="true"></i></button></span>
+          }
+        </span>
+      }
+    </ng-template>
   </ng-container>
 </div>

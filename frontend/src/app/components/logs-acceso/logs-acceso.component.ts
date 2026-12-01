@@ -8,7 +8,8 @@ import { descargarArchivo, mensajeDeErrorBlob } from '../../services/descarga-ar
 import { etiquetaEventoAcceso, fmt } from '../superadmin-panel/superadmin-panel.util';
 import { PaginatorModule } from 'primeng/paginator';
 import { BitacoraDiaComponent, BitacoraEventoComponent } from '../shared/bitacora/bitacora.component';
-import { agruparPorDia, agruparRafagas, ahoraLocal, relativoHoy, textoRafaga } from '../shared/bitacora/bitacora.util';
+import { agruparPorDia, agruparRafagas, ahoraLocal, nombreSistema, relativoHoy, textoRafaga } from '../shared/bitacora/bitacora.util';
+import { AuthService, ID_SISTEMA_SUPERADMIN } from '../../services/auth.service';
 
 const SIN_FILTROS: LogsAccesoFiltro = { desde: '', hasta: '', usuario: '', resultado: '' };
 
@@ -69,7 +70,7 @@ const claveRafaga = (fila: LogAccesoFila): string | null =>
   standalone: true,
   imports: [CommonModule, FormsModule, ...CommonPrimeNgModules, PaginatorModule, BitacoraDiaComponent, BitacoraEventoComponent],
   templateUrl: './logs-acceso.component.html',
-  styleUrls: ['../shared/superadmin-pantalla.css', './logs-acceso.component.css']
+  styleUrls: ['../shared/superadmin-pantalla.css', '../shared/bitacora/bitacora-pantalla.css', './logs-acceso.component.css']
 })
 export class LogsAccesoComponent implements OnInit, OnDestroy {
   readonly tamanoPagina = 10;
@@ -101,6 +102,8 @@ export class LogsAccesoComponent implements OnInit, OnDestroy {
   readonly abiertos = new Set<number>();
   /** Browser time of the last load, for "hace X". */
   private ahora = '';
+  /** System names by id (allSistemas, loaded once per screen); empty until it answers or if it fails. */
+  private sistemas: ReadonlyMap<number, string> = new Map();
 
   readonly kpis = KPIS;
   /** KPIs of the last searched filters (whole filtered set); null until the server answers. */
@@ -115,10 +118,19 @@ export class LogsAccesoComponent implements OnInit, OnDestroy {
 
   constructor(
     private logsAccesoService: LogsAccesoService,
+    private authService: AuthService,
     private cdr: ChangeDetectorRef
   ) {}
 
   ngOnInit(): void {
+    this.authService.getAllSistemas().subscribe({
+      next: (sistemas) => {
+        this.sistemas = new Map(sistemas.map((s) => [s.SIST_ID, s.SIST_NOMBRE]));
+        this.cdr.markForCheck();
+      },
+      // Without the names the log still works: systems read "Sistema N".
+      error: () => undefined
+    });
     this.buscar();
   }
 
@@ -236,9 +248,19 @@ export class LogsAccesoComponent implements OnInit, OnDestroy {
     return ICONOS[evento] ?? 'pi-info-circle';
   }
 
-  /** The list returns only the system id (no name): "en Sistema 1" / "sin sistema". */
+  /**
+   * The list returns only the system id; its name comes from allSistemas ("en VEO-REGULATOR", "en Sistema 9" if
+   * unknown). The log stores no system for the Control mode (LoginController: login with -1 and logout in that
+   * mode), and every other successful login or logout has one, so those rows are "en Control". Other rows without
+   * system (e.g. a rejected password before choosing one) are "sin sistema".
+   */
   sistema(fila: LogAccesoFila): string {
-    return fila.idSistema === null || fila.idSistema === undefined ? 'sin sistema' : `en Sistema ${fila.idSistema}`;
+    const id = fila.idSistema;
+    const sesion = fila.resultado === 'EXITOSO' && (fila.evento === 'LOGIN' || fila.evento === 'LOGOUT');
+    if (id === ID_SISTEMA_SUPERADMIN || ((id === null || id === undefined) && sesion)) {
+      return 'en Control';
+    }
+    return id === null || id === undefined ? 'sin sistema' : `en ${nombreSistema(id, this.sistemas)}`;
   }
 
   relativo(fila: LogAccesoFila): string {

@@ -71,6 +71,11 @@ export function relativoHoy(fecha: string, ahora: string): string {
   return fecha.slice(0, 10) === ahora.slice(0, 10) ? hace(fecha, ahora) : '';
 }
 
+/** A system's name from the allSistemas names (the list APIs return only its id); "Sistema N" when unknown. */
+export function nombreSistema(id: number, nombres: ReadonlyMap<number, string>): string {
+  return nombres.get(id) || `Sistema ${id}`;
+}
+
 /** The browser's wall-clock now as AAAA-MM-DDTHH:mm:ss (the list APIs send no server time). */
 export function ahoraLocal(): string {
   const d = new Date();

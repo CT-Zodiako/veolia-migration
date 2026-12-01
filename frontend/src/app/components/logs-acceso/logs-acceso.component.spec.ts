@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { Subject, of, throwError } from 'rxjs';
 import { LogsAccesoComponent } from './logs-acceso.component';
 import { LogAccesoFila, LogsAccesoPagina, LogsAccesoResumen, LogsAccesoService } from '../../services/logs-acceso.service';
+import { AuthService, Sistema } from '../../services/auth.service';
 
 // F4 Logs de acceso screen (docs/requerimientos-seguridad-accesos.md §6 RF-F4-7..9, §8 RF-F6-8;
 // odd/tasks/seguridad.md S1, S3). Superadmin only: the route guard hides it and the server answers
@@ -23,16 +24,19 @@ const SIN_FILTROS = { desde: '', hasta: '', usuario: '', resultado: '' };
 
 const RESUMEN: LogsAccesoResumen = { total: 1234, ingresosExitosos: 800, fallidos: 25, bloqueos: 2, usuarios: 31, ips: 17 };
 
-function setup(servicio: Partial<Record<keyof LogsAccesoService, unknown>> = {}) {
+const SISTEMAS: Sistema[] = [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-REGULATOR' }, { SIST_ID: 2, SIST_NOMBRE: 'SUI853' }];
+
+function setup(servicio: Partial<Record<keyof LogsAccesoService, unknown>> = {}, getAllSistemas: () => unknown = vi.fn(() => of(SISTEMAS))) {
   const logs = {
     consultar: vi.fn(() => of({ filas: FILAS, total: 25, pagina: 1, tamanoPagina: 10 })),
     exportar: vi.fn(() => of({ archivo: new Blob(['x']), truncado: false })),
     resumir: vi.fn(() => of(RESUMEN)),
     ...servicio
   };
+  const auth = { getAllSistemas };
   TestBed.configureTestingModule({
     imports: [LogsAccesoComponent],
-    providers: [{ provide: LogsAccesoService, useValue: logs }]
+    providers: [{ provide: LogsAccesoService, useValue: logs }, { provide: AuthService, useValue: auth }]
   });
   const fixture = TestBed.createComponent(LogsAccesoComponent);
   fixture.detectChanges();
@@ -42,7 +46,7 @@ function setup(servicio: Partial<Record<keyof LogsAccesoService, unknown>> = {})
     (el.querySelector(selector) as HTMLElement).click();
     fixture.detectChanges();
   };
-  return { fixture, component: fixture.componentInstance, logs, el, texts, click };
+  return { fixture, component: fixture.componentInstance, logs, auth, el, texts, click };
 }
 
 const EVENTO = 'li[app-bitacora-evento]';
@@ -78,7 +82,7 @@ describe('LogsAccesoComponent', () => {
     expect(texts(`${EVENTO} .resultado`)).toEqual(['Fallido', 'Exitoso']);
     expect(filas[0]).toContain('Inicio de sesión');
     expect(filas[0]).toContain('Contraseña incorrecta');
-    expect(filas[0]).toContain('en Sistema 1');
+    expect(filas[0]).toContain('en VEO-REGULATOR');
     expect(texts(`${EVENTO} .it-r`)).toEqual(['10.0.0.7', '10.0.0.8']);
     // The result is an icon plus its word, never color alone.
     expect(fallido.querySelector('.resultado i')?.classList).toContain('pi-times');
@@ -102,10 +106,52 @@ describe('LogsAccesoComponent', () => {
     ]);
     const ultimo = texts(EVENTO)[2];
     expect(ultimo).toContain('Cuenta sin identificar inició sesión');
-    expect(ultimo).toContain('sin sistema');
+    // A successful login without system is a Control-mode session (see the allSistemas test below).
+    expect(ultimo).toContain('en Control');
     expect(texts(`${EVENTO} .it-r`)[2]).toBe('Sin IP');
     // Older days carry no relative time: the day header already says "Ayer".
     expect(texts(`${EVENTO} time`)[2]).toBe('18:05:44');
+  });
+
+  // The list API returns only idSistema: the name comes from allSistemas (reachable in Control mode), loaded once.
+  // The log stores no system for the Control mode (LoginController: idSistemaLog null for -1, logout in that mode),
+  // so a successful login or logout without system is "en Control"; other rows without system are "sin sistema".
+  it('names the system of each event from allSistemas, loaded once per screen', () => {
+    const fila = (id: number, cambios: Partial<LogAccesoFila>): LogAccesoFila => ({ ...FILAS[1], id, superAdmin: false, ...cambios });
+    const filas = [
+      fila(6, { idSistema: 2 }),
+      fila(5, { idSistema: 9 }),
+      fila(4, { idSistema: null }),
+      fila(3, { idSistema: null, evento: 'LOGOUT' }),
+      fila(2, { idSistema: -1 }),
+      fila(1, { idSistema: null, resultado: 'FALLIDO', motivo: 'CLAVE_INCORRECTA', motivoEtiqueta: 'Contraseña incorrecta' })
+    ];
+    const { component, fixture, auth, texts } = setup({ consultar: vi.fn(() => pagina(filas)) });
+
+    expect(texts(`${EVENTO} p.it-m`).map((m) => m!.replace(/^.*(en |sin )/, '$1'))).toEqual([
+      'en SUI853', 'en Sistema 9', 'en Control', 'en Control', 'en Control', 'sin sistema'
+    ]);
+
+    component.cambiarPagina({ first: 10, rows: 10 });
+    component.buscar();
+    fixture.detectChanges();
+    expect(auth.getAllSistemas).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to "Sistema N" when the system names cannot be loaded, and shows them when they arrive later', () => {
+    const nombres = new Subject<Sistema[]>();
+    const { fixture, texts } = setup({}, vi.fn(() => nombres));
+
+    expect(texts(EVENTO)[0]).toContain('en Sistema 1');
+
+    nombres.next(SISTEMAS);
+    fixture.detectChanges();
+    expect(texts(EVENTO)[0]).toContain('en VEO-REGULATOR');
+
+    TestBed.resetTestingModule();
+    const fallido = setup({}, vi.fn(() => throwError(() => ({ status: 500 }))));
+    expect(fallido.texts(EVENTO)[0]).toContain('en Sistema 1');
+    expect(fallido.texts('.error-message')).toEqual([]);
   });
 
   // control-bitacora S2: consecutive failed attempts of one account collapse into "N veces en X s".
