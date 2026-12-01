@@ -334,13 +334,17 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       {
         titulo: 'Qué muestra',
         parrafos: [
-          'Fecha y hora, evento, resultado, motivo (por ejemplo, contraseña incorrecta), usuario o correo, IP y si la cuenta es de superadministrador.'
+          'La "Bitácora de accesos" muestra los registros agrupados por día: cada día tiene un encabezado ("Hoy", "Ayer" o la fecha) con cuántos eventos hay en esa página y cuántos fallaron.',
+          'Hay una frase por evento: quién (el correo, con la marca "Superadmin" si la cuenta lo es) y qué pasó, por ejemplo "inició sesión" o "no pudo iniciar sesión". Junto a la frase ves la hora, el resultado (Exitoso o Fallido), el motivo si falló (por ejemplo, contraseña incorrecta), el sistema y la IP; en los eventos de hoy, también hace cuánto pasaron.',
+          'Los intentos fallidos seguidos de una misma cuenta, con el mismo motivo y a menos de 5 minutos uno de otro, se juntan en una sola frase con cuántas veces pasó y en cuánto tiempo, por ejemplo "3 veces en 41 s". Tocá "Ver los 3 intentos" para ver la hora, el motivo y la IP de cada uno.',
+          'Los filtros aplicados aparecen como etiquetas junto al título: tocá la cruz de una para quitar ese filtro y volver a buscar.'
         ]
       }
     ],
     pasos: [
       'Elegí Desde y Hasta y, si querés, filtrá por Usuario (correo) y Resultado.',
       'Tocá "Buscar". "Limpiar" vuelve a los filtros iniciales.',
+      'Recorré la bitácora día por día. Si no hay registros, tocá "Limpiar filtros"; si no se pudo cargar, tocá "Reintentar".',
       'Tocá "Exportar CSV" para descargar todos los registros del último filtro buscado.'
     ],
     notas: [
@@ -355,10 +359,21 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
     titulo: 'Consultar la auditoría de cambios',
     contenido: 'Auditoría es un registro de solo lectura de los cambios de usuarios, asignaciones, roles, doble factor, política de contraseñas y perfil de superadministrador: quién hizo cada cambio, sobre quién y qué valor cambió.',
     ruta: '/auditoria',
+    secciones: [
+      {
+        titulo: 'Qué muestra',
+        parrafos: [
+          'La "Bitácora de cambios" muestra los cambios agrupados por día: cada día tiene un encabezado ("Hoy", "Ayer" o la fecha) con cuántos cambios hay en esa página y cuántos son de seguridad.',
+          'Hay una frase por cambio: quién lo hizo, qué hizo y sobre quién o qué, con la hora y el tipo de cambio. Los cambios de seguridad llevan la marca "Cambio de seguridad".',
+          'Debajo de cada frase se ve qué cambió, sin abrir nada: el valor anterior y el nuevo separados por una flecha (antes → después). En las listas, como los roles o los menús, cada elemento agregado se marca con + y cada quitado con −.',
+          'Los filtros aplicados aparecen como etiquetas junto al título: tocá la cruz de una para quitar ese filtro y volver a buscar.'
+        ]
+      }
+    ],
     pasos: [
       'Elegí Desde y Hasta y, si querés, filtrá por "Realizado por (correo)" y "Tipo de cambio".',
       'Tocá "Buscar". "Limpiar" vuelve a los filtros iniciales.',
-      'Revisá Realizado por, Usuario afectado, Qué cambió, Valor anterior y Valor nuevo.',
+      'Recorré la bitácora día por día: leé quién hizo cada cambio, sobre quién y el valor antes → después. Si no hay registros, tocá "Limpiar filtros"; si no se pudo cargar, tocá "Reintentar".',
       'Tocá "Exportar CSV" para descargar todos los registros del último filtro buscado.'
     ],
     notas: [
@@ -376,8 +391,9 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       {
         titulo: 'Qué muestra la pantalla',
         parrafos: [
-          'La lista de usuarios con Nombre, Correo, Estado, Superadministrador (Sí o No), Doble factor y Acciones, con buscadores por nombre y por correo.',
-          'La columna "Doble factor" indica si se le pide al ingresar ("Exigido" o "No exigido") y el estado de su vinculación: "Activo desde" y una fecha, "Pendiente" o "Sin activar".'
+          'La lista "Usuarios y perfil", en dos grupos: "Superadministradores" (siempre debe quedar al menos uno activo) y "Otros usuarios", cada uno con su cantidad. Arriba podés buscar por nombre y por correo; si la lista es larga, se pagina de a 10.',
+          'Cada usuario muestra sus iniciales, su nombre y su correo (tu cuenta lleva la marca "Tú"), su estado (Activo o Inactivo), su doble factor y, a la derecha, los botones de acción.',
+          'La línea "Doble factor" indica si se le pide al ingresar ("Exigido" o "No exigido") y el estado de su vinculación: "Activo desde" y una fecha, "Pendiente" o "Sin activar".'
         ]
       }
     ],
@@ -385,7 +401,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       'Buscá al usuario por nombre o correo.',
       'Para dar el perfil, tocá "Otorgar perfil" y confirmá con "Otorgar". Solo se otorga a usuarios activos.',
       'Para quitarlo, tocá "Retirar perfil" y confirmá con "Retirar".',
-      'En la fila de otro superadministrador, tocá "Restablecer contraseña", escribí la nueva contraseña dos veces (cumpliendo la política) y confirmá con "Restablecer".',
+      'Junto a otro superadministrador, tocá "Restablecer contraseña", escribí la nueva contraseña dos veces (cumpliendo la política) y confirmá con "Restablecer".',
       'Para su doble factor, tocá el botón del celular ("Restablecer doble factor") y confirmá.',
       'Para bloquear o habilitar su cuenta, tocá "Desactivar" o "Reactivar".',
       'Para pedirle o dejar de pedirle el doble factor a cualquier usuario, tocá el botón del candado ("Activar doble factor" o "Desactivar doble factor") y confirmá.'

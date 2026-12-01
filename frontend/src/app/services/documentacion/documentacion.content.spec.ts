@@ -218,6 +218,37 @@ describe('Contenido del Centro de documentación: seguridad', () => {
     expect(faq).not.toMatch(/dejás de verlas/);
   });
 
+  // odd/tasks/control-bitacora.md (S2, L2-L4): Logs de acceso and Auditoría are logs grouped by day with one sentence per
+  // event or change, and Superadministradores is a list grouped by profile; the help no longer describes table columns.
+  it('describes the Control logs grouped by day and Superadministradores grouped by profile', () => {
+    const texto = (titulo: string) => (articulo(titulo) ? textoDe(articulo(titulo)!) : '');
+    const logs = texto('Consultar los logs de acceso');
+    expect(logs).toMatch(/"Bitácora de accesos"/);
+    expect(logs).toMatch(/agrupados por día/);
+    expect(logs).toMatch(/una frase por evento/);
+    expect(logs).toMatch(/"3 veces en 41 s"/);
+    expect(logs).toMatch(/"Ver los 3 intentos"/);
+    expect(logs).toMatch(/filtros aplicados.*cruz/);
+    expect(logs).not.toMatch(/Fecha y hora, evento, resultado, motivo/);
+
+    const auditoria = texto('Consultar la auditoría de cambios');
+    expect(auditoria).toMatch(/"Bitácora de cambios"/);
+    expect(auditoria).toMatch(/agrupados por día/);
+    expect(auditoria).toMatch(/una frase por cambio/);
+    expect(auditoria).toMatch(/antes → después/);
+    expect(auditoria).toMatch(/filtros aplicados.*cruz/);
+    expect(auditoria).not.toMatch(/Realizado por, Usuario afectado, Qué cambió, Valor anterior y Valor nuevo/);
+
+    const superadmins = texto('Gestionar los superadministradores');
+    expect(superadmins).toMatch(/dos grupos: "Superadministradores".*"Otros usuarios"/);
+    expect(superadmins).not.toMatch(/Superadministrador \(Sí o No\)/);
+
+    const conColumnas = ['Consultar los logs de acceso', 'Consultar la auditoría de cambios', 'Gestionar los superadministradores'].filter(t =>
+      /columna|\bfila\b/i.test(texto(t))
+    );
+    expect(conColumnas).toEqual([]);
+  });
+
   it('contains no e-mail addresses', () => {
     const conCorreo = articulos().filter(a => /[\w.+-]+@[\w-]+\.[\w.]+/.test(textoDe(a)));
     expect(conCorreo.map(a => a.titulo)).toEqual([]);
