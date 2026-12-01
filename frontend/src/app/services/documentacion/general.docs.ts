@@ -255,7 +255,7 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
       'La contraseña reiniciada se muestra una sola vez; al cerrar la ventana ya no se puede volver a ver. Recomendale al usuario cambiarla desde "Cambiar Clave".',
       'Un usuario nuevo no ve nada hasta que le asignes sistemas, permisos (o roles) y APS en las otras pestañas.',
       'La contraseña de un usuario nuevo tiene que cumplir la política de seguridad vigente.',
-      'A una cuenta de superadministrador podés asignar sistemas, permisos y roles como a cualquier usuario (un superadministrador también puede hacerlo). Lo demás sigue restringido: no podés editarla, reiniciarle la contraseña, desactivarla, cambiarle los APS ni restablecerle el doble factor; la contraseña, la activación y el doble factor los gestiona otro superadministrador desde Superadministradores.'
+      'A una cuenta de superadministrador podés asignar sistemas, permisos y roles como a cualquier usuario: lo hace quien tenga acceso de administrador en este sistema, también un superadministrador que trabaje acá con ese acceso (con "Superadministrador" no hay pantallas de asignación). Lo demás sigue restringido: no podés editarla, reiniciarle la contraseña, desactivarla, cambiarle los APS ni restablecerle el doble factor; la contraseña, la activación y el doble factor los gestiona otro superadministrador desde Superadministradores.'
     ]
   },
   {

@@ -123,6 +123,18 @@ public sealed class SuperAdminAsignacionesTests
         Assert.Equal(["begin", "rollback"], db.TransactionEvents);
     }
 
+    // superadmin-multisistema T6 (verifier advisory, L11): MenuRepository only locks the target (BloquearObjetivoAsync)
+    // and never throws SuperAdminProtegidoException, so MenuController no longer carries the dead exception filter.
+    [Fact]
+    public void MenuRepository_NeverCallsTheCallerCheckingProtection_AndTheControllerMapsNoProtectionError()
+    {
+        var fuente = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Veolia.Api", "Modules", "Auth", "Menu", "MenuRepository.cs"));
+
+        Assert.DoesNotContain("ExigirPermisoSobreObjetivoAsync", fuente);
+        Assert.Contains("SuperAdminProteccion.BloquearObjetivoAsync(connection, transaction, id, cancellationToken)", fuente);
+        Assert.Empty(typeof(MenuController).GetCustomAttributes(typeof(SuperAdminProtegidoFilterAttribute), inherit: true));
+    }
+
     // Second-factor reset from Usuarios keeps the L17 check on the locked target row (any caller, the caller is not read).
     [Fact]
     public async Task SecondFactorReset_OnSuperAdminTarget_IsStillRefused()

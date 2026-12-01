@@ -84,8 +84,9 @@ public static class SuperAdminMensajes
     // odd/tasks/apikeys.md L13 A1: malformed body (broken JSON, wrong types, not JSON) of a superadmin POST.
     public const string SolicitudInvalida = "La solicitud no tiene un formato válido";
 
-    // T4b, L17: an admin's write on a superadmin account.
-    public const string ObjetivoProtegido = "Solo un superadministrador puede modificar, restablecer la contraseña o cambiar las asignaciones de otro superadministrador.";
+    // T4b, L17 as amended by superadmin-multisistema T2/T6 (S5): any users-screen write on a superadmin account other
+    // than assigning systems, menus and roles.
+    public const string ObjetivoProtegido = "Esta cuenta es de superadministrador: se gestiona desde Superadministradores, en el modo Superadministrador. Desde Usuarios solo se le pueden asignar sistemas, menús y roles.";
 
     // RF-F6-5: "siempre debe existir al menos un superadministrador activo ... con un mensaje claro".
     public const string UltimoRetiro = "No se puede retirar el perfil al último superadministrador activo: otorgue el perfil a otro usuario antes de retirarlo.";

@@ -517,7 +517,7 @@ describe('PermisosComponent roles (T4b: role assignment in the Permisos tab)', (
   it.each([
     [400, 'El rol está inactivo y no se puede asignar.'],
     [404, 'El rol no existe.'],
-    [403, 'Solo un superadministrador puede modificar, restablecer la contraseña o cambiar las asignaciones de otro superadministrador.']
+    [403, 'No tiene permisos para administrar usuarios']
   ])('shows the server message of a %i inline and keeps the roles', (status, message) => {
     const { fixture, component, el, cambiados } = setupRoles({ asignar: () => throwError(() => ({ status, error: { message } })) });
     component.rolSeleccionado = 3;

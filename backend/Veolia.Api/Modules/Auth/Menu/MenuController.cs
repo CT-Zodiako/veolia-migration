@@ -7,7 +7,6 @@ namespace Veolia.Api.Modules.Auth.Menu;
 
 [ApiController]
 [Route("api/v1/auth")]
-[SuperAdminProtegidoFilter] // T4b (L17): a write on a superadmin target by a non-superadmin answers 403.
 public class MenuController(
     IMenuRepository menuRepository,
     AuthContractMapper contractMapper,

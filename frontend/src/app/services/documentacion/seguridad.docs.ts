@@ -265,7 +265,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       {
         titulo: 'Tus sistemas asignados',
         parrafos: [
-          'Tus sistemas, menús y roles te los asigna un administrador o un superadministrador desde Configuración > Usuarios, igual que a cualquier usuario. Dentro de un sistema normal ser superadministrador no te da nada extra y no ves la sección Superadministrador.',
+          'Tus sistemas, menús y roles se asignan en Configuración > Usuarios del sistema normal (pestañas Sistemas y Permisos, con su sección Roles), igual que a cualquier usuario: lo hace quien tenga acceso de administrador en ese sistema, también vos si trabajás en él con ese acceso. Con "Superadministrador" no hay pantallas de asignación. Dentro de un sistema normal ser superadministrador no te da nada extra y no ves la sección Superadministrador.',
           'Si no tenés ningún sistema asignado, igual podés entrar como "Superadministrador".'
         ]
       }
@@ -396,7 +396,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       'Con un solo superadministrador, si pierde la contraseña o el celular nadie puede ayudarlo desde la aplicación.',
       'Sobre tu propia cuenta no podés restablecer la contraseña (usá "Cambiar Clave") ni el doble factor (pedíselo a otro superadministrador).',
       'Al otorgar el perfil, esa cuenta suma la opción "Superadministrador" al elegir el sistema y conserva sus sistemas, menús y roles asignados.',
-      'Los sistemas, menús y roles de una cuenta de superadministrador los asigna un administrador o un superadministrador desde Configuración > Usuarios, como a cualquier usuario.',
+      'Los sistemas, menús y roles de una cuenta de superadministrador se asignan en Configuración > Usuarios del sistema normal (pestañas Sistemas y Permisos, con su sección Roles), como a cualquier usuario: lo hace quien tenga acceso de administrador en ese sistema, también un superadministrador que trabaje en él con ese acceso. Con "Superadministrador" no hay pantallas de asignación.',
       'El doble factor de las cuentas que no son de superadministrador lo restablece un administrador desde Configuración > Usuarios.',
       'Cada cambio queda registrado en la auditoría.'
     ]

@@ -215,7 +215,29 @@ describe('Contenido del Centro de documentación: superadministrador en varios s
     expect(t).toMatch(/tus propios menús y roles de ese sistema, como cualquier usuario/);
     expect(t).toMatch(/selector de sistema/);
     expect(t).toMatch(/Si no tenés ningún sistema asignado, igual podés entrar como "Superadministrador"/);
-    expect(t).toMatch(/un administrador o un superadministrador/);
+  });
+
+  // T6 (S5 clarified, L12): assignment stays in Configuración > Usuarios of the normal system, done by whoever has
+  // administrator access there (a superadmin too, when working there with that access); the superadmin mode has none.
+  it('says where and by whom systems, menus and roles of a superadmin account are assigned', () => {
+    const donde = /Configuración > Usuarios del sistema normal \(pestañas Sistemas y Permisos, con su sección Roles\)/;
+    const sinPantallas = /Con "Superadministrador" no hay pantallas de asignación/;
+
+    const propio = texto('Qué ve y qué hace un superadministrador');
+    expect(propio).toMatch(donde);
+    expect(propio).toMatch(/lo hace quien tenga acceso de administrador en ese sistema, también vos si trabajás en él con ese acceso/);
+    expect(propio).toMatch(sinPantallas);
+
+    const gestion = texto('Gestionar los superadministradores');
+    expect(gestion).toMatch(donde);
+    expect(gestion).toMatch(/lo hace quien tenga acceso de administrador en ese sistema, también un superadministrador que trabaje en él con ese acceso/);
+    expect(gestion).toMatch(sinPantallas);
+
+    const usuarios = texto('Crear y editar usuarios');
+    expect(usuarios).toMatch(/lo hace quien tenga acceso de administrador en este sistema, también un superadministrador que trabaje acá con ese acceso/);
+    expect(usuarios).toMatch(/con "Superadministrador" no hay pantallas de asignación/);
+
+    expect(DOCUMENTACION.filter(a => /un administrador o un superadministrador desde Configuración > Usuarios/.test(textoDe(a))).map(a => a.titulo)).toEqual([]);
   });
 
   it('tells a superadmin working in a normal system how to get back', () => {
