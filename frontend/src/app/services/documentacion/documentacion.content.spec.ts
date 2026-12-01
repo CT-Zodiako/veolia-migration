@@ -205,6 +205,12 @@ describe('Contenido del Centro de documentación: seguridad', () => {
     expect(permisos).not.toMatch(/Ambos/);
     expect(texto('¿Por qué no veo una pantalla en el menú o un APS en la lista?')).toMatch(/manda el rol/);
     expect(texto('¿Por qué no veo una pantalla en el menú o un APS en la lista?')).not.toMatch(/salvo que también las tengas como permiso directo/);
+    // Verifier follow-up A1: removing or deactivating the role keeps the options also held as individual permissions
+    // (they were role options, so S2 left them on); the ones turned off at assignment do not come back.
+    const faq = texto('¿Por qué no veo una pantalla en el menú o un APS en la lista?');
+    expect(faq).toMatch(/Si el rol se desactiva o te lo retiran, seguís viendo las opciones que también tenías como permiso individual \(porque eran del rol\)/);
+    expect(faq).toMatch(/los permisos individuales que se desactivaron al asignarte el rol no vuelven/);
+    expect(faq).not.toMatch(/dejás de verlas/);
   });
 
   it('contains no e-mail addresses', () => {

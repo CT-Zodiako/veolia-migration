@@ -488,7 +488,7 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
     contenido: 'El menú y los APS dependen de los permisos de tu usuario en el sistema en el que ingresaste. Un administrador los habilita desde Configuración > Usuarios, en las pestañas Permisos y APS.',
     notas: [
       'Revisá primero estar en el sistema correcto: cada sistema tiene su propio menú.',
-      'Las opciones también pueden llegarte por un rol. En un sistema donde tenés un rol con opciones, manda el rol: ves solo las opciones de tus roles. Si el rol se desactiva o te lo retiran, dejás de verlas.',
+      'Las opciones también pueden llegarte por un rol. En un sistema donde tenés un rol con opciones, manda el rol: ves solo las opciones de tus roles. Si el rol se desactiva o te lo retiran, seguís viendo las opciones que también tenías como permiso individual (porque eran del rol); los permisos individuales que se desactivaron al asignarte el rol no vuelven.',
       'Los cambios de permisos se ven la próxima vez que ingresás, recargás la página o cambiás de sistema.'
     ]
   },

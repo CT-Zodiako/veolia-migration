@@ -442,7 +442,7 @@ export class PermisosComponent {
     const usuario = this.usuarioSeleccionadoNombre;
     this.confirmationService.confirm({
       header: 'Asignar rol',
-      message: `¿Seguro que desea asignar el rol «${nombre}» a ${usuario}? En cada sistema donde el rol tiene opciones manda el rol: `
+      message: `¿Seguro que desea asignar el rol «${nombre}» a ${usuario}? En cada sistema donde los roles de ${usuario} (incluido este) tienen opciones manda el rol: `
         + `se desactivarán los permisos individuales de ${usuario} que no sean opciones de sus roles, y no vuelven aunque después se le retire el rol.`,
       icon: 'pi pi-exclamation-triangle',
       acceptLabel: 'Asignar rol',

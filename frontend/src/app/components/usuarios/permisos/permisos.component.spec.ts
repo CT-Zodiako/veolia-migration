@@ -522,8 +522,8 @@ describe('PermisosComponent roles (T4b assignment; roles-prevalecen: the role pr
 
     const confirmacion = confirmation.confirm.mock.calls[0][0] as Confirmation;
     expect(confirmacion.header).toBe('Asignar rol');
-    expect(confirmacion.message).toBe('¿Seguro que desea asignar el rol «Consulta» a Ana Pérez? En cada sistema donde el rol tiene '
-      + 'opciones manda el rol: se desactivarán los permisos individuales de Ana Pérez que no sean opciones de sus roles, '
+    expect(confirmacion.message).toBe('¿Seguro que desea asignar el rol «Consulta» a Ana Pérez? En cada sistema donde los roles '
+      + 'de Ana Pérez (incluido este) tienen opciones manda el rol: se desactivarán los permisos individuales de Ana Pérez que no sean opciones de sus roles, '
       + 'y no vuelven aunque después se le retire el rol.');
     expect(confirmacion.acceptLabel).toBe('Asignar rol');
     expect(roles.asignar).not.toHaveBeenCalled();
