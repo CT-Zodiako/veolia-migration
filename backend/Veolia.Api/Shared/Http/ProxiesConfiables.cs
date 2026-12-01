@@ -11,8 +11,11 @@ namespace Veolia.Api.Infrastructure.Http;
 /// trusted proxy: loopback (127.0.0.1, ::1) by default, plus the addresses in
 /// <c>ForwardedHeaders:KnownProxies</c> and the CIDR networks in <c>ForwardedHeaders:KnownNetworks</c>
 /// (environment variables <c>ForwardedHeaders__KnownProxies__0</c>, <c>ForwardedHeaders__KnownNetworks__0</c>, ...).
-/// From anyone else X-Forwarded-For is ignored, because a client can write it. Only the last entry (the
-/// client the proxy saw) is used: ForwardLimit 1.
+/// From anyone else X-Forwarded-For is ignored, because a client can write it. The header is walked from
+/// the right through every trusted hop (no ForwardLimit) and stops at the first untrusted address, which
+/// becomes the client IP: with a load balancer in front of ARR, configuring the balancer reaches the user,
+/// and client-sent entries further left never win. Only X-Forwarded-For is read: ARR does not send
+/// X-Forwarded-Proto, so a client could set it.
 /// </summary>
 public static class ProxiesConfiables
 {
@@ -24,8 +27,8 @@ public static class ProxiesConfiables
     {
         var options = new ForwardedHeadersOptions
         {
-            ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
-            ForwardLimit = 1
+            ForwardedHeaders = ForwardedHeaders.XForwardedFor,
+            ForwardLimit = null
         };
         options.KnownProxies.Clear();
         options.KnownIPNetworks.Clear();
@@ -59,8 +62,20 @@ public static class ProxiesConfiables
     }
 
     private static IEnumerable<string> Valores(IConfiguration configuration, string key)
-        => configuration.GetSection(key).GetChildren()
+    {
+        var section = configuration.GetSection(key);
+        var children = section.GetChildren().ToList();
+        // ForwardedHeaders__KnownProxies=10.0.0.5 (without __0) is a single value the list reading ignores.
+        if (section.Value is not null && children.Count == 0)
+        {
+            var variable = key.Replace(":", "__", StringComparison.Ordinal);
+            throw new InvalidOperationException(
+                $"{key} must be a list: set {variable}__0, __1, ... (one value each), not {variable}.");
+        }
+
+        return children
             .Select(child => child.Value?.Trim())
             .Where(value => !string.IsNullOrEmpty(value))
             .Select(value => value!);
+    }
 }

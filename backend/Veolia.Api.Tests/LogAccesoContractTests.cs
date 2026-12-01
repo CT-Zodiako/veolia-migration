@@ -245,10 +245,31 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         Assert.Equal(ClientIp, Assert.Single(otherLog.Registros).Ip);
     }
 
+    // Two hops (load balancer -> ARR on the same server -> API): X-Forwarded-For is walked from the right
+    // through every trusted proxy and stops at the first untrusted address. Without the balancer configured
+    // its address is the client; client-sent entries to the left of the first untrusted one never win.
+    [Theory]
+    [InlineData("10.0.0.5", "1.2.3.4, 203.0.113.7, 10.0.0.5", "203.0.113.7")]
+    [InlineData(null, "1.2.3.4, 203.0.113.7, 10.0.0.5", "10.0.0.5")]
+    [InlineData("10.0.0.5", "10.0.0.5, 203.0.113.7, 10.0.0.5", "203.0.113.7")]
+    [InlineData(null, "10.0.0.5, 127.0.0.1, 203.0.113.7", "203.0.113.7")]
+    public async Task Events_ThroughBalancerAndLoopbackProxy_RecordFirstUntrustedAddress(string? balancer, string forwardedFor, string expectedIp)
+    {
+        var settings = balancer is null ? null : new Dictionary<string, string?> { ["ForwardedHeaders:KnownProxies:0"] = balancer };
+        var (client, log, _) = Build(ip: "::1", settings: settings);
+
+        await PostAsync(client, "/api/v1/auth/login", new { correo = "clave@veolia.com", pass = Pass, idSistema = 1 }, forwardedFor: forwardedFor);
+
+        Assert.Equal(expectedIp, Assert.Single(log.Registros).Ip);
+    }
+
     // A misspelt proxy would silently log the proxy address again: the API refuses to start instead.
+    // A single value without __0 (env var ForwardedHeaders__KnownProxies) is not a list and would be ignored.
     [Theory]
     [InlineData("ForwardedHeaders:KnownProxies:0", "10.1.2", "ForwardedHeaders:KnownProxies contains an invalid IP address: '10.1.2'.")]
     [InlineData("ForwardedHeaders:KnownNetworks:0", "172.16.0.0", "ForwardedHeaders:KnownNetworks contains an invalid network (expected CIDR such as 10.0.0.0/8): '172.16.0.0'.")]
+    [InlineData("ForwardedHeaders:KnownProxies", "10.0.0.5", "ForwardedHeaders:KnownProxies must be a list: set ForwardedHeaders__KnownProxies__0, __1, ... (one value each), not ForwardedHeaders__KnownProxies.")]
+    [InlineData("ForwardedHeaders:KnownNetworks", "10.0.0.0/8", "ForwardedHeaders:KnownNetworks must be a list: set ForwardedHeaders__KnownNetworks__0, __1, ... (one value each), not ForwardedHeaders__KnownNetworks.")]
     public void Startup_InvalidTrustedProxySetting_Fails(string key, string value, string message)
     {
         var error = Assert.ThrowsAny<Exception>(() => Build(settings: new() { [key] = value }));
