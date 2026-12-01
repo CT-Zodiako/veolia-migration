@@ -296,15 +296,16 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
     this.cargarActividad();
   }
 
-  private cargarActividad(): void {
-    this.cargar('actividad', this.servicio.actividad(this.consulta(), this.fuente(), LIMITE_ACTIVIDAD), (r) => this.actividad.set(r));
+  /** `automatico` (30 s refresh): its errors skip the global toast; the banner with Reintentar still shows them. */
+  private cargarActividad(automatico = false): void {
+    this.cargar('actividad', this.servicio.actividad(this.consulta(), this.fuente(), LIMITE_ACTIVIDAD, automatico), (r) => this.actividad.set(r));
   }
 
   /** Automatic refresh with the current query and source; skipped while the previous request is pending. */
   private refrescarActividad(): void {
     this.ahora.set(Date.now());
     if (this.subs.get('actividad')?.closed === false) return;
-    this.cargarActividad();
+    this.cargarActividad(true);
   }
 
   private programarSondeo(): void {

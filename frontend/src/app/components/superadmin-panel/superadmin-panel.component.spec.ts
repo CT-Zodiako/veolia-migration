@@ -160,7 +160,7 @@ describe('SuperadminPanelComponent', () => {
     const { servicio, textos, texto } = setup();
 
     expect(servicio.resumen).toHaveBeenCalledWith(SIETE_DIAS);
-    expect(servicio.actividad).toHaveBeenCalledWith(SIETE_DIAS, 'todo', 8);
+    expect(servicio.actividad).toHaveBeenCalledWith(SIETE_DIAS, 'todo', 8, false);
     const tarjetas = textos('.kpi-cards article');
     expect(tarjetas).toHaveLength(4);
     expect(tarjetas[0]).toContain('Ingresos');
@@ -405,7 +405,7 @@ describe('SuperadminPanelComponent', () => {
       expect(textos('.act-list li')[0]).toContain('hace 10 min');
       avanzar(1 * S);
       expect(servicio.actividad).toHaveBeenCalledTimes(3);
-      expect(servicio.actividad).toHaveBeenLastCalledWith(SIETE_DIAS, 'cambios', 8);
+      expect(servicio.actividad).toHaveBeenLastCalledWith(SIETE_DIAS, 'cambios', 8, true);
       expect(textos('.act-list li')[0]).toContain('hace 11 min');
       expect(boton('Ver los 15 accesos')).toBeDefined();
       expect(boton('Ver los 3 cambios')).toBeDefined();
@@ -437,6 +437,27 @@ describe('SuperadminPanelComponent', () => {
       cambiarVisibilidad('hidden');
       cambiarVisibilidad('visible');
       expect(servicio.actividad).toHaveBeenCalledTimes(3);
+    });
+
+    it('asks the automatic refresh without the global toast and shows its failure in the banner with Reintentar', () => {
+      let llamada = 0;
+      const { servicio, component, texto, boton, refrescar } = setup({
+        actividad: vi.fn(() => (llamada++ === 2 ? throwError(() => ({ status: 0 })) : of(actividad())))
+      });
+      component.cambiarFuente('accesos');
+      refrescar();
+      expect(servicio.actividad).toHaveBeenLastCalledWith(SIETE_DIAS, 'accesos', 8, false);
+      expect(texto('.error-banner')).toBe('');
+
+      vi.advanceTimersByTime(30 * S);
+      refrescar();
+      expect(servicio.actividad).toHaveBeenLastCalledWith(SIETE_DIAS, 'accesos', 8, true);
+      expect(texto('.error-banner')).toContain('No se pudo actualizar el panel.');
+
+      boton('Reintentar')!.click();
+      refrescar();
+      expect(servicio.actividad).toHaveBeenLastCalledWith(SIETE_DIAS, 'accesos', 8, false);
+      expect(texto('.error-banner')).toBe('');
     });
 
     it('does not start a refresh while the previous one is still pending', () => {

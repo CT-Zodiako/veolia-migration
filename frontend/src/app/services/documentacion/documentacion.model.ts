@@ -60,7 +60,7 @@ export const CATEGORIAS_DOCUMENTACION = [
   'Reliquidaciones',
   'SUI 853',
   'PGIRS',
-  'Superadministrador',
+  'Control',
   CATEGORIA_FAQ
 ] as const;
 

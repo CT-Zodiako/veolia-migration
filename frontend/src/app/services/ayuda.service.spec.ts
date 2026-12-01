@@ -7,14 +7,14 @@ import { ArticuloDocumentacion, DOCUMENTACION_ARTICULOS } from './documentacion'
 
 // RT-5: the documentation a session sees depends on its mode (seguridad.md S6, exclusive profile, superseded by
 // superadmin-multisistema.md S2-S5). Sin audiencia = sesiones en un sistema normal; 'todos' = cualquier sesión;
-// 'superadmin' = solo el modo Superadministrador.
+// 'superadmin' = solo el modo Control.
 // odd/tasks/superadmin-multisistema.md T4 (S4): keyed on the session mode — a superadmin working in a normal system
 // reads the normal help, like any user there.
 
 const ARTICULOS: ArticuloDocumentacion[] = [
   { categoria: 'Primeros pasos', titulo: 'Ingresar al sistema', contenido: 'a' },
   { categoria: 'Seguridad', titulo: 'Activar el doble factor', contenido: 'b', audiencia: 'todos' },
-  { categoria: 'Superadministrador', titulo: 'Consultar los logs de acceso', contenido: 'c', audiencia: 'superadmin' },
+  { categoria: 'Control', titulo: 'Consultar los logs de acceso', contenido: 'c', audiencia: 'superadmin' },
   { categoria: 'Preguntas frecuentes', titulo: '¿Cómo recupero mi contraseña?', contenido: 'd' },
   { categoria: 'Preguntas frecuentes', titulo: '¿Qué hago si perdí el celular?', contenido: 'e', audiencia: 'todos' }
 ];
@@ -41,11 +41,11 @@ describe('AyudaService: documentación por perfil', () => {
       'Consultar los logs de acceso',
       '¿Qué hago si perdí el celular?'
     ]);
-    expect(servicio.capitulosDocumentacion.map(c => c.categoria)).toEqual(['Seguridad', 'Superadministrador', 'Preguntas frecuentes']);
+    expect(servicio.capitulosDocumentacion.map(c => c.categoria)).toEqual(['Seguridad', 'Control', 'Preguntas frecuentes']);
     expect(servicio.articulosDocumentacion[1].slug).toBe('consultar-los-logs-de-acceso');
   });
 
-  it('never gives the Superadministrador articles to any other session', () => {
+  it('never gives the Control articles to any other session', () => {
     const servicio = crear({ valor: false });
     expect(titulos(servicio.articulosDocumentacion)).toEqual([
       'Ingresar al sistema',
@@ -56,7 +56,7 @@ describe('AyudaService: documentación por perfil', () => {
     expect(servicio.capitulosDocumentacion.map(c => c.categoria)).toEqual(['Primeros pasos', 'Seguridad', 'Preguntas frecuentes']);
   });
 
-  it('gives a superadmin working in a normal system the normal articles, without the Superadministrador ones', () => {
+  it('gives a superadmin working in a normal system the normal articles, without the Control ones', () => {
     const servicio = crear({ valor: false }, true);
     expect(titulos(servicio.articulosDocumentacion)).toEqual([
       'Ingresar al sistema',

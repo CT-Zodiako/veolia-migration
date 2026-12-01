@@ -1,9 +1,9 @@
 import { ArticuloDocumentacion } from './documentacion.model';
 
 /** Documentación de seguridad y accesos (odd/tasks/seguridad.md RT-5): verificación en dos pasos y contraseñas
- *  para todos, roles y doble factor para administradores, y la sección Superadministrador.
+ *  para todos, roles y doble factor para administradores, y la sección Control.
  *  Audiencia por modo (superadmin-multisistema S4, reemplaza a seguridad.md S6): Seguridad y la pregunta del doble
- *  factor son para 'todos'; Superadministrador solo para el modo 'superadmin', con enlace a sus pantallas;
+ *  factor son para 'todos'; Control solo para el modo 'superadmin', con enlace a sus pantallas;
  *  Configuración, para las sesiones en un sistema normal (valor por defecto). */
 export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
   // ---------------------------------------------------------- Seguridad (todos los usuarios)
@@ -244,9 +244,9 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
     ]
   },
 
-  // ---------------------------------------------------------- Superadministrador
+  // ---------------------------------------------------------- Control
   {
-    categoria: 'Superadministrador',
+    categoria: 'Control',
     audiencia: 'superadmin',
     titulo: 'Qué ve y qué hace un superadministrador',
     contenido: 'Al ingresar elegís "Control" o uno de los sistemas que tenés asignados. Con "Control" solo ves la sección Control, tu ayuda en este Centro de documentación y el cambio de tu contraseña; en un sistema asignado trabajás con tus propios menús y roles de ese sistema, como cualquier usuario. Pasás de uno a otro con el selector de sistema.',
@@ -285,7 +285,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
     ]
   },
   {
-    categoria: 'Superadministrador',
+    categoria: 'Control',
     audiencia: 'superadmin',
     titulo: 'Consultar el Panel de uso',
     contenido: 'El Panel resume el uso del sistema en un período: quién está conectado ahora, tarjetas con indicadores, la actividad reciente, un mapa de calor del último año y pestañas con el detalle.',
@@ -325,7 +325,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
     ]
   },
   {
-    categoria: 'Superadministrador',
+    categoria: 'Control',
     audiencia: 'superadmin',
     titulo: 'Consultar los logs de acceso',
     contenido: 'Logs de Acceso es un registro de solo lectura de los ingresos exitosos y fallidos, los cierres de sesión y los eventos de la verificación en dos pasos. Se puede filtrar y exportar a CSV.',
@@ -350,7 +350,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
     ]
   },
   {
-    categoria: 'Superadministrador',
+    categoria: 'Control',
     audiencia: 'superadmin',
     titulo: 'Consultar la auditoría de cambios',
     contenido: 'Auditoría es un registro de solo lectura de los cambios de usuarios, asignaciones, roles, doble factor, política de contraseñas y perfil de superadministrador: quién hizo cada cambio, sobre quién y qué valor cambió.',
@@ -367,7 +367,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
     ]
   },
   {
-    categoria: 'Superadministrador',
+    categoria: 'Control',
     audiencia: 'superadmin',
     titulo: 'Gestionar los superadministradores',
     contenido: 'En Superadministradores otorgás o retirás el perfil, decidís a qué usuarios se les pide el doble factor al ingresar y, en las cuentas de otros superadministradores, restablecés la contraseña o el doble factor y las desactivás o reactivás. Recomendamos tener al menos dos superadministradores activos.',
@@ -404,7 +404,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
     ]
   },
   {
-    categoria: 'Superadministrador',
+    categoria: 'Control',
     audiencia: 'superadmin',
     titulo: 'Configurar la política de contraseñas',
     contenido: 'En Módulo de Seguridad el superadministrador define la política de las contraseñas nuevas: la longitud mínima y si se exige al menos un número y un carácter especial.',
@@ -424,7 +424,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
   },
   // odd/tasks/apikeys.md T4 (S1, S3, S5, S8): llaves de API de APItarifasOCI.
   {
-    categoria: 'Superadministrador',
+    categoria: 'Control',
     audiencia: 'superadmin',
     titulo: 'Emitir y administrar las llaves de API',
     contenido: 'En Llaves de API emitís, reemplazás y revocás las llaves con las que los clientes externos (portal web, app móvil, consultoras) consultan APItarifasOCI. La llave completa se muestra una sola vez, al emitirla.',

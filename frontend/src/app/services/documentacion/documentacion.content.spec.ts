@@ -112,11 +112,12 @@ describe('Contenido del Centro de documentación: seguridad', () => {
   const articulo = (titulo: string) => DOCUMENTACION.find(a => a.titulo === titulo);
   const articulos = () => TODOS.map(articulo).filter((a): a is ArticuloDocumentacion => !!a);
 
-  it('publishes the Seguridad and Superadministrador sections with their articles', () => {
+  it('publishes the Seguridad and Control sections with their articles', () => {
     expect(CATEGORIAS_DOCUMENTACION).toContain('Seguridad');
-    expect(CATEGORIAS_DOCUMENTACION).toContain('Superadministrador');
+    expect(CATEGORIAS_DOCUMENTACION).toContain('Control');
+    expect(CATEGORIAS_DOCUMENTACION).not.toContain('Superadministrador');
     expect(PARA_TODOS.filter(t => articulo(t)?.categoria !== 'Seguridad')).toEqual([]);
-    expect(PARA_SUPERADMINISTRADORES.filter(t => articulo(t)?.categoria !== 'Superadministrador')).toEqual([]);
+    expect(PARA_SUPERADMINISTRADORES.filter(t => articulo(t)?.categoria !== 'Control')).toEqual([]);
   });
 
   it('puts the administrator articles in Configuración, next to Usuarios', () => {
@@ -293,26 +294,26 @@ describe('Contenido del Centro de documentación: superadministrador en varios s
 });
 
 // Visibilidad por modo (superadmin-multisistema S4; reemplaza a seguridad.md S6): en modo Control solo se
-// ven Seguridad, esa sección y la pregunta del doble factor; en un sistema normal nunca se ve la sección Superadministrador.
+// ven Seguridad, esa sección y la pregunta del doble factor; en un sistema normal nunca se ve la sección Control.
 describe('Contenido del Centro de documentación: audiencia', () => {
   const visibles = (modoSuperAdmin: boolean) => DOCUMENTACION.filter(a => visibleParaPerfil(a, modoSuperAdmin));
   const categorias = (lista: ArticuloDocumentacion[]) => [...new Set(lista.map(a => a.categoria))];
   const SOLO_SUPERADMIN = new Set([...RUTAS_SUPERADMIN].filter(r => r !== 'cambiar-clave' && r !== 'documentacion').map(r => '/' + r));
 
-  it('shows the superadmin mode only Seguridad, Superadministrador and the two-step FAQ', () => {
+  it('shows the superadmin mode only Seguridad, Control and the two-step FAQ', () => {
     const lista = visibles(true);
-    expect(categorias(lista).sort()).toEqual(['Preguntas frecuentes', 'Seguridad', 'Superadministrador']);
+    expect(categorias(lista).sort()).toEqual(['Control', 'Preguntas frecuentes', 'Seguridad']);
     expect(lista.filter(a => a.categoria === CATEGORIA_FAQ).map(a => a.titulo)).toEqual([
       '¿Qué hago si perdí el celular con la app autenticadora?'
     ]);
     expect(lista.filter(a => a.categoria === 'Seguridad').length).toBe(DOCUMENTACION.filter(a => a.categoria === 'Seguridad').length);
-    expect(lista.filter(a => a.categoria === 'Superadministrador').length).toBe(7);
+    expect(lista.filter(a => a.categoria === 'Control').length).toBe(7);
   });
 
-  it('hides the Superadministrador section from every normal-system session and keeps the rest', () => {
+  it('hides the Control section from every normal-system session and keeps the rest', () => {
     const lista = visibles(false);
-    expect(categorias(lista)).not.toContain('Superadministrador');
-    expect(lista.length).toBe(DOCUMENTACION.filter(a => a.categoria !== 'Superadministrador').length);
+    expect(categorias(lista)).not.toContain('Control');
+    expect(lista.length).toBe(DOCUMENTACION.filter(a => a.categoria !== 'Control').length);
   });
 
   it('only links each profile to screens it can open', () => {

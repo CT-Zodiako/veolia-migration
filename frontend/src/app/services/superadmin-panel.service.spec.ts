@@ -109,6 +109,52 @@ describe('SuperadminPanelService', () => {
   });
 });
 
+// "Actividad reciente" refreshes itself every 30 s: an automatic refresh that fails is shown by the panel banner
+// (Reintentar), never by a repeated global toast. A refresh the user asked for still shows the toast.
+describe('SuperadminPanelService.actividad errors', () => {
+  function conInterceptor() {
+    const notificaciones = { error: vi.fn(), success: vi.fn(), warn: vi.fn() };
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        provideHttpClient(withInterceptors([httpErrorInterceptor])),
+        provideHttpClientTesting(),
+        { provide: NotificationService, useValue: notificaciones }
+      ]
+    });
+    return { service: TestBed.inject(SuperadminPanelService), http: TestBed.inject(HttpTestingController), notificaciones };
+  }
+
+  afterEach(() => TestBed.inject(HttpTestingController).verify());
+
+  it('never shows the global toast when an automatic refresh fails, and still reports the error with its body', () => {
+    const { service, http, notificaciones } = conInterceptor();
+    const errores: Array<{ status: number; error: unknown }> = [];
+
+    service.actividad(CONSULTA, 'todo', 8, true).subscribe({ error: (e: { status: number; error: unknown }) => errores.push(e) });
+    http.expectOne((r) => r.url === `${PANEL}/actividad`).error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+    service.actividad(CONSULTA, 'todo', 8, true).subscribe({ error: (e: { status: number; error: unknown }) => errores.push(e) });
+    http.expectOne((r) => r.url === `${PANEL}/actividad`).flush({ message: 'boom' }, { status: 503, statusText: 'Service Unavailable' });
+
+    expect(errores.map((e) => e.status)).toEqual([0, 503]);
+    expect(errores[1].error).toEqual({ message: 'boom' });
+    expect(notificaciones.error).not.toHaveBeenCalled();
+  });
+
+  it('keeps the global toast for a load the user asked for', () => {
+    const { service, http, notificaciones } = conInterceptor();
+    const errores: number[] = [];
+
+    service.actividad(CONSULTA, 'todo', 8).subscribe({ error: (e: { status: number }) => errores.push(e.status) });
+    const req = http.expectOne((r) => r.url === `${PANEL}/actividad`);
+    expect(req.request.context.get(KEEP_ERROR_BODY)).toBe(true);
+    req.flush({ message: 'boom' }, { status: 503, statusText: 'Service Unavailable' });
+
+    expect(errores).toEqual([503]);
+    expect(notificaciones.error).toHaveBeenCalledTimes(1);
+  });
+});
+
 // odd/tasks/conectados.md T4 (S2, S4, S7): GET api/v1/auth/panel/conectados, independent of the period query.
 // Its errors are handled by the card ("Sin conexión", Reintentar): the global toast never shows for them.
 describe('SuperadminPanelService.conectados', () => {

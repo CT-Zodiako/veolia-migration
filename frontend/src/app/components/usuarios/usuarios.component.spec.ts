@@ -337,7 +337,7 @@ describe('UsuariosComponent', () => {
   // The server marks those rows (SISU_PROTEGIDO): no edit/reset, the state button is disabled, the lock explains
   // where the account is managed, and a 403 shows its message.
   it('hides edit/reset and disables the state on protected rows, and shows the server 403 message', () => {
-    const msg = 'Esta cuenta es de superadministrador: se gestiona desde Superadministradores, en el modo Superadministrador. Desde Usuarios solo se le pueden asignar sistemas, menús y roles.';
+    const msg = 'Esta cuenta es de superadministrador: se gestiona desde Superadministradores, en el modo Control. Desde Usuarios solo se le pueden asignar sistemas, menús y roles.';
     const { fixture, component } = render({
       getAllUsers: () => of([{ ...usuarios[1], SISU_PROTEGIDO: 1 }, { ...usuarios[0], SISU_PROTEGIDO: 0 }]),
       resetPass: () => throwError(() => ({ status: 403, error: { message: msg } }))
@@ -524,7 +524,7 @@ describe('UsuariosComponent', () => {
 
   it.each([
     [400, 'No puede restablecer su propio doble factor: pídaselo a otro administrador.'],
-    [403, 'Esta cuenta es de superadministrador: se gestiona desde Superadministradores, en el modo Superadministrador. Desde Usuarios solo se le pueden asignar sistemas, menús y roles.'],
+    [403, 'Esta cuenta es de superadministrador: se gestiona desde Superadministradores, en el modo Control. Desde Usuarios solo se le pueden asignar sistemas, menús y roles.'],
     [409, 'El usuario no tiene doble factor activo ni pendiente: no hay nada que restablecer.']
   ])('shows the server %s message when the reset is refused', (status, message) => {
     const { fixture, component, confirmation } = render({
