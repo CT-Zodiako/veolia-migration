@@ -2,7 +2,7 @@
   <div *ngIf="accesoDenegado" class="error-message">{{ error }}</div>
 
   <ng-container *ngIf="!accesoDenegado">
-    <div *ngIf="error" class="error-message">{{ error }}</div>
+    <div *ngIf="error && !errorDeCarga" class="error-message">{{ error }}</div>
     <div *ngIf="exito" class="success-message">{{ exito }}</div>
 
     <!-- KPI cards: same look as the Panel's; counts of the whole list (the table filters do not apply). -->
@@ -41,7 +41,25 @@
       </article>
     </div>
 
-    <div class="card-section">
+    <!-- control-bitacora T3 (artboard 02): people grouped by profile instead of a table; same actions and rules. -->
+    <section class="card-section lista-card" aria-labelledby="h-usuarios-perfil" [attr.aria-busy]="cargando || procesando">
+      <div class="tbar">
+        <div class="tbar-l">
+          <h2 id="h-usuarios-perfil">Usuarios y perfil</h2>
+          @if (listaCargada) {
+            <span class="count lista-conteo"><b>{{ ordenados.length }}</b> usuarios · <b>{{ superAdminsFiltrados }}</b> superadministradores</span>
+          }
+        </div>
+        <div class="filtros-u">
+          <label class="field-inline">Nombre
+            <input pInputText type="text" name="nombreFilter" placeholder="Buscar" [(ngModel)]="nombreFilter" (ngModelChange)="primero = 0" />
+          </label>
+          <label class="field-inline">Correo
+            <input pInputText type="text" name="correoFilter" placeholder="Buscar" [(ngModel)]="correoFilter" (ngModelChange)="primero = 0" />
+          </label>
+        </div>
+      </div>
+
       <small class="field-help">
         El perfil de superadministrador permite consultar y exportar los logs de acceso y la auditoría. No otorga
         funciones de administración. Siempre debe quedar al menos un superadministrador activo; cada cambio queda en la auditoría.
@@ -50,81 +68,103 @@
         enrolamiento y, si se activa de nuevo, deberá escanear un nuevo código QR.
       </small>
 
-      <p-table [value]="filteredUsuarios" [loading]="cargando || procesando" [paginator]="true" [rows]="10" [tableStyle]="{ 'min-width': '100%' }">
-        <ng-template pTemplate="header">
-          <tr>
-            <th>Nombre</th>
-            <th>Correo</th>
-            <th>Estado</th>
-            <th>Superadministrador</th>
-            <th>Doble factor</th>
-            <th>Acciones</th>
-          </tr>
-          <tr class="filter-row">
-            <th><input pInputText type="text" class="column-filter-input" placeholder="Buscar"
-                (input)="nombreFilter = $any($event.target).value" /></th>
-            <th><input pInputText type="text" class="column-filter-input" placeholder="Buscar"
-                (input)="correoFilter = $any($event.target).value" /></th>
-            <th></th>
-            <th></th>
-            <th></th>
-            <th></th>
-          </tr>
-        </ng-template>
-        <ng-template pTemplate="body" let-usuario>
-          <tr>
-            <td>{{ usuario.nombre }} {{ usuario.apellido }}</td>
-            <td>{{ usuario.correo }}</td>
-            <td>{{ usuario.activo ? 'Activo' : 'Inactivo' }}</td>
-            <td>
-              <span class="perfil" [class.perfil-activo]="usuario.superAdmin">{{ usuario.superAdmin ? 'Sí' : 'No' }}</span>
-            </td>
-            <td class="segundo-factor-cell">
-              <span class="dfa-exigido" [class.dfa-exigido-si]="usuario.dobleFactor === true">{{ etiquetaDobleFactorExigido(usuario) }}</span>
-              ·
-              @if (etiquetaSegundoFactor(usuario); as dfa) {
-                <span class="dfa" [ngClass]="'dfa-' + dfa.clase">{{ dfa.texto }}</span>
-              } @else {
-                <span class="dfa-usuarios">—</span>
+      @if (cargando) {
+        <div class="loading-cap" role="status"><span class="spin" aria-hidden="true"></span>Cargando usuarios…</div>
+      }
+
+      @if (cargando && !listaCargada) {
+        @for (n of [1, 2, 3, 4]; track n) {
+          <div class="sk-person" aria-hidden="true"><span class="av"></span><span class="skel"></span><span class="skel corta"></span></div>
+        }
+      } @else if (errorDeCarga) {
+        <div class="state err" role="alert">
+          <span class="ic-lg"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i></span>
+          <b>{{ error }}</b>
+          <p-button class="reintentar" icon="pi pi-refresh" label="Reintentar" severity="secondary" [outlined]="true" size="small"
+            (onClick)="reintentar()"></p-button>
+        </div>
+      } @else if (listaCargada) {
+        <div class="lista-usuarios" [class.ocupada]="cargando || procesando">
+          @for (grupo of grupos; track grupo.titulo) {
+            <div class="grupo">
+              <h3 class="grp-h"><i [class]="grupo.icono" aria-hidden="true"></i>{{ grupo.titulo }} <small>· {{ grupo.total }}{{ grupo.nota }}</small></h3>
+              <div role="list" [attr.aria-label]="grupo.titulo">
+                @for (usuario of grupo.usuarios; track usuario.sisuId) {
+                  <div class="person" [class.off]="!usuario.activo" role="listitem">
+                    <span class="who">
+                      <span class="av" [class.sa]="usuario.superAdmin" aria-hidden="true">{{ iniciales(usuario) }}</span>
+                      <span class="who-t">
+                        <span class="who-n">{{ usuario.nombre }} {{ usuario.apellido }}@if (esPropia(usuario)) {<span class="badge-tu">Tú</span>}</span>
+                        <span class="who-s">{{ usuario.correo }}</span>
+                      </span>
+                    </span>
+                    <span class="facts">
+                      <span class="st estado" [class.ok]="usuario.activo" [class.off]="!usuario.activo">
+                        <i [class]="usuario.activo ? 'pi pi-check' : 'pi pi-minus'" aria-hidden="true"></i>{{ usuario.activo ? 'Activo' : 'Inactivo' }}
+                      </span>
+                      <span class="segundo-factor-cell">
+                        <span class="st" [class.ok]="usuario.dobleFactor === true" [class.off]="usuario.dobleFactor !== true">
+                          <i [class]="usuario.dobleFactor === true ? 'pi pi-lock' : usuario.dobleFactor === false ? 'pi pi-lock-open' : 'pi pi-minus'" aria-hidden="true"></i>Doble factor:
+                          <span class="dfa-exigido">{{ etiquetaDobleFactorExigido(usuario) }}</span>
+                        </span>
+                        <span class="sep"> · </span>
+                        @if (etiquetaSegundoFactor(usuario); as dfa) {
+                          <span class="dfa" [ngClass]="'dfa-' + dfa.clase">{{ dfa.texto }}</span>
+                        } @else {
+                          <span class="dfa-usuarios">—</span>
+                        }
+                      </span>
+                    </span>
+                    <span class="acc">
+                      <p-button *ngIf="usuario.superAdmin" class="accion-retirar" icon="pi pi-user-minus" severity="danger" size="small"
+                        pTooltip="Retirar perfil" [ariaLabel]="'Retirar perfil de ' + usuario.nombre + ' ' + usuario.apellido"
+                        [disabled]="procesando" (onClick)="retirar(usuario)"></p-button>
+                      <p-button *ngIf="!usuario.superAdmin" class="accion-otorgar" icon="pi pi-user-plus" severity="success" size="small"
+                        [pTooltip]="usuario.activo ? 'Otorgar perfil' : 'Solo se otorga a usuarios activos'"
+                        [ariaLabel]="usuario.activo ? 'Otorgar perfil de ' + usuario.nombre + ' ' + usuario.apellido : 'Otorgar perfil (no disponible: Solo se otorga a usuarios activos)'"
+                        [disabled]="procesando || !usuario.activo" (onClick)="otorgar(usuario)"></p-button>
+                      <span class="accion-doble-factor" [pTooltip]="motivoSinCambiarDobleFactor(usuario) ?? accionDobleFactor(usuario)">
+                        <p-button [icon]="usuario.dobleFactor ? 'pi pi-lock-open' : 'pi pi-lock'" [severity]="usuario.dobleFactor ? 'danger' : 'success'"
+                          size="small" [outlined]="true" [ariaLabel]="etiquetaAccionDobleFactor(usuario)"
+                          [disabled]="procesando || !!motivoSinCambiarDobleFactor(usuario)"
+                          (onClick)="cambiarDobleFactor(usuario)"></p-button>
+                      </span>
+                      <span *ngIf="usuario.superAdmin" class="accion-segundo-factor" [pTooltip]="motivoSinRestablecer(usuario) ?? 'Restablecer doble factor'">
+                        <p-button icon="pi pi-mobile" severity="secondary" size="small" [outlined]="true"
+                          [ariaLabel]="etiquetaAccionSegundoFactor(usuario)"
+                          [disabled]="procesando || !!motivoSinRestablecer(usuario)"
+                          (onClick)="restablecerSegundoFactor(usuario)"></p-button>
+                      </span>
+                      <ng-container *ngIf="esOtroSuperAdmin(usuario)">
+                        <p-button class="accion-clave" icon="pi pi-key" severity="secondary" size="small"
+                          pTooltip="Restablecer contraseña" ariaLabel="Restablecer contraseña" [disabled]="procesando"
+                          (onClick)="abrirRestablecer(usuario)"></p-button>
+                        <p-button *ngIf="usuario.activo" class="accion-desactivar" icon="pi pi-ban" severity="danger" size="small" [outlined]="true"
+                          pTooltip="Desactivar" ariaLabel="Desactivar" [disabled]="procesando" (onClick)="desactivar(usuario)"></p-button>
+                        <p-button *ngIf="!usuario.activo" class="accion-reactivar" icon="pi pi-check-circle" severity="success" size="small" [outlined]="true"
+                          pTooltip="Reactivar" ariaLabel="Reactivar" [disabled]="procesando" (onClick)="reactivar(usuario)"></p-button>
+                      </ng-container>
+                    </span>
+                  </div>
+                }
+              </div>
+            </div>
+          } @empty {
+            <div class="state">
+              <span class="ic-lg"><i class="pi pi-search" aria-hidden="true"></i></span>
+              <b>{{ hayFiltros ? 'No hay usuarios para el filtro seleccionado.' : 'No hay usuarios.' }}</b>
+              @if (hayFiltros) {
+                <p-button class="limpiar-filtros" icon="pi pi-filter-slash" label="Limpiar filtros" severity="secondary" [outlined]="true" size="small"
+                  (onClick)="limpiarFiltros()"></p-button>
               }
-            </td>
-            <td class="actions-cell">
-              <p-button *ngIf="usuario.superAdmin" class="accion-retirar" icon="pi pi-user-minus" severity="danger" size="small"
-                pTooltip="Retirar perfil" [disabled]="procesando" (onClick)="retirar(usuario)"></p-button>
-              <p-button *ngIf="!usuario.superAdmin" class="accion-otorgar" icon="pi pi-user-plus" severity="success" size="small"
-                [pTooltip]="usuario.activo ? 'Otorgar perfil' : 'Solo se otorga a usuarios activos'"
-                [disabled]="procesando || !usuario.activo" (onClick)="otorgar(usuario)"></p-button>
-              <span class="accion-doble-factor" [pTooltip]="motivoSinCambiarDobleFactor(usuario) ?? accionDobleFactor(usuario)">
-                <p-button [icon]="usuario.dobleFactor ? 'pi pi-lock-open' : 'pi pi-lock'" [severity]="usuario.dobleFactor ? 'danger' : 'success'"
-                  size="small" [outlined]="true" [ariaLabel]="etiquetaAccionDobleFactor(usuario)"
-                  [disabled]="procesando || !!motivoSinCambiarDobleFactor(usuario)"
-                  (onClick)="cambiarDobleFactor(usuario)"></p-button>
-              </span>
-              <span *ngIf="usuario.superAdmin" class="accion-segundo-factor" [pTooltip]="motivoSinRestablecer(usuario) ?? 'Restablecer doble factor'">
-                <p-button icon="pi pi-mobile" severity="secondary" size="small" [outlined]="true"
-                  [ariaLabel]="etiquetaAccionSegundoFactor(usuario)"
-                  [disabled]="procesando || !!motivoSinRestablecer(usuario)"
-                  (onClick)="restablecerSegundoFactor(usuario)"></p-button>
-              </span>
-              <ng-container *ngIf="esOtroSuperAdmin(usuario)">
-                <p-button class="accion-clave" icon="pi pi-key" severity="secondary" size="small"
-                  pTooltip="Restablecer contraseña" ariaLabel="Restablecer contraseña" [disabled]="procesando"
-                  (onClick)="abrirRestablecer(usuario)"></p-button>
-                <p-button *ngIf="usuario.activo" class="accion-desactivar" icon="pi pi-ban" severity="danger" size="small" [outlined]="true"
-                  pTooltip="Desactivar" ariaLabel="Desactivar" [disabled]="procesando" (onClick)="desactivar(usuario)"></p-button>
-                <p-button *ngIf="!usuario.activo" class="accion-reactivar" icon="pi pi-check-circle" severity="success" size="small" [outlined]="true"
-                  pTooltip="Reactivar" ariaLabel="Reactivar" [disabled]="procesando" (onClick)="reactivar(usuario)"></p-button>
-              </ng-container>
-            </td>
-          </tr>
-        </ng-template>
-        <ng-template pTemplate="emptymessage">
-          <tr>
-            <td colspan="6">No hay usuarios para el filtro seleccionado.</td>
-          </tr>
-        </ng-template>
-      </p-table>
-    </div>
+            </div>
+          }
+        </div>
+        @if (ordenados.length > filasPorPagina) {
+          <p-paginator [rows]="filasPorPagina" [totalRecords]="ordenados.length" [first]="primero" (onPageChange)="cambiarPagina($event)"></p-paginator>
+        }
+      }
+    </section>
 
     <p-dialog
       header="Restablecer contraseña"

@@ -66,15 +66,26 @@ function setup(servicio: Partial<Record<keyof SuperAdminPerfilService, unknown>>
   const fixture = TestBed.createComponent(SuperAdminPerfilComponent);
   fixture.detectChanges();
   const el = fixture.nativeElement as HTMLElement;
-  const filas = () => Array.from(el.querySelectorAll('tbody tr')).map((n) => n.textContent?.replace(/\s+/g, ' ').trim() ?? '');
+  const filas = () => Array.from(el.querySelectorAll('.person')).map((n) => texto(n));
   return { fixture, component: fixture.componentInstance, perfil, confirmation, el, filas, auth, notificaciones, router, politica };
+}
+
+const texto = (n: Element | null | undefined) => n?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+
+/** control-bitacora T3 (S2): the list grouped by profile, as heading + the names of its people. */
+function grupos(el: HTMLElement) {
+  return Array.from(el.querySelectorAll('.grupo')).map((g) => ({
+    titulo: texto(g.querySelector('.grp-h')),
+    lista: g.querySelector('[role="list"]')?.getAttribute('aria-label'),
+    personas: Array.from(g.querySelectorAll('[role="listitem"] .who-n')).map((n) => texto(n))
+  }));
 }
 
 function setupCuentas(servicio: Partial<Record<keyof SuperAdminPerfilService, unknown>> = {}, politicaGet?: () => unknown) {
   const ctx = setup({ listar: vi.fn(() => of(CUENTAS.map((u) => ({ ...u })))), ...servicio }, politicaGet);
   ctx.auth.sisuIdSesion.mockReturnValue(303);
   ctx.fixture.detectChanges();
-  const acciones = () => Array.from(ctx.el.querySelectorAll('tbody tr')).map((tr) => ({
+  const acciones = () => Array.from(ctx.el.querySelectorAll('.person')).map((tr) => ({
     clave: !!tr.querySelector('.accion-clave button'),
     desactivar: !!tr.querySelector('.accion-desactivar button'),
     reactivar: !!tr.querySelector('.accion-reactivar button')
@@ -88,12 +99,126 @@ describe('SuperAdminPerfilComponent', () => {
 
     expect(filas()).toHaveLength(3);
     expect(filas()[0]).toContain('superadmin@veolia.com');
-    expect(filas()[0]).toContain('Sí');
     expect(filas()[2]).toContain('Inactivo');
 
     component.correoFilter = 'ADA@';
     fixture.detectChanges();
     expect(filas()).toEqual([expect.stringContaining('Ada Lovelace')]);
+  });
+
+  // ---------- control-bitacora T3 (S2, S3; artboard 02 "Superadministradores"): a list grouped by profile ----------
+
+  it('groups the people by profile, superadmins first, with their counts and no table', () => {
+    const mezclados = [USUARIOS[1], USUARIOS[0], USUARIOS[2]];
+    const { el } = setup({ listar: vi.fn(() => of(mezclados.map((u) => ({ ...u })))) });
+
+    expect(el.querySelector('p-table, table')).toBeNull();
+    expect(grupos(el)).toEqual([
+      { titulo: 'Superadministradores · 1 · siempre debe quedar al menos uno activo', lista: 'Superadministradores', personas: ['Sara Admin'] },
+      { titulo: 'Otros usuarios · 2', lista: 'Otros usuarios', personas: ['Ada Lovelace', 'Luis Arango'] }
+    ]);
+    expect(texto(el.querySelector('.lista-conteo'))).toBe('3 usuarios · 1 superadministradores');
+    expect(el.querySelector('.grupo:first-child .grp-h i.pi-shield')).not.toBeNull();
+    expect(el.querySelector('.grupo:last-child .grp-h i.pi-users')).not.toBeNull();
+  });
+
+  it('shows each person with the avatar initials, name, e-mail and the state with an icon and its label', () => {
+    const { el } = setup();
+    const personas = Array.from(el.querySelectorAll('.person')).map((p) => ({
+      avatar: texto(p.querySelector('.av')),
+      superAdmin: p.querySelector('.av')?.classList.contains('sa'),
+      oculto: p.querySelector('.av')?.getAttribute('aria-hidden'),
+      correo: texto(p.querySelector('.who-s')),
+      estado: texto(p.querySelector('.estado')),
+      icono: p.querySelector('.estado i.pi-check') ? 'check' : p.querySelector('.estado i.pi-minus') ? 'minus' : null,
+      inactiva: p.classList.contains('off')
+    }));
+
+    expect(personas).toEqual([
+      { avatar: 'SA', superAdmin: true, oculto: 'true', correo: 'superadmin@veolia.com', estado: 'Activo', icono: 'check', inactiva: false },
+      { avatar: 'AL', superAdmin: false, oculto: 'true', correo: 'ada@veolia.com', estado: 'Activo', icono: 'check', inactiva: false },
+      { avatar: 'LA', superAdmin: false, oculto: 'true', correo: 'luis@veolia.com', estado: 'Inactivo', icono: 'minus', inactiva: true }
+    ]);
+  });
+
+  it('marks the own account with "Tú"', () => {
+    const { el } = setupCuentas();
+
+    expect(Array.from(el.querySelectorAll('.person')).map((p) => texto(p.querySelector('.badge-tu')))).toEqual(['Tú', '', '', '']);
+  });
+
+  it('names the grant and revoke actions for screen readers, with the reason when grant is not available', () => {
+    const { el } = setup();
+    const etiqueta = (sel: string) => Array.from(el.querySelectorAll(`.person ${sel} button`)).map((b) => b.getAttribute('aria-label'));
+
+    expect(etiqueta('.accion-retirar')).toEqual(['Retirar perfil de Sara Admin']);
+    expect(etiqueta('.accion-otorgar')).toEqual(['Otorgar perfil de Ada Lovelace', 'Otorgar perfil (no disponible: Solo se otorga a usuarios activos)']);
+  });
+
+  it('shows a loading state until the list arrives', () => {
+    const lista$ = new Subject<UsuarioPerfil[]>();
+    const { fixture, el } = setup({ listar: vi.fn(() => lista$) });
+
+    expect(texto(el.querySelector('.loading-cap[role="status"]'))).toBe('Cargando usuarios…');
+    expect(el.querySelectorAll('.sk-person').length).toBeGreaterThan(0);
+    expect(el.querySelector('.person')).toBeNull();
+
+    lista$.next(USUARIOS.map((u) => ({ ...u })));
+    fixture.detectChanges();
+
+    expect(el.querySelector('.loading-cap')).toBeNull();
+    expect(el.querySelector('.sk-person')).toBeNull();
+    expect(el.querySelectorAll('.person')).toHaveLength(3);
+  });
+
+  it('keeps the filters on no results and offers "Limpiar filtros", which shows everyone again', async () => {
+    const { fixture, component, el, filas } = setup();
+
+    component.nombreFilter = 'nadie';
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(filas()).toEqual([]);
+    expect(texto(el.querySelector('.state b'))).toBe('No hay usuarios para el filtro seleccionado.');
+    expect((el.querySelector('input[name="nombreFilter"]') as HTMLInputElement).value).toBe('nadie');
+    (el.querySelector('.state .limpiar-filtros button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(component.nombreFilter).toBe('');
+    expect(component.correoFilter).toBe('');
+    expect(filas()).toHaveLength(3);
+  });
+
+  it('shows the load error in the list with "Reintentar", which loads it again', () => {
+    const listar = vi.fn((): Observable<UsuarioPerfil[]> => throwError(() => ({ status: 500 })));
+    const { fixture, el, filas } = setup({ listar });
+
+    const estado = el.querySelector('.state.err[role="alert"]');
+    expect(texto(estado?.querySelector('b'))).toBe('No se pudieron cargar los usuarios');
+    expect(el.querySelector('.error-message')).toBeNull();
+
+    listar.mockImplementation(() => of(USUARIOS.map((u) => ({ ...u }))));
+    (estado?.querySelector('.reintentar button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(listar).toHaveBeenCalledTimes(2);
+    expect(el.querySelector('.state.err')).toBeNull();
+    expect(filas()).toHaveLength(3);
+  });
+
+  it('pages the list ten people at a time, keeping the groups', () => {
+    const muchos: UsuarioPerfil[] = Array.from({ length: 12 }, (_, i) => ({
+      sisuId: 500 + i, nombre: `N${i}`, apellido: 'X', correo: `n${i}@veolia.com`, activo: true, superAdmin: i < 2
+    }));
+    const { fixture, el, filas } = setup({ listar: vi.fn(() => of(muchos.map((u) => ({ ...u })))) });
+
+    expect(filas()).toHaveLength(10);
+    expect(grupos(el).map((g) => g.titulo)).toEqual(['Superadministradores · 2 · siempre debe quedar al menos uno activo', 'Otros usuarios · 10']);
+
+    (el.querySelector('.p-paginator-next') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(grupos(el)).toEqual([{ titulo: 'Otros usuarios · 10', lista: 'Otros usuarios', personas: ['N10 X', 'N11 X'] }]);
   });
 
   // Criterio RF-F6-3/6: otorgar desde la pantalla exclusiva, tras confirmar; la lista se recarga.
@@ -154,14 +279,14 @@ describe('SuperAdminPerfilComponent', () => {
     });
     fixture.detectChanges();
 
-    expect(el.querySelector('p-table')).toBeNull();
+    expect(el.querySelector('.lista-usuarios')).toBeNull();
     expect(el.querySelector('.error-message')?.textContent?.trim()).toBe('Acceso denegado: esta opción es exclusiva del superadministrador');
   });
 
   // Only active users can receive the profile (the server also refuses it).
   it('offers grant only to active non-superadmins and revoke only to superadmins', () => {
     const { el } = setup();
-    const botones = Array.from(el.querySelectorAll('tbody tr')).map((tr) => ({
+    const botones = Array.from(el.querySelectorAll('.person')).map((tr) => ({
       otorgar: tr.querySelector('.accion-otorgar button') as HTMLButtonElement | null,
       retirar: tr.querySelector('.accion-retirar button') as HTMLButtonElement | null
     }));
@@ -344,25 +469,25 @@ describe('SuperAdminPerfilComponent', () => {
 
   function setupSegundoFactor(servicio: Partial<Record<keyof SuperAdminPerfilService, unknown>> = {}) {
     const ctx = setupCuentas({ listar: vi.fn(() => of(CON_FACTOR.map((u) => ({ ...u })))), ...servicio });
-    const filas = () => Array.from(ctx.el.querySelectorAll('tbody tr')) as HTMLTableRowElement[];
+    const filas = () => Array.from(ctx.el.querySelectorAll('.person')) as HTMLElement[];
     const celdas = () => filas().map((tr) => tr.querySelector('.segundo-factor-cell')?.textContent?.replace(/\s+/g, ' ').trim());
     const botones = () => filas().map((tr) => tr.querySelector('.accion-segundo-factor button') as HTMLButtonElement | null);
     return { ...ctx, celdas, botones };
   }
 
   // doble-factor-por-usuario T4b (S4, S5): every row shows whether the login asks for the second factor and its enrolment.
-  it('shows in the "Doble factor" column whether it is required and the enrolment state of every user', () => {
+  it('shows for every user whether the second factor is required, with an icon and its label, and its enrolment state', () => {
     const { el, celdas } = setupSegundoFactor();
 
-    const headers = Array.from(el.querySelectorAll('thead tr:first-child th')).map((th) => th.textContent?.trim());
-    expect(headers).toEqual(['Nombre', 'Correo', 'Estado', 'Superadministrador', 'Doble factor', 'Acciones']);
     expect(celdas()).toEqual([
-      'Exigido · Activo desde 18/11/2026',
-      'Exigido · Activo desde 20/11/2026',
-      'No exigido · Pendiente',
-      'No exigido · Sin activar',
-      'Exigido · Activo desde 19/11/2026'
+      'Doble factor: Exigido · Activo desde 18/11/2026',
+      'Doble factor: Exigido · Activo desde 20/11/2026',
+      'Doble factor: No exigido · Pendiente',
+      'Doble factor: No exigido · Sin activar',
+      'Doble factor: Exigido · Activo desde 19/11/2026'
     ]);
+    const iconos = Array.from(el.querySelectorAll('.person .segundo-factor-cell i')).map((i) => i.className);
+    expect(iconos).toEqual(['pi pi-lock', 'pi pi-lock', 'pi pi-lock-open', 'pi pi-lock-open', 'pi pi-lock']);
   });
 
   it('offers the reset on the other superadmin accounts with an active or pending second factor only', () => {
@@ -422,7 +547,7 @@ describe('SuperAdminPerfilComponent', () => {
 
     function setupToggle(servicio: Partial<Record<keyof SuperAdminPerfilService, unknown>> = {}) {
       const ctx = setupSegundoFactor(servicio);
-      const toggles = () => Array.from(ctx.el.querySelectorAll('tbody tr')).map((tr) => {
+      const toggles = () => Array.from(ctx.el.querySelectorAll('.person')).map((tr) => {
         const boton = tr.querySelector('.accion-doble-factor button') as HTMLButtonElement | null;
         return boton && { disabled: boton.disabled, etiqueta: boton.getAttribute('aria-label'), icono: boton.querySelector('.pi-lock') ? 'lock' : boton.querySelector('.pi-lock-open') ? 'lock-open' : null };
       });
@@ -516,10 +641,10 @@ describe('SuperAdminPerfilComponent', () => {
       const lista = [CON_FACTOR[0], sinFlag, CON_FACTOR[4]];
       const { component, perfil, confirmation, celdas, toggles } = setupToggle({ listar: vi.fn(() => of(lista.map((u) => ({ ...u })))) });
 
-      expect(celdas()[1]).toBe('— · Activo desde 20/11/2026');
+      expect(celdas()[1]).toBe('Doble factor: — · Activo desde 20/11/2026');
       expect(toggles()[1]).toEqual({ disabled: true, etiqueta: 'Cambiar doble factor (no disponible: Estado del doble factor no disponible)', icono: 'lock' });
       expect(component.motivoSinCambiarDobleFactor(sinFlag)).toBe('Estado del doble factor no disponible');
-      expect(celdas()[2]).toBe('Exigido · Activo desde 19/11/2026');
+      expect(celdas()[2]).toBe('Doble factor: Exigido · Activo desde 19/11/2026');
       expect(toggles()[2]?.disabled).toBe(false);
 
       component.cambiarDobleFactor(sinFlag);
@@ -537,7 +662,7 @@ describe('SuperAdminPerfilComponent', () => {
       fixture.detectChanges();
 
       expect(component.accesoDenegado).toBe(true);
-      expect(el.querySelector('p-table')).toBeNull();
+      expect(el.querySelector('.lista-usuarios')).toBeNull();
       expect(el.querySelector('.error-message')?.textContent?.trim()).toBe(mensaje);
     });
   });
@@ -643,7 +768,7 @@ describe('SuperAdminPerfilComponent confirmed changes in a zoneless app (roles-p
     fixture.autoDetectChanges();
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
-    const otorgarAda = () => el.querySelectorAll('tbody tr')[1].querySelector('.accion-otorgar button') as HTMLButtonElement;
+    const otorgarAda = () => el.querySelectorAll('.person')[1].querySelector('.accion-otorgar button') as HTMLButtonElement;
     const textos = (sel: string) => Array.from(el.querySelectorAll(sel)).map((n) => (n.textContent ?? '').trim());
 
     otorgarAda().click();
@@ -667,7 +792,7 @@ describe('SuperAdminPerfilComponent confirmed changes in a zoneless app (roles-p
     listarDespues$.next(USUARIOS.map((u) => ({ ...u, superAdmin: u.superAdmin || u.sisuId === 44 })));
     listarDespues$.complete();
     await fixture.whenStable();
-    expect(textos('tbody tr .perfil')).toEqual(['Sí', 'Sí', 'No']);
+    expect(grupos(el).map((g) => g.personas)).toEqual([['Sara Admin', 'Ada Lovelace'], ['Luis Arango']]);
     // KPI cards follow the reloaded list without a manual detectChanges.
     expect(textos('.kpi-cards article:nth-child(3) .kpi-value')).toEqual(['2']);
   });

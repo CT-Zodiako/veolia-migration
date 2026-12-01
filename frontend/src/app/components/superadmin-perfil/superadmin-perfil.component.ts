@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ConfirmationService } from 'primeng/api';
 import { DialogModule } from 'primeng/dialog';
+import { PaginatorModule, PaginatorState } from 'primeng/paginator';
 import { Observable } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
 import { NotificationService } from '../../services/notification.service';
@@ -33,6 +34,15 @@ export interface KpisSuperAdmin {
   /** No `dobleFactor` flag from the server: unknown, never counted as not required. */
   dobleFactorSinDato: number;
 }
+
+/** control-bitacora T3 (S2): one profile group of the current page; `total` counts the whole filtered list. */
+export interface GrupoPerfil {
+  titulo: string;
+  icono: string;
+  nota: string;
+  total: number;
+  usuarios: UsuarioPerfil[];
+}
 /**
  * F6 exclusive superadmin screen (docs/requerimientos-seguridad-accesos.md §8 RF-F6-3..6;
  * odd/tasks/seguridad.md S1, S4): users with their superadmin flag; grant or revoke after a
@@ -48,11 +58,14 @@ export interface KpisSuperAdmin {
  * for it ("Exigido" / "No exigido"; "—" when the server did not send it) and its enrolment state; a superadmin turns it on or off for any user but themselves
  * (own row disabled with the reason) after a confirmation; turning it off deletes the enrolment on the server. Only here:
  * the admins' Usuarios screen has no such action.
+ * odd/tasks/control-bitacora.md T3 (S2, S3; artboard 02): the table becomes a list grouped by profile (superadmins first),
+ * each person with avatar initials, state and second factor with icon + label; same actions and rules, loading / no results
+ * ("Limpiar filtros") / load error ("Reintentar") states, ten people per page.
  */
 @Component({
   selector: 'app-superadmin-perfil',
   standalone: true,
-  imports: [CommonModule, FormsModule, ...CommonPrimeNgModules, DialogModule, PasswordStrengthComponent],
+  imports: [CommonModule, FormsModule, ...CommonPrimeNgModules, DialogModule, PaginatorModule, PasswordStrengthComponent],
   templateUrl: './superadmin-perfil.component.html',
   styleUrls: ['../shared/superadmin-pantalla.css', './superadmin-perfil.component.css']
 })
@@ -67,6 +80,11 @@ export class SuperAdminPerfilComponent implements OnInit {
   accesoDenegado = false;
   error = '';
   exito = '';
+  /** The last load failed (not 403): before any list arrived, the list shows the error with "Reintentar". */
+  errorCarga = false;
+  /** First person of the current page (the list pages ten at a time, as the table did). */
+  primero = 0;
+  readonly filasPorPagina = 10;
 
   // T8b password reset dialog.
   dialogoClave = false;
@@ -94,6 +112,63 @@ export class SuperAdminPerfilComponent implements OnInit {
     const correo = this.correoFilter.trim().toLowerCase();
     return this.usuarios.filter((u) =>
       `${u.nombre} ${u.apellido}`.toLowerCase().includes(nombre) && (u.correo ?? '').toLowerCase().includes(correo));
+  }
+
+  /** Filtered list, superadmins first (the order of the groups); each group keeps the server order. */
+  get ordenados(): UsuarioPerfil[] {
+    const f = this.filteredUsuarios;
+    return [...f.filter((u) => u.superAdmin), ...f.filter((u) => !u.superAdmin)];
+  }
+
+  /** The current page split by profile; empty groups are not shown. */
+  get grupos(): GrupoPerfil[] {
+    const todos = this.ordenados;
+    const pagina = todos.slice(this.primero, this.primero + this.filasPorPagina);
+    const grupo = (titulo: string, icono: string, nota: string, superAdmin: boolean): GrupoPerfil => ({
+      titulo, icono, nota,
+      total: todos.filter((u) => u.superAdmin === superAdmin).length,
+      usuarios: pagina.filter((u) => u.superAdmin === superAdmin)
+    });
+    return [
+      grupo('Superadministradores', 'pi pi-shield', ' · siempre debe quedar al menos uno activo', true),
+      grupo('Otros usuarios', 'pi pi-users', '', false)
+    ].filter((g) => g.usuarios.length);
+  }
+
+  get superAdminsFiltrados(): number {
+    return this.filteredUsuarios.filter((u) => u.superAdmin).length;
+  }
+
+  get hayFiltros(): boolean {
+    return !!(this.nombreFilter.trim() || this.correoFilter.trim());
+  }
+
+  /** The load failed before any list arrived: the list area shows the error instead of the banner. */
+  get errorDeCarga(): boolean {
+    return this.errorCarga && !this.listaCargada;
+  }
+
+  iniciales(usuario: UsuarioPerfil): string {
+    return `${usuario.nombre?.[0] ?? ''}${usuario.apellido?.[0] ?? ''}`.toUpperCase() || '?';
+  }
+
+  esPropia(usuario: UsuarioPerfil): boolean {
+    return usuario.sisuId === this.authService.sisuIdSesion();
+  }
+
+  limpiarFiltros(): void {
+    this.nombreFilter = '';
+    this.correoFilter = '';
+    this.primero = 0;
+  }
+
+  cambiarPagina(evento: PaginatorState): void {
+    this.primero = evento.first ?? 0;
+  }
+
+  reintentar(): void {
+    this.error = '';
+    this.cargar();
   }
 
   /** KPI cards over the whole list, so they stay the same while the table is filtered; null until the list loads. */
@@ -392,10 +467,13 @@ export class SuperAdminPerfilComponent implements OnInit {
         this.cargando = false;
         this.usuarios = usuarios ?? [];
         this.listaCargada = true;
+        this.errorCarga = false;
+        if (this.primero >= this.ordenados.length) this.primero = 0;
         this.cdr.markForCheck();
       },
       error: (err: any) => {
         this.cargando = false;
+        this.errorCarga = true;
         this.mostrarError(err, 'No se pudieron cargar los usuarios');
       }
     });

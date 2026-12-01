@@ -12,7 +12,7 @@ Implements artboard design/control-tablas/02-bitacora-por-dia.html (chosen) in L
 
 | ID | Specs | Task | Route | Commit |
 |---|---|---|---|---|
-| T1 | S2, S3 | Shared bitácora building blocks (day group with sticky header, event row with icon/sentence/meta, burst grouping helper) + Logs de acceso | worker | |
+| T1 | S2, S3 | Shared bitácora building blocks (day group with sticky header, event row with icon/sentence/meta, burst grouping helper) + Logs de acceso | worker | f505015 |
 | T2 | S2, S3 | Auditoría as day-grouped sentences with visible antes → después, reusing T1 blocks | worker | |
 | T3 | S2, S3 | Superadministradores as a list grouped by profile, actions and rules unchanged | worker | |
 
@@ -20,3 +20,4 @@ Implements artboard design/control-tablas/02-bitacora-por-dia.html (chosen) in L
 
 - **L1** — Request and choice as in S1. Design: design/control-tablas/ (3 artboards); chosen 02-bitacora-por-dia.html, others alternatives.
 - **L2** — T1 (writer): shared blocks in frontend/src/app/components/shared/bitacora/ (<app-bitacora-dia> titulo/resumen/destacado; <li app-bitacora-evento> fecha/relativo/icono/etiqueta/tono/lado with slots [bitacora-frase]/[bitacora-meta]/[bitacora-detalle]; bitacora.util agruparPorDia, agruparRafagas with VENTANA_RAFAGA_MS = 5 min, textoRafaga, relativoHoy) and Logs de acceso as 'Bitácora de accesos' (day groups, sentences, bursts with 'Ver los N intentos', chips, loading/empty/error states, server paging kept). RED 9 failed → GREEN 43/43. Data gaps: list API returns only idSistema (shows 'Sistema N'); relative time uses browser clock; user agent hidden by earlier decision.
+- **L3** — T3 (writer): Superadministradores as two groups ('Superadministradores · N · siempre debe quedar al menos uno activo', 'Otros usuarios · N') with avatar initials, 'Tú' badge, estado chip, doble factor line; all actions/rules unchanged; filters in toolbar; loading/empty/error states; paginator (10/page). RED 17 failed → GREEN 48/48; full frontend 1548 passed / 1 skipped.
