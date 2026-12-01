@@ -338,3 +338,53 @@ describe('AuthService session hooks for the presence heartbeat', () => {
     backend.verify();
   });
 });
+
+// odd/tasks/roles-prevalecen.md T2 (S5): uptUserMenu answers 409 { message } when a role of the user prevails in that
+// system; the Permisos screen needs the status and the server message (no global toast) to reload roles and
+// permissions. Every other error keeps the global behavior (toast, Error with the message).
+describe('AuthService uptUserMenu rejection (roles-prevalecen S5)', () => {
+  const url = `${environment.apiBaseUrl}/api/v1/auth/uptUserMenu`;
+  const MENSAJE = 'Este usuario tiene un rol con opciones en este sistema: sus permisos los define el rol. Retire el rol para editar los permisos individuales.';
+
+  function setupConInterceptor() {
+    localStorage.clear();
+    const notification = { error: vi.fn(), success: vi.fn(), warn: vi.fn() };
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        provideHttpClient(withInterceptors([httpErrorInterceptor])),
+        provideHttpClientTesting(),
+        { provide: NotificationService, useValue: notification }
+      ]
+    });
+    return { service: TestBed.inject(AuthService), backend: TestBed.inject(HttpTestingController), notification };
+  }
+
+  afterEach(() => localStorage.clear());
+
+  it('passes a 409 to the screen with its status and server message, without the global toast', () => {
+    const { service, backend, notification } = setupConInterceptor();
+    let error: unknown;
+    service.uptUserMenu(7, [201], 1).subscribe({ error: (e) => (error = e) });
+    const req = backend.expectOne(url);
+    expect(req.request.body).toEqual({ id: 7, options: [201], sistema: 1 });
+    req.flush({ message: MENSAJE }, { status: 409, statusText: 'Conflict' });
+
+    expect(error).toBeInstanceOf(HttpErrorResponse);
+    expect((error as HttpErrorResponse).status).toBe(409);
+    expect((error as HttpErrorResponse).error).toEqual({ message: MENSAJE });
+    expect(notification.error).not.toHaveBeenCalled();
+    backend.verify();
+  });
+
+  it('keeps the global toast for any other error', () => {
+    const { service, backend, notification } = setupConInterceptor();
+    let error: unknown;
+    service.uptUserMenu(7, [201], 1).subscribe({ error: (e) => (error = e) });
+    backend.expectOne(url).flush({ message: 'Fallo' }, { status: 500, statusText: 'Server Error' });
+
+    expect(notification.error).toHaveBeenCalledWith('Fallo');
+    expect((error as Error).message).toBe('Fallo');
+    backend.verify();
+  });
+});

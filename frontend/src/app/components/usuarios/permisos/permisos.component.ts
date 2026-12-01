@@ -16,7 +16,8 @@ import {
   etiquetaOrigen,
   menuEfectivo,
   origenItem,
-  seleccionDesdeItems
+  seleccionDesdeItems,
+  sistemasDondeMandaRol
 } from '../../roles/roles-matriz';
 
 interface PermisoMenuNode {
@@ -54,24 +55,6 @@ interface OrigenOpcion {
 }
 
 const EFECTIVO_VACIO: MenuEfectivo = { sistemas: [], total: 0, ocultos: { cantidad: 0, sistemas: [] } };
-
-/**
- * odd/tasks/roles-prevalecen.md S3/S4: the systems (AUGE_MENU.MENU_SISTEMA of the catalog) where an ACTIVE role of
- * the user has options. There the role prevails: the effective options are only those of the active roles and the
- * individual permissions are locked (S5). Derived on the client from the user's roles and the catalog; if the API
- * exposes this set for the user, assign it to `sistemasConRol` instead of calling this.
- */
-function sistemasConRolActivo(roles: readonly RolDeUsuario[], sistemaDeId: ReadonlyMap<number, number>): Set<number> {
-  const sistemas = new Set<number>();
-  for (const rol of roles) {
-    if (!rol.activo) continue;
-    for (const id of rol.items) {
-      const sistema = sistemaDeId.get(id);
-      if (sistema !== undefined) sistemas.add(sistema);
-    }
-  }
-  return sistemas;
-}
 
 function plural(n: number, singular: string, pluralTexto = `${singular}s`): string {
   return `${n} ${n === 1 ? singular : pluralTexto}`;
@@ -122,11 +105,9 @@ export class PermisosComponent {
   private gruposPorSistema = new Map<number, GrupoPermisos[]>();
   private catalogoRoles: CatalogoMenu = construirCatalogo([]);
   private sistemasAsignados: Set<number> | null = null;
-  /** Leaf id -> names of the active roles of the user that grant it (every system). */
+  /** Leaf id -> names of the active roles of the user that grant it (systems where the role prevails). */
   private rolesPorItem = new Map<number, string[]>();
-  /** Catalog id -> its system (MENU_SISTEMA). */
-  private sistemaDeId = new Map<number, number>();
-  /** Systems where the role prevails (S3/S4). */
+  /** Systems where the role prevails (S3/S4): the `sistemas` the API lists for the user's active roles. */
   private sistemasConRol = new Set<number>();
 
   constructor(
@@ -182,7 +163,6 @@ export class PermisosComponent {
         this.loadedIds = new Set(this.selectedIds);
         this.sistemaActivoId = this.sistemasPermisos[0]?.sistemaId ?? null;
         this.catalogoRoles = construirCatalogo(this.catalog);
-        this.sistemaDeId = new Map(this.catalog.map(item => [item.id, item.sistemaId]));
         this.sistemasAsignados = sistemasAsignados;
         this.recalcularRoles();
         this.loading = false;
@@ -379,6 +359,8 @@ export class PermisosComponent {
       error: (err: any) => {
         this.error = err.error?.message || 'Error al guardar los permisos';
         this.saving = false;
+        // S5: 409 = a role prevails in a system sent (e.g. assigned meanwhile by another admin): read it again.
+        if (err?.status === 409) this.recargarRolesUsuario(this.selectedUsuarioId!);
         this.cdr.detectChanges();
       }
     });
@@ -541,7 +523,7 @@ export class PermisosComponent {
   }
 
   private recalcularRoles(): void {
-    this.sistemasConRol = sistemasConRolActivo(this.rolesUsuario, this.sistemaDeId);
+    this.sistemasConRol = sistemasDondeMandaRol(this.catalogoRoles, this.rolesUsuario);
     const porRol = menuEfectivo(this.catalogoRoles, this.rolesUsuario, [], null);
     this.rolesPorItem = new Map(this.filasEfectivas(porRol).map(f => [
       f.id,
@@ -555,12 +537,7 @@ export class PermisosComponent {
    * options, only the active roles' options; elsewhere the SAVED individual permissions.
    */
   private menuEfectivoDe(roles: readonly RolDeUsuario[]): MenuEfectivo {
-    const conRol = sistemasConRolActivo(roles, this.sistemaDeId);
-    const individuales = [...this.loadedIds].filter(id => {
-      const sistema = this.sistemaDeId.get(id);
-      return sistema === undefined || !conRol.has(sistema);
-    });
-    return menuEfectivo(this.catalogoRoles, roles, individuales, this.sistemasAsignados);
+    return menuEfectivo(this.catalogoRoles, roles, [...this.loadedIds], this.sistemasAsignados);
   }
 
   private filasEfectivas(efectivo: MenuEfectivo): FilaEfectiva[] {
@@ -568,7 +545,7 @@ export class PermisosComponent {
   }
 
   private rolMandaEn(id: number): boolean {
-    const sistema = this.sistemaDeId.get(id);
+    const sistema = this.catalogoRoles.sistemaDe.get(id);
     return sistema !== undefined && this.sistemasConRol.has(sistema);
   }
 

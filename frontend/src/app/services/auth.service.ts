@@ -326,8 +326,11 @@ export class AuthService {
     return this.http.post<number[]>(`${this.baseUrl}/getMenuByUser`, { idSistema, sisuId });
   }
 
+  // roles-prevalecen S5: a 409 (a role of the user prevails in `sistema`) reaches the Permisos screen with its status
+  // and server message, without the global toast; other errors keep the global behavior.
   uptUserMenu(id: number, options: number[], sistema: number): Observable<any> {
-    return this.http.post(`${this.baseUrl}/uptUserMenu`, { id, options, sistema }, { headers: this.getHeaders() });
+    const context = new HttpContext().set(EXPECTED_ERROR_STATUSES, [409]);
+    return this.http.post(`${this.baseUrl}/uptUserMenu`, { id, options, sistema }, { headers: this.getHeaders(), context });
   }
 
   getMenuUserOptions(id: number): Observable<number[]> {

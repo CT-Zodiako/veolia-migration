@@ -599,6 +599,75 @@ describe('PermisosComponent roles (T4b assignment; roles-prevalecen: the role pr
     expect(sw(el, 'Configuración: APS').checked).toBe(true);
   });
 
+  // roles-prevalecen T1/T2 alignment: GET roles/usuarios/{sisuId} lists per role the systems of its ACTIVE options
+  // (`sistemas`); the server rule is roles.some(r => r.activo && r.sistemas.includes(S)), so the client uses that set.
+  it('takes the systems where the role prevails from the API `sistemas` of each role', () => {
+    // The role menus of VEO-Regulator were deactivated after the catalog was read: the server no longer lists that system.
+    const { fixture, el, authService } = setupRoles({ rolesUsuario: [{ ...ANALISTA, sistemas: [] }] });
+    expect(el.querySelector('.rol-manda')).toBeNull();
+    expect(origenes(el, 'Configuración')).toEqual([['APS', 'Directo'], ['Empresas', ''], ['Seguridad', ''], ['Roles', '']]);
+    expect(origenes(el, 'Informes')).toEqual([['Costos', '']]);
+    expect(estados(el, ['Configuración: APS', 'General: Inicio'])).toEqual([[true, false], [true, false]]);
+    expect(texts(el, '.roles-seccion .efectivo-cnt')).toEqual(['2 ítems efectivos']);
+
+    click(fixture, sw(el, 'Configuración: Empresas'));
+    click(fixture, boton(el, '.permisos-bar', 'Guardar permisos'));
+    const calls = authService.uptUserMenu.mock.calls as unknown as [number, number[], number][];
+    expect([...calls.find((c) => c[2] === 1)![1]].sort((a, b) => a - b)).toEqual([100, 200, 201, 202]);
+  });
+
+  it('does not let an inactive menu of a role lock its system nor count as effective (same as the server)', () => {
+    // 950: an inactive AUGE_MENU row of SUI853 (getMenuCatalog lists active menus only); the API leaves SUI853 out.
+    const mixto: RolDeUsuario = { id: 5, nombre: 'Mixto', descripcion: null, estado: 1, activo: true, items: [200, 201, 950], sistemas: [1] };
+    const { fixture, el } = setupRoles({ rolesUsuario: [mixto] });
+    expect(origenes(el, 'Configuración')).toEqual([['APS', 'Rol Mixto'], ['Empresas', ''], ['Seguridad', ''], ['Roles', '']]);
+    // Server: VEO-Regulator = the role options (APS); SUI853 = the individual permissions (none). Inicio adds nothing.
+    expect(texts(el, '.roles-seccion .efectivo-cnt')).toEqual(['1 ítem efectivo']);
+    expect(el.querySelector('.roles-seccion .ocultos')).toBeNull();
+    click(fixture, chip(el, 'SUI853'));
+    expect(el.querySelector('.rol-manda')).toBeNull();
+    expect(estados(el, ['Sui: Formatos', 'Sui: Dashboard'])).toEqual([[false, false], [false, false]]);
+  });
+
+  // S5: the API refuses (409) a system where a role prevails, e.g. a role assigned by another admin meanwhile.
+  it('shows the server message of a 409 on save and reloads the roles and individual permissions', () => {
+    const mensaje = 'Este usuario tiene un rol con opciones en este sistema: sus permisos los define el rol. Retire el rol para editar los permisos individuales.';
+    let rolesServidor: RolDeUsuario[] = [];
+    const { fixture, el, authService, roles, cambiados } = setupRoles({
+      rolesDeUsuario: () => of(rolesServidor),
+      permitidosDespues: [200, 201]
+    });
+    authService.uptUserMenu.mockImplementation(() => {
+      rolesServidor = [{ ...ANALISTA, sistemas: [1] }];
+      return throwError(() => ({ status: 409, error: { message: mensaje } }));
+    });
+    expect(el.querySelector('.rol-manda')).toBeNull();
+    click(fixture, sw(el, 'Configuración: Empresas'));
+    click(fixture, boton(el, '.permisos-bar', 'Guardar permisos'));
+
+    expect(texts(el, '.panel-body > .error-message')).toEqual([mensaje]);
+    expect(el.querySelector('.panel-body > .success-message')).toBeNull();
+    expect(roles.rolesDeUsuario).toHaveBeenCalledTimes(2);
+    expect(authService.getMenuUserOptions).toHaveBeenCalledTimes(2);
+    expect(texts(el, '.roles-seccion .rol-chip b')).toEqual(['Analista']);
+    expect(cambiados).toEqual([{ sisuId: 7, roles: [{ ...ANALISTA, sistemas: [1] }] }]);
+    expect(texts(el, '.rol-manda')).toEqual([AVISO_ROL]);
+    expect(origenes(el, 'Configuración')).toEqual([['APS', 'Rol Analista'], ['Empresas', 'Rol Analista'], ['Seguridad', ''], ['Roles', '']]);
+    expect(texts(el, '.cambios-text')).toEqual(['Sin cambios']);
+  });
+
+  it('keeps the selection and reloads nothing when the save fails for another reason', () => {
+    const { fixture, el, authService, roles } = setupRoles({ rolesUsuario: [] });
+    authService.uptUserMenu.mockImplementation(() => throwError(() => new Error('Hubo un problema en el servidor.')));
+    click(fixture, sw(el, 'Configuración: Empresas'));
+    click(fixture, boton(el, '.permisos-bar', 'Guardar permisos'));
+
+    expect(texts(el, '.panel-body > .error-message')).toEqual(['Error al guardar los permisos']);
+    expect(roles.rolesDeUsuario).toHaveBeenCalledTimes(1);
+    expect(authService.getMenuUserOptions).toHaveBeenCalledTimes(1);
+    expect(texts(el, '.cambios-text')).toEqual(['1 cambio sin guardar']);
+  });
+
   it('says when the user has no roles and when no role exists yet', () => {
     const { el } = setupRoles({ rolesUsuario: [], roles: [] });
     expect(texts(el, '.roles-seccion .sin-roles')).toEqual(['Sin roles asignados. Sus permisos directos siguen funcionando igual.']);
