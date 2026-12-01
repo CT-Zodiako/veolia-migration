@@ -3,11 +3,21 @@ import { Subscription } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { CommonPrimeNgModules } from '../../shared/primeng-imports';
-import { LogAccesoFila, LogsAccesoFiltro, LogsAccesoService } from '../../services/logs-acceso.service';
+import { LogAccesoFila, LogsAccesoFiltro, LogsAccesoResumen, LogsAccesoService } from '../../services/logs-acceso.service';
 import { descargarArchivo, mensajeDeErrorBlob } from '../../services/descarga-archivo';
-import { etiquetaEventoAcceso } from '../superadmin-panel/superadmin-panel.util';
+import { etiquetaEventoAcceso, fmt } from '../superadmin-panel/superadmin-panel.util';
 
 const SIN_FILTROS: LogsAccesoFiltro = { desde: '', hasta: '', usuario: '', resultado: '' };
+
+/** KPI cards above the table, in display order (fields of LogsAccesoResumen). */
+const KPIS: { campo: keyof LogsAccesoResumen; etiqueta: string; icono: string; peligro?: boolean; ayuda?: string }[] = [
+  { campo: 'total', etiqueta: 'Total eventos', icono: 'pi-list' },
+  { campo: 'ingresosExitosos', etiqueta: 'Ingresos exitosos', icono: 'pi-sign-in' },
+  { campo: 'fallidos', etiqueta: 'Intentos fallidos', icono: 'pi-exclamation-triangle', peligro: true, ayuda: 'Incluye códigos de doble factor y bloqueos' },
+  { campo: 'bloqueos', etiqueta: 'Bloqueos de doble factor', icono: 'pi-lock', peligro: true },
+  { campo: 'usuarios', etiqueta: 'Usuarios distintos', icono: 'pi-users' },
+  { campo: 'ips', etiqueta: 'IPs distintas', icono: 'pi-globe' }
+];
 
 /**
  * F4 Logs de acceso (docs/requerimientos-seguridad-accesos.md §6 RF-F4-7..9, §8 RF-F6-8;
@@ -46,8 +56,16 @@ export class LogsAccesoComponent implements OnInit, OnDestroy {
   error = '';
   aviso = '';
 
+  readonly kpis = KPIS;
+  /** KPIs of the last searched filters (whole filtered set); null until the server answers. */
+  resumen: LogsAccesoResumen | null = null;
+  cargandoResumen = false;
+  errorResumen = false;
+
   /** Load in flight: a new load cancels it, so only the latest response is applied (T3b, L12). */
   private consulta?: Subscription;
+  /** KPI load in flight, cancelled by a new search like the list load. */
+  private consultaResumen?: Subscription;
 
   constructor(
     private logsAccesoService: LogsAccesoService,
@@ -60,6 +78,7 @@ export class LogsAccesoComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.consulta?.unsubscribe();
+    this.consultaResumen?.unsubscribe();
   }
 
   buscar(): void {
@@ -73,6 +92,7 @@ export class LogsAccesoComponent implements OnInit, OnDestroy {
     this.aplicado = { ...this.filtro };
     this.primero = 0;
     this.cargar(1);
+    this.cargarResumen();
   }
 
   limpiar(): void {
@@ -116,6 +136,10 @@ export class LogsAccesoComponent implements OnInit, OnDestroy {
     });
   }
 
+  valorKpi(campo: keyof LogsAccesoResumen): string {
+    return this.resumen ? fmt(this.resumen[campo] ?? 0) : '—';
+  }
+
   fechaHora(fila: LogAccesoFila): string {
     return (fila.fecha ?? '').replace('T', ' ');
   }
@@ -147,6 +171,27 @@ export class LogsAccesoComponent implements OnInit, OnDestroy {
         this.total = 0;
         this.primero = 0;
         this.mostrarError(err, 'No se pudieron cargar los logs de acceso');
+      }
+    });
+  }
+
+  /** Only on a new search (filters change), not on paging: the KPIs cover every matching row. */
+  private cargarResumen(): void {
+    this.consultaResumen?.unsubscribe();
+    this.cargandoResumen = true;
+    this.errorResumen = false;
+    this.consultaResumen = this.logsAccesoService.resumir(this.aplicado).subscribe({
+      next: (resumen) => {
+        this.cargandoResumen = false;
+        this.resumen = resumen;
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        // A 403 is already shown by the list load; here the cards just show no values.
+        this.cargandoResumen = false;
+        this.resumen = null;
+        this.errorResumen = true;
+        this.cdr.markForCheck();
       }
     });
   }

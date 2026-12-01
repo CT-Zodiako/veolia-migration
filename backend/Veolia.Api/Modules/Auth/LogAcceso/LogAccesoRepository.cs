@@ -130,6 +130,40 @@ VALUES (SAUGE_LOGACCESO.NEXTVAL, SYSTIMESTAMP, :evento, :resultado, :motivo, :si
         }
     }
 
+    // KPI cards: one aggregate over the list's WHERE (no sort, no paging). COUNT(CASE ...) is 0 on an empty set;
+    // COUNT(DISTINCT ...) skips rows without an account (unknown e-mail) or without an IP.
+    private const string ResumenSql = @"
+SELECT COUNT(*) AS TOTAL,
+    COUNT(CASE WHEN LOAC_EVENTO = '" + LogAccesoEventos.Login + "' AND LOAC_RESULTADO = '" + LogAccesoResultados.Exitoso + @"' THEN 1 END) AS INGRESOS_EXITOSOS,
+    COUNT(CASE WHEN LOAC_RESULTADO = '" + LogAccesoResultados.Fallido + @"' THEN 1 END) AS FALLIDOS,
+    COUNT(CASE WHEN LOAC_EVENTO = '" + LogAccesoEventos.BloqueoSegundoFactor + @"' THEN 1 END) AS BLOQUEOS,
+    COUNT(DISTINCT LOAC_SISU_ID) AS USUARIOS,
+    COUNT(DISTINCT LOAC_IP) AS IPS
+FROM AUGE_LOGACCESO";
+
+    public async Task<LogAccesoResumen> ResumirAsync(LogAccesoFiltro filtro, CancellationToken cancellationToken)
+    {
+        var (where, parameters) = BuildWhere(filtro);
+        try
+        {
+            using var connection = await OpenConnectionAsync(cancellationToken);
+            var row = (IDictionary<string, object?>)await connection.QuerySingleAsync(
+                new CommandDefinition(ResumenSql + where, parameters, cancellationToken: cancellationToken));
+            return new LogAccesoResumen(
+                Convert.ToInt64(row["TOTAL"]),
+                Convert.ToInt64(row["INGRESOS_EXITOSOS"]),
+                Convert.ToInt64(row["FALLIDOS"]),
+                Convert.ToInt64(row["BLOQUEOS"]),
+                Convert.ToInt64(row["USUARIOS"]),
+                Convert.ToInt64(row["IPS"]));
+        }
+        catch (OracleException ex) when (ex.Number == TableOrViewDoesNotExistOraCode)
+        {
+            WarnMissingTable();
+            return LogAccesoResumen.Vacio;
+        }
+    }
+
     /// <summary>
     /// Only the filters present become conditions. The date range can use IX_LOAC_FECHA; the user filter
     /// is a "contains" search (leading wildcard), which cannot range-scan IX_LOAC_CORREO_FECHA, so on a

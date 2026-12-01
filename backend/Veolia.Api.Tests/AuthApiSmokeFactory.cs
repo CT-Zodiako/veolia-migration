@@ -392,6 +392,10 @@ internal sealed class StubLogAccesoRepository : ILogAccesoRepository
 
     internal long Total { get; set; } = 42;
 
+    internal ConcurrentQueue<LogAccesoFiltro> Resumenes { get; } = new();
+
+    internal LogAccesoResumen Resumen { get; set; } = new(42, 30, 9, 1, 12, 7);
+
     public Task InsertarAsync(RegistroAcceso registro, CancellationToken cancellationToken)
     {
         Registros.Enqueue(registro);
@@ -410,6 +414,13 @@ internal sealed class StubLogAccesoRepository : ILogAccesoRepository
         Calls.Enqueue("Exportar");
         Exportaciones.Enqueue((filtro, maxFilas));
         return Task.FromResult(Filas);
+    }
+
+    public Task<LogAccesoResumen> ResumirAsync(LogAccesoFiltro filtro, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue("Resumir");
+        Resumenes.Enqueue(filtro);
+        return Task.FromResult(Resumen);
     }
 }
 

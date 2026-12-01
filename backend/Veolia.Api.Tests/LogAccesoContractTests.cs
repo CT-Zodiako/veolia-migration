@@ -265,6 +265,8 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
     [InlineData("/api/v1/auth/logsAcceso", TestJwt.NonAdminSisuId)]
     [InlineData("/api/v1/auth/logsAcceso/exportar", TestJwt.AdminSisuId)]
     [InlineData("/api/v1/auth/logsAcceso/exportar", TestJwt.NonAdminSisuId)]
+    [InlineData("/api/v1/auth/logsAcceso/resumen", TestJwt.AdminSisuId)]
+    [InlineData("/api/v1/auth/logsAcceso/resumen", TestJwt.NonAdminSisuId)]
     public async Task QueryAndExport_NonSuperAdmin_Returns403_AndNeverReadsTheLog(string url, long sisuId)
     {
         var client = factory.CreateClient();
@@ -282,6 +284,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
     [Theory]
     [InlineData("/api/v1/auth/logsAcceso")]
     [InlineData("/api/v1/auth/logsAcceso/exportar")]
+    [InlineData("/api/v1/auth/logsAcceso/resumen")]
     public async Task QueryAndExport_WithoutOrWithBadToken_AreRejected(string url)
     {
         var client = factory.CreateClient();
@@ -401,7 +404,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         var log = new StubLogAccesoRepository();
         var (client, _, _) = Build(log);
 
-        foreach (var url in new[] { "/api/v1/auth/logsAcceso?", "/api/v1/auth/logsAcceso/exportar?" })
+        foreach (var url in new[] { "/api/v1/auth/logsAcceso?", "/api/v1/auth/logsAcceso/exportar?", "/api/v1/auth/logsAcceso/resumen?" })
         {
             var response = await GetAsync(client, url + query, TestJwt.BuildModoSuperAdmin());
 
@@ -422,6 +425,56 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
 
         Assert.Equal(new LogAccesoFiltro(null, null, null, null, HoraDesde: 7, HoraHasta: 23, Sistema: 3, TipoUsuario: TiposUsuario.Normal),
             Assert.Single(log.Exportaciones).Filtro);
+    }
+
+    // ---------- KPI cards (GET logsAcceso/resumen) ----------
+
+    // The cards summarize exactly what the list shows: the same query string gives the repository the same filter.
+    [Fact]
+    public async Task Resumen_SuperAdmin_ReturnsTheKpis_OfTheListFilter()
+    {
+        var log = new StubLogAccesoRepository { Resumen = new LogAccesoResumen(120, 80, 25, 2, 31, 17) };
+        var (client, _, _) = Build(log);
+        const string query = "?desde=2026-11-20&hasta=2026-11-26&usuario=%20Ana%20&resultado=fallido&horaDesde=8&horaHasta=17&sistema=2"
+            + "&tipoUsuario=SUPERADMIN&evento=logout&ip=%2010.0%20&sisuId=202&orden=usuario";
+
+        await GetAsync(client, "/api/v1/auth/logsAcceso" + query, TestJwt.BuildModoSuperAdmin());
+        var response = await GetAsync(client, "/api/v1/auth/logsAcceso/resumen" + query, TestJwt.BuildModoSuperAdmin());
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("{\"total\":120,\"ingresosExitosos\":80,\"fallidos\":25,\"bloqueos\":2,\"usuarios\":31,\"ips\":17}",
+            await response.Content.ReadAsStringAsync());
+        Assert.Equal(Assert.Single(log.Consultas).Filtro, Assert.Single(log.Resumenes));
+        Assert.Equal(["Consultar", "Resumir"], log.Calls.ToArray());
+    }
+
+    [Fact]
+    public async Task Resumen_WithoutFilters_SummarizesTheWholeLog()
+    {
+        var log = new StubLogAccesoRepository();
+        var (client, _, _) = Build(log);
+
+        var response = await GetAsync(client, "/api/v1/auth/logsAcceso/resumen", TestJwt.BuildModoSuperAdmin());
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(new LogAccesoFiltro(null, null, null, null), Assert.Single(log.Resumenes));
+    }
+
+    [Theory]
+    [InlineData("desde=2026-13-01", "Las fechas deben tener el formato AAAA-MM-DD")]
+    [InlineData("desde=2026-11-21&hasta=2026-11-20", "La fecha desde no puede ser posterior a la fecha hasta")]
+    [InlineData("hasta=9999-12-31", "La fecha hasta está fuera del rango permitido")]
+    [InlineData("resultado=OTRO", "El resultado debe ser EXITOSO o FALLIDO")]
+    public async Task Resumen_InvalidFilters_Return400_AndNeverReadTheLog(string query, string message)
+    {
+        var log = new StubLogAccesoRepository();
+        var (client, _, _) = Build(log);
+
+        var response = await GetAsync(client, "/api/v1/auth/logsAcceso/resumen?" + query, TestJwt.BuildModoSuperAdmin());
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(message, (await ReadJsonAsync(response)).GetProperty("message").GetString());
+        Assert.Empty(log.Calls);
     }
 
     // ---------- Export (RF-F4-8) ----------
@@ -529,9 +582,9 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
             .Where(e => e.RoutePattern.RawText?.Contains("logsAcceso", StringComparison.OrdinalIgnoreCase) == true)
             .ToList();
 
-        Assert.Equal(2, endpoints.Count);
+        Assert.Equal(3, endpoints.Count);
         Assert.All(endpoints, e => Assert.Equal(["GET"], e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods));
-        Assert.Equal(["ConsultarAsync", "ExportarAsync", "InsertarAsync"],
+        Assert.Equal(["ConsultarAsync", "ExportarAsync", "InsertarAsync", "ResumirAsync"],
             typeof(ILogAccesoRepository).GetMethods().Select(m => m.Name).Order().ToArray());
     }
 
@@ -681,6 +734,9 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
 
         public Task<IReadOnlyList<LogAccesoFila>> ExportarAsync(LogAccesoFiltro filtro, int maxFilas, CancellationToken cancellationToken)
             => throw new InvalidOperationException("unused");
+
+        public Task<LogAccesoResumen> ResumirAsync(LogAccesoFiltro filtro, CancellationToken cancellationToken)
+            => throw new InvalidOperationException("unused");
     }
 
     private sealed class ThrowingLogAccesoRepository : ILogAccesoRepository
@@ -692,6 +748,9 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
             => throw new InvalidOperationException("unused");
 
         public Task<IReadOnlyList<LogAccesoFila>> ExportarAsync(LogAccesoFiltro filtro, int maxFilas, CancellationToken cancellationToken)
+            => throw new InvalidOperationException("unused");
+
+        public Task<LogAccesoResumen> ResumirAsync(LogAccesoFiltro filtro, CancellationToken cancellationToken)
             => throw new InvalidOperationException("unused");
     }
 

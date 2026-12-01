@@ -354,6 +354,7 @@ public sealed class LogAccesoRegistradorTests
 
         public Task<LogAccesoPagina> ConsultarAsync(LogAccesoFiltro filtro, int pagina, int tamanoPagina, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<IReadOnlyList<LogAccesoFila>> ExportarAsync(LogAccesoFiltro filtro, int maxFilas, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<LogAccesoResumen> ResumirAsync(LogAccesoFiltro filtro, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }
 

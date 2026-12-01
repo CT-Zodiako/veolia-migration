@@ -35,6 +35,22 @@ describe('LogsAccesoService', () => {
     expect(total).toBe(7);
   });
 
+  // KPI cards: the same filters as the list, over the whole filtered set (no paging parameters).
+  it('summarizes the filtered set with the same filters as the list', () => {
+    const { service, http } = setup();
+    let resumen: unknown;
+
+    service.resumir({ desde: '', hasta: '2026-11-20', usuario: ' ana ', resultado: 'FALLIDO' }).subscribe((r) => (resumen = r));
+
+    const req = http.expectOne((r) => r.url === `${URL}/resumen`);
+    expect(req.request.method).toBe('GET');
+    expect(req.request.params.keys().sort()).toEqual(['hasta', 'resultado', 'usuario']);
+    expect(req.request.params.get('usuario')).toBe('ana');
+    const cuerpo = { total: 9, ingresosExitosos: 4, fallidos: 3, bloqueos: 1, usuarios: 2, ips: 5 };
+    req.flush(cuerpo);
+    expect(resumen).toEqual(cuerpo);
+  });
+
   it('exports the filtered rows as a blob and reports truncation from the header', () => {
     const { service, http } = setup();
     let resultado: { archivo: Blob; truncado: boolean } | undefined;
