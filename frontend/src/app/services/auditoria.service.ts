@@ -46,6 +46,17 @@ export interface AuditoriaTipo {
   etiqueta: string;
 }
 
+/** KPI cards: every row the filters match (not just a page). */
+export interface AuditoriaResumen {
+  total: number;
+  /** Distinct users who made the changes. */
+  actores: number;
+  /** Distinct affected users (role and password-policy changes have none). */
+  afectados: number;
+  /** Count per change type present, most frequent first (equal counts by code). */
+  tipos: (AuditoriaTipo & { cantidad: number })[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class AuditoriaService {
   private readonly http = inject(HttpClient);
@@ -63,6 +74,11 @@ export class AuditoriaService {
         archivo: response.body ?? new Blob([]),
         truncado: response.headers.get('X-Auditoria-Truncado') === 'true'
       })));
+  }
+
+  /** KPI summary of the same filtered set as consultar (one aggregate on the server). */
+  resumen(filtro: AuditoriaFiltro): Observable<AuditoriaResumen> {
+    return this.http.get<AuditoriaResumen>(`${this.url}/resumen`, { params: this.params(filtro) });
   }
 
   /** Change types with their Spanish labels, defined once on the server. */

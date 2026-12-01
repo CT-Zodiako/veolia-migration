@@ -418,6 +418,9 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
             Exportaciones.Enqueue(filtro);
             return Task.FromResult(Filas);
         }
+
+        public Task<AuditoriaResumen> ResumirAsync(AuditoriaFiltro filtro, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
     }
 
     private sealed class StubPerfilRepository : ISuperAdminPerfilRepository

@@ -3,8 +3,9 @@ import { Subscription } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { CommonPrimeNgModules } from '../../shared/primeng-imports';
-import { AuditoriaFila, AuditoriaFiltro, AuditoriaService } from '../../services/auditoria.service';
+import { AuditoriaFila, AuditoriaFiltro, AuditoriaResumen, AuditoriaService } from '../../services/auditoria.service';
 import { descargarArchivo, mensajeDeErrorBlob } from '../../services/descarga-archivo';
+import { fmt } from '../superadmin-panel/superadmin-panel.util';
 
 const SIN_FILTROS: AuditoriaFiltro = { desde: '', hasta: '', usuario: '', tipo: '' };
 
@@ -39,7 +40,13 @@ export class AuditoriaComponent implements OnInit, OnDestroy {
   error = '';
   aviso = '';
 
+  /** KPI cards: summary of every row the last searched filters match (not just the page). */
+  resumen: AuditoriaResumen | null = null;
+  cargandoResumen = false;
+  errorResumen = '';
+
   private consulta?: Subscription;
+  private consultaResumen?: Subscription;
 
   constructor(
     private auditoriaService: AuditoriaService,
@@ -60,6 +67,7 @@ export class AuditoriaComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.consulta?.unsubscribe();
+    this.consultaResumen?.unsubscribe();
   }
 
   buscar(): void {
@@ -73,6 +81,7 @@ export class AuditoriaComponent implements OnInit, OnDestroy {
     this.aplicado = { ...this.filtro };
     this.primero = 0;
     this.cargar(1);
+    this.cargarResumen();
   }
 
   limpiar(): void {
@@ -118,6 +127,25 @@ export class AuditoriaComponent implements OnInit, OnDestroy {
     return (fila.fecha ?? '').replace('T', ' ');
   }
 
+  fmt(n: number | null | undefined): string {
+    return fmt(n ?? 0);
+  }
+
+  /** Most frequent change type(s): every type tied at the top count, with its share of the total. */
+  get masFrecuentes(): { cantidad: number; etiquetas: string; porcentaje: number } | null {
+    const tipos = this.resumen?.tipos ?? [];
+    if (!this.resumen?.total || !tipos.length) {
+      return null;
+    }
+
+    const cantidad = tipos[0].cantidad;
+    return {
+      cantidad,
+      etiquetas: tipos.filter((t) => t.cantidad === cantidad).map((t) => t.etiqueta).join(', '),
+      porcentaje: Math.round((cantidad * 100) / this.resumen.total)
+    };
+  }
+
   private cargar(pagina: number): void {
     this.consulta?.unsubscribe();
     this.cargando = true;
@@ -134,6 +162,26 @@ export class AuditoriaComponent implements OnInit, OnDestroy {
         this.total = 0;
         this.primero = 0;
         this.mostrarError(err, 'No se pudo cargar la auditoría');
+      }
+    });
+  }
+
+  private cargarResumen(): void {
+    this.consultaResumen?.unsubscribe();
+    this.cargandoResumen = true;
+    this.errorResumen = '';
+    this.consultaResumen = this.auditoriaService.resumen(this.aplicado).subscribe({
+      next: (resumen) => {
+        this.cargandoResumen = false;
+        this.resumen = resumen;
+        this.cdr.markForCheck();
+      },
+      // The list keeps working; a 403 is already shown by the list query.
+      error: () => {
+        this.cargandoResumen = false;
+        this.resumen = null;
+        this.errorResumen = 'No se pudieron calcular los indicadores del filtro';
+        this.cdr.markForCheck();
       }
     });
   }

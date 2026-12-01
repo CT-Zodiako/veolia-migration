@@ -55,6 +55,8 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
             "GET api/v1/auth/logsAcceso/exportar",
             // KPI cards of Logs de acceso: the list's filters over the whole filtered set, superadmin section.
             "GET api/v1/auth/logsAcceso/resumen",
+            // KPI cards of Auditoría: the list's filters over the whole filtered set, superadmin section.
+            "GET api/v1/auth/auditoria/resumen",
             "GET api/v1/auth/panel/actividad",
             "GET api/v1/auth/panel/calendario",
             // odd/tasks/conectados.md T2 (S7): connected users right now, superadmin section.

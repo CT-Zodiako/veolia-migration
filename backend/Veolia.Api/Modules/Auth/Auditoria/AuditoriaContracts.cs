@@ -126,6 +126,15 @@ public sealed record AuditoriaFila(
 public sealed record AuditoriaPagina(IReadOnlyList<AuditoriaFila> Filas, long Total);
 
 /// <summary>
+/// Auditoría KPI cards: every row the filter matches (not just a page): total, distinct acting users, distinct
+/// affected users (role and password-policy rows have none) and the count per change type present, most
+/// frequent first (equal counts by code).
+/// </summary>
+public sealed record AuditoriaResumen(long Total, long Actores, long Afectados, IReadOnlyList<AuditoriaConteoTipo> Tipos);
+
+public sealed record AuditoriaConteoTipo(string Tipo, long Cantidad);
+
+/// <summary>
 /// Read side of the insert-only audit (RF-F5-10, -11). Rows are written only by
 /// <see cref="AuditoriaEscritura"/> inside the transaction of each change; there is no update or delete.
 /// </summary>
@@ -136,4 +145,7 @@ public interface IAuditoriaRepository
 
     /// <summary>Newest first, at most <paramref name="maxFilas"/> rows.</summary>
     Task<IReadOnlyList<AuditoriaFila>> ExportarAsync(AuditoriaFiltro filtro, int maxFilas, CancellationToken cancellationToken);
+
+    /// <summary>KPI summary of the same filtered set as <see cref="ConsultarAsync"/>.</summary>
+    Task<AuditoriaResumen> ResumirAsync(AuditoriaFiltro filtro, CancellationToken cancellationToken);
 }

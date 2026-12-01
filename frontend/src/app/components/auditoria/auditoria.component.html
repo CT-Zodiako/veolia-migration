@@ -34,6 +34,37 @@
       </small>
     </div>
 
+    <!-- KPI cards: every row the last searched filters match, not just the page. -->
+    <div class="kpi-cards" [class.cargando]="cargandoResumen" [attr.aria-busy]="cargandoResumen">
+      <article class="card-section" aria-labelledby="aud-kpi-total">
+        <div class="kpi-label"><span class="kpi-icon"><i class="pi pi-history" aria-hidden="true"></i></span><span id="aud-kpi-total">Cambios</span></div>
+        <div class="kpi-value">{{ resumen ? fmt(resumen.total) : '—' }}</div>
+        <div class="kpi-foot" *ngIf="resumen">Registros que coinciden con el filtro</div>
+      </article>
+      <article class="card-section" aria-labelledby="aud-kpi-actores">
+        <div class="kpi-label"><span class="kpi-icon"><i class="pi pi-user-edit" aria-hidden="true"></i></span><span id="aud-kpi-actores">Realizado por</span></div>
+        <div class="kpi-value">{{ resumen ? fmt(resumen.actores) : '—' }}</div>
+        <div class="kpi-foot" *ngIf="resumen">Usuarios distintos que hicieron cambios</div>
+      </article>
+      <article class="card-section" aria-labelledby="aud-kpi-afectados">
+        <div class="kpi-label"><span class="kpi-icon"><i class="pi pi-users" aria-hidden="true"></i></span><span id="aud-kpi-afectados">Usuarios afectados</span></div>
+        <div class="kpi-value">{{ resumen ? fmt(resumen.afectados) : '—' }}</div>
+        <div class="kpi-foot" *ngIf="resumen">Usuarios distintos que recibieron cambios</div>
+      </article>
+      <article class="card-section" aria-labelledby="aud-kpi-tipo">
+        <div class="kpi-label"><span class="kpi-icon"><i class="pi pi-chart-bar" aria-hidden="true"></i></span><span id="aud-kpi-tipo">Tipo más frecuente</span></div>
+        <ng-container *ngIf="masFrecuentes as top; else sinTipo">
+          <div class="kpi-value">{{ fmt(top.cantidad) }}</div>
+          <div class="kpi-foot"><b>{{ top.etiquetas }}</b> · {{ top.porcentaje }} % del total</div>
+        </ng-container>
+        <ng-template #sinTipo>
+          <div class="kpi-value">—</div>
+          <div class="kpi-foot" *ngIf="resumen">Sin cambios para el filtro</div>
+        </ng-template>
+      </article>
+    </div>
+    <div *ngIf="errorResumen" class="error-message kpi-error">{{ errorResumen }}</div>
+
     <div *ngIf="error" class="error-message">{{ error }}</div>
     <div *ngIf="aviso" class="success-message">{{ aviso }}</div>
 

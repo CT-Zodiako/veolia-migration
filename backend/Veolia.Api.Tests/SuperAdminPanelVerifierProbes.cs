@@ -196,5 +196,11 @@ public sealed class SuperAdminPanelVerifierProbes(AuthApiSmokeFactory factory) :
             Filtros.Enqueue(filtro);
             return Task.FromResult<IReadOnlyList<AuditoriaFila>>([]);
         }
+
+        public Task<AuditoriaResumen> ResumirAsync(AuditoriaFiltro filtro, CancellationToken cancellationToken)
+        {
+            Filtros.Enqueue(filtro);
+            return Task.FromResult(new AuditoriaResumen(0, 0, 0, []));
+        }
     }
 }
