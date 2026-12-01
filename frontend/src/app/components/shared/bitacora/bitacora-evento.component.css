@@ -1,0 +1,187 @@
+/* Event row of the shared bitácora (artboard 02-bitacora-por-dia .it*). Tokens: design/system.md. */
+:host {
+  display: grid;
+  grid-template-columns: 76px 32px minmax(0, 1fr) 210px;
+  gap: 0 14px;
+  padding: 0 16px;
+  align-items: stretch;
+}
+
+:host(.wide) {
+  grid-template-columns: 76px 32px minmax(0, 1fr);
+}
+
+:host(:hover) {
+  background: var(--color-bg-soft);
+}
+
+:host > * {
+  padding: 12px 0;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.it-t {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  text-align: right;
+  line-height: 1.35;
+}
+
+.it-t small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--color-text-secondary);
+}
+
+/* Icon node on the vertical timeline. */
+.it-n {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  padding-top: 10px;
+}
+
+.it-n::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  border-left: 2px solid var(--color-border);
+  transform: translateX(-1px);
+}
+
+:host(:first-child) .it-n::before {
+  top: 18px;
+}
+
+:host(:last-child) .it-n::before {
+  bottom: auto;
+  height: 18px;
+}
+
+:host(:only-child) .it-n::before {
+  display: none;
+}
+
+.node {
+  position: relative;
+  z-index: 1;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-primary);
+  font-size: 14px;
+}
+
+:host(.bad) .node {
+  background: var(--color-bg-danger-soft);
+  border-color: var(--color-border-danger-soft);
+  color: var(--color-brand-strong);
+}
+
+:host(.seg) .node {
+  background: var(--shell-avatar-bg);
+  border-color: var(--shell-avatar-bg);
+  color: var(--shell-avatar-text);
+}
+
+.it-b,
+.it-r {
+  border-bottom: 1px solid var(--color-border-soft);
+}
+
+:host-context(.app-dark) .it-b,
+:host-context(.app-dark) .it-r {
+  border-bottom-color: var(--color-border);
+}
+
+.it-b {
+  min-width: 0;
+}
+
+.it-s {
+  margin: 0;
+  font-size: 14px;
+  color: var(--color-text-body);
+  line-height: 1.4;
+}
+
+.it-m {
+  display: flex;
+  align-items: center;
+  gap: 6px 8px;
+  flex-wrap: wrap;
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.tipo {
+  color: var(--color-text-body);
+}
+
+/* The time joins the meta line only on narrow screens. */
+.t-m {
+  display: none;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.it-r {
+  text-align: right;
+  font-size: 13px;
+  color: var(--color-text-primary);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+/* Narrow: one column next to the node; the time moves to the meta line, the side column under it. */
+@container (max-width: 640px) {
+  :host,
+  :host(.wide) {
+    grid-template-columns: 28px minmax(0, 1fr);
+    gap: 0 10px;
+    padding: 0 12px;
+  }
+
+  .it-t {
+    display: none;
+  }
+
+  .node {
+    width: 28px;
+    height: 28px;
+    font-size: 12px;
+  }
+
+  .it-b {
+    border-bottom: 0;
+    padding-bottom: 4px;
+  }
+
+  .it-s {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+
+  .t-m {
+    display: inline;
+  }
+
+  .it-r {
+    grid-column: 2;
+    text-align: left;
+    padding: 0 0 12px;
+    font-size: 12px;
+  }
+}

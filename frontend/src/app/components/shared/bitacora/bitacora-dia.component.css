@@ -1,0 +1,48 @@
+/* Day group of the shared bitácora (artboard 02-bitacora-por-dia .day-h / .items). Tokens: design/system.md. */
+:host {
+  display: block;
+  /* Narrow-screen layout of the events follows the card width, not the viewport. */
+  container-type: inline-size;
+}
+
+/* Sticky under the 64 px top bar (layout.component.css .top-bar). */
+.dia-encabezado {
+  position: sticky;
+  top: 64px;
+  z-index: 2;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 8px 16px;
+  background: var(--color-bg-soft);
+  border-bottom: 1px solid var(--color-border);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.dia-encabezado small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--color-text-secondary);
+}
+
+.dia-encabezado small b {
+  color: var(--color-brand-strong);
+  font-weight: 700;
+}
+
+.items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+@container (max-width: 640px) {
+  .dia-encabezado {
+    padding: 8px 12px;
+  }
+}
