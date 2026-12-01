@@ -22,14 +22,6 @@
   font-weight: 600;
 }
 
-.user-agent {
-  max-width: 280px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--color-text-secondary);
-}
-
 /* KPI cards: same look as the superadmin panel cards (superadmin-panel.component.css .kpi-*). */
 .kpi-cards {
   display: grid;

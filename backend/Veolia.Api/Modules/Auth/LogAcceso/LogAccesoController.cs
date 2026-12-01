@@ -247,11 +247,11 @@ public class LogAccesoController(
         fila.Ip,
         fila.UserAgent);
 
-    // The typed e-mail and the user agent come from whoever tried to log in: ConsultaSuperAdmin.Csv
-    // neutralizes values that Excel would run as a formula.
+    // The typed e-mail comes from whoever tried to log in: ConsultaSuperAdmin.Csv neutralizes values that
+    // Excel would run as a formula. The user agent is still recorded (LOAC_USERAGENT) but not exported.
     private static byte[] BuildCsv(IReadOnlyList<LogAccesoFila> filas)
         => ConsultaSuperAdmin.Csv(
-            new[] { new string?[] { "Fecha-hora", "Evento", "Resultado", "Motivo", "Usuario / correo", "SISU_ID", "Superadministrador", "Sistema", "IP", "User-agent" } }
+            new[] { new string?[] { "Fecha-hora", "Evento", "Resultado", "Motivo", "Usuario / correo", "SISU_ID", "Superadministrador", "Sistema", "IP" } }
                 .Concat(filas.Select(fila => new string?[]
                 {
                     ConsultaSuperAdmin.FechaCsv(fila.Fecha),
@@ -262,8 +262,7 @@ public class LogAccesoController(
                     fila.SisuId?.ToString(CultureInfo.InvariantCulture),
                     fila.SuperAdmin ? "Sí" : "No",
                     fila.IdSistema?.ToString(CultureInfo.InvariantCulture),
-                    fila.Ip,
-                    fila.UserAgent
+                    fila.Ip
                 })));
 }
 

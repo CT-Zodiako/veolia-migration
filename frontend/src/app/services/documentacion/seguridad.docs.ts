@@ -334,7 +334,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       {
         titulo: 'Qué muestra',
         parrafos: [
-          'Fecha y hora, evento, resultado, motivo (por ejemplo, contraseña incorrecta), usuario o correo, navegador y si la cuenta es de superadministrador.'
+          'Fecha y hora, evento, resultado, motivo (por ejemplo, contraseña incorrecta), usuario o correo, IP y si la cuenta es de superadministrador.'
         ]
       }
     ],

@@ -55,6 +55,10 @@ describe('LogsAccesoComponent', () => {
     expect(filas[0]).toContain('Contraseña incorrecta');
     expect(filas[0]).toContain('10.0.0.7');
     expect(filas[1]).toContain('Exitoso');
+    // The browser (user agent) is still recorded but not shown.
+    expect(texts('thead th')).toEqual(['Fecha-hora', 'Evento', 'Resultado', 'Motivo', 'Usuario / correo', 'IP']);
+    expect(filas[0]).not.toContain('Firefox');
+    expect(filas[1]).not.toContain('Chrome');
     expect(texts('.badge-superadmin')).toEqual(['Superadmin']);
     // The top bar already shows "Logs de Acceso": the screen does not repeat it.
     expect(el.textContent).not.toContain('Logs de Acceso');
@@ -356,6 +360,14 @@ describe('LogsAccesoComponent', () => {
       expect(texts('.kpi-error')).toEqual([]);
       expect(tarjetas(el)[1]).toBe('Ingresos exitosos 800');
     });
+  });
+
+  it('spans the empty-table message over every column', () => {
+    const { el } = setup({ consultar: vi.fn(() => of({ filas: [], total: 0, pagina: 1, tamanoPagina: 10 })) });
+
+    const vacio = el.querySelector('tbody td');
+    expect(vacio?.textContent?.trim()).toBe('No hay registros para el filtro seleccionado.');
+    expect(vacio?.getAttribute('colspan')).toBe(String(el.querySelectorAll('thead th').length));
   });
 
   it('labels results from the same options the filter offers', () => {

@@ -186,6 +186,81 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         Assert.Equal("ok@veolia.com", registro.Correo);
     }
 
+    // ---------- Client IP behind a reverse proxy (IIS ARR / nginx add X-Forwarded-For) ----------
+
+    // A trusted local proxy (default: loopback only) forwards the client IP: the event records it, not the
+    // proxy. ARR appends the client it saw (with port) to whatever the client sent, so only the last entry
+    // counts (ForwardLimit 1): a client-sent value in front of it is ignored.
+    [Theory]
+    [InlineData("127.0.0.1", "203.0.113.7", "203.0.113.7")]
+    [InlineData("::1", "203.0.113.7", "203.0.113.7")]
+    [InlineData("::ffff:127.0.0.1", "203.0.113.7", "203.0.113.7")]
+    [InlineData("::1", "1.2.3.4, 203.0.113.7:51234", "203.0.113.7")]
+    [InlineData("127.0.0.1", "::ffff:203.0.113.8", "203.0.113.8")]
+    public async Task Events_FromTrustedLoopbackProxy_RecordForwardedClientIp(string proxyIp, string forwardedFor, string expectedIp)
+    {
+        var (client, log, _) = Build(ip: proxyIp);
+
+        await PostAsync(client, "/api/v1/auth/login", new { correo = "clave@veolia.com", pass = Pass, idSistema = 1 }, forwardedFor: forwardedFor);
+
+        Assert.Equal(expectedIp, Assert.Single(log.Registros).Ip);
+    }
+
+    // Anyone else can write X-Forwarded-For: from a non-trusted address it is ignored (no spoofing).
+    [Fact]
+    public async Task Events_FromUntrustedAddress_IgnoreForwardedFor()
+    {
+        var (client, log, _) = Build();
+
+        await PostAsync(client, "/api/v1/auth/login", new { correo = "clave@veolia.com", pass = Pass, idSistema = 1 }, forwardedFor: "203.0.113.7");
+
+        Assert.Equal(ClientIp, Assert.Single(log.Registros).Ip);
+    }
+
+    // A load balancer or the docker network is added through ForwardedHeaders:KnownProxies / KnownNetworks.
+    [Theory]
+    [InlineData("ForwardedHeaders:KnownProxies:0", "10.1.2.3", "10.1.2.3")]
+    [InlineData("ForwardedHeaders:KnownNetworks:0", "172.16.0.0/12", "172.18.0.5")]
+    public async Task Events_FromConfiguredProxy_RecordForwardedClientIp(string key, string value, string proxyIp)
+    {
+        var (client, log, _) = Build(ip: proxyIp, settings: new() { [key] = value });
+
+        await PostAsync(client, "/api/v1/auth/login", new { correo = "clave@veolia.com", pass = Pass, idSistema = 1 }, forwardedFor: "203.0.113.7");
+
+        Assert.Equal("203.0.113.7", Assert.Single(log.Registros).Ip);
+    }
+
+    // Configuring a proxy keeps the loopback default and still ignores everyone else.
+    [Fact]
+    public async Task Events_ConfiguredProxy_KeepsLoopback_AndIgnoresOthers()
+    {
+        var settings = new Dictionary<string, string?> { ["ForwardedHeaders:KnownProxies:0"] = "10.9.9.9" };
+        var (loopback, loopbackLog, _) = Build(ip: "127.0.0.1", settings: settings);
+        var (other, otherLog, _) = Build(settings: settings);
+
+        await PostAsync(loopback, "/api/v1/auth/login", new { correo = "clave@veolia.com", pass = Pass, idSistema = 1 }, forwardedFor: "203.0.113.7");
+        await PostAsync(other, "/api/v1/auth/login", new { correo = "clave@veolia.com", pass = Pass, idSistema = 1 }, forwardedFor: "203.0.113.7");
+
+        Assert.Equal("203.0.113.7", Assert.Single(loopbackLog.Registros).Ip);
+        Assert.Equal(ClientIp, Assert.Single(otherLog.Registros).Ip);
+    }
+
+    // A misspelt proxy would silently log the proxy address again: the API refuses to start instead.
+    [Theory]
+    [InlineData("ForwardedHeaders:KnownProxies:0", "10.1.2", "ForwardedHeaders:KnownProxies contains an invalid IP address: '10.1.2'.")]
+    [InlineData("ForwardedHeaders:KnownNetworks:0", "172.16.0.0", "ForwardedHeaders:KnownNetworks contains an invalid network (expected CIDR such as 10.0.0.0/8): '172.16.0.0'.")]
+    public void Startup_InvalidTrustedProxySetting_Fails(string key, string value, string message)
+    {
+        var error = Assert.ThrowsAny<Exception>(() => Build(settings: new() { [key] = value }));
+        var mensajes = new List<string>();
+        for (Exception? e = error; e is not null; e = e.InnerException)
+        {
+            mensajes.Add(e.Message);
+        }
+
+        Assert.Contains(message, mensajes);
+    }
+
     // ---------- RF-F4-10: a failed write never blocks or changes login/logout ----------
 
     [Fact]
@@ -496,9 +571,9 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes[..3]);
         var lines = Encoding.UTF8.GetString(bytes[3..]).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal([
-            "\"Fecha-hora\";\"Evento\";\"Resultado\";\"Motivo\";\"Usuario / correo\";\"SISU_ID\";\"Superadministrador\";\"Sistema\";\"IP\";\"User-agent\"",
-            "\"2026-11-20 09:30:05\";\"LOGIN\";\"FALLIDO\";\"Contraseña incorrecta\";\"'=HYPERLINK(\"\"x\"\")\";\"202\";\"No\";\"1\";\"10.0.0.7\";\"Mozilla/5.0; \"\"test\"\"\"",
-            "\"2026-11-20 09:00:00\";\"LOGIN\";\"EXITOSO\";\"\";\"superadmin@veolia.com\";\"303\";\"Sí\";\"1\";\"10.0.0.8\";\"Firefox\""
+            "\"Fecha-hora\";\"Evento\";\"Resultado\";\"Motivo\";\"Usuario / correo\";\"SISU_ID\";\"Superadministrador\";\"Sistema\";\"IP\"",
+            "\"2026-11-20 09:30:05\";\"LOGIN\";\"FALLIDO\";\"Contraseña incorrecta\";\"'=HYPERLINK(\"\"x\"\")\";\"202\";\"No\";\"1\";\"10.0.0.7\"",
+            "\"2026-11-20 09:00:00\";\"LOGIN\";\"EXITOSO\";\"\";\"superadmin@veolia.com\";\"303\";\"Sí\";\"1\";\"10.0.0.8\""
         ], lines);
         var (filtro, max) = Assert.Single(log.Exportaciones);
         Assert.Equal(new LogAccesoFiltro(new DateTime(2026, 11, 1), null, "ana", "FALLIDO"), filtro);
@@ -619,13 +694,19 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
     // ---------- helpers ----------
 
     private (HttpClient Client, StubLogAccesoRepository Log, CapturingLoggerProvider Logs) Build(
-        ILogAccesoRepository? logRepository = null, string ip = ClientIp, ILoginRepository? loginRepository = null, TimeSpan? budget = null)
+        ILogAccesoRepository? logRepository = null, string ip = ClientIp, ILoginRepository? loginRepository = null, TimeSpan? budget = null,
+        Dictionary<string, string?>? settings = null)
     {
         var stub = logRepository as StubLogAccesoRepository ?? new StubLogAccesoRepository();
         var repository = logRepository ?? stub;
         var logs = new CapturingLoggerProvider();
         var app = factory.WithWebHostBuilder(builder =>
         {
+            foreach (var (key, value) in settings ?? [])
+            {
+                builder.UseSetting(key, value);
+            }
+
             builder.ConfigureLogging(logging => logging.AddProvider(logs));
             builder.ConfigureServices(services =>
             {
@@ -655,10 +736,16 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
     private static IReadOnlyList<LogEntry> RegistradorWarnings(CapturingLoggerProvider logs)
         => logs.Entries.Where(e => e.Category == typeof(LogAccesoRegistrador).FullName && e.Level >= LogLevel.Warning).ToList();
 
-    private static async Task<HttpResponseMessage> PostAsync(HttpClient client, string url, object body, string? token = null, string userAgent = UserAgent)
+    private static async Task<HttpResponseMessage> PostAsync(HttpClient client, string url, object body, string? token = null, string userAgent = UserAgent,
+        string? forwardedFor = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(body) };
         request.Headers.TryAddWithoutValidation("User-Agent", userAgent);
+        if (forwardedFor is not null)
+        {
+            request.Headers.TryAddWithoutValidation("X-Forwarded-For", forwardedFor);
+        }
+
         if (token is not null)
         {
             request.Headers.Add("x-access-token", token);

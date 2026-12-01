@@ -112,7 +112,8 @@ public sealed class LogAccesoVerifierProbeTests(AuthApiSmokeFactory factory) : I
         {
             var cells = line.Split("\";\"").Select(c => c.Trim('"', '﻿')).ToArray();
             Assert.False(cells[4].Length > 0 && "=+-@\t\r\n".Contains(cells[4][0]), "unsafe correo cell: " + cells[4]);
-            Assert.False(cells[9].Length > 0 && "=+-@\t\r\n".Contains(cells[9][0]), "unsafe UA cell: " + cells[9]);
+            // The user agent is no longer exported: the last cell is the IP.
+            Assert.Equal(9, cells.Length);
         }
     }
 
