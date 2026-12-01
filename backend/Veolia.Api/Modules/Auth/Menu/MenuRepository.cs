@@ -251,8 +251,22 @@ WHEN NOT MATCHED THEN
 
         // roles-prevalecen S5: in a system where a role prevails the individual permissions are not editable. Checked
         // after the target lock, which a role assignment also takes first, so no assignment can slip in between.
-        var rolPrevalece = await connection.ExecuteScalarAsync<long>(
-            new CommandDefinition(RolPrevaleceEnSistemaSql, new { sisuId = id, sistema }, transaction, cancellationToken: cancellationToken));
+        // R3-001: without the role tables (ORA-00942, same cache as GetUserMenuAsync) nobody holds a role, so the save goes
+        // on as before F1; Oracle rolls back only the failed statement, the transaction stays usable.
+        long rolPrevalece = 0;
+        if (!missingRoleTables.IsMissing())
+        {
+            try
+            {
+                rolPrevalece = await connection.ExecuteScalarAsync<long>(
+                    new CommandDefinition(RolPrevaleceEnSistemaSql, new { sisuId = id, sistema }, transaction, cancellationToken: cancellationToken));
+            }
+            catch (OracleException ex) when (ex.Number == TablaInexistenteOraCode)
+            {
+                missingRoleTables.MarkMissing();
+            }
+        }
+
         if (rolPrevalece > 0)
         {
             return new UptUserMenuResultado(0, RolPrevalece: true);

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Dapper;
+using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Modules.Auth.Auditoria;
 using Veolia.Api.Modules.Auth.Menu;
 using Veolia.Api.Modules.Auth.Roles;
@@ -191,6 +192,27 @@ public sealed class RolesPrevalecenRepositoryTests
         Assert.Equal(new UptUserMenuResultado(3, RolPrevalece: false), resultado);
         Assert.Equal(2, db.Sqls.Count(s => s.StartsWith("MERGE INTO AUGE_USUAMENU", StringComparison.Ordinal)));
         Assert.Equal(["begin", "commit"], db.TransactionEvents);
+    }
+
+    // R3-001: without the role tables (ORA-00942) nobody holds a role, so the save goes on as before F1 (audited,
+    // committed); the missing-tables cache then skips the role check on the next save.
+    [Fact]
+    public async Task UptUserMenu_RoleTablesMissing_IsSaved()
+    {
+        var intentos = 0;
+        var db = new AudRecConnection
+        {
+            FailWith = sql => sql.Contains("AUGE_USUAROL", StringComparison.Ordinal) && ++intentos > 0 ? SuperAdminRepositoryFailClosedTests.MakeOra(942) : null
+        }.Responder("FROM AUGE_USUAMENU", Ids("MENU_ID", 11), Ids("MENU_ID", 11, 22));
+        var repository = new MenuRepository(new AudRecFactory(db), new ListaLogger<MenuRepository>(), new OnceWarningLatch(),
+            new RoleTablesMissingCache(TimeProvider.System, RoleTablesMissingCache.DefaultDuration));
+
+        Assert.Equal(new UptUserMenuResultado(3, RolPrevalece: false), await repository.UptUserMenuAsync(44, [11, 22], 1, Actor, default));
+        Assert.Equal(new UptUserMenuResultado(3, RolPrevalece: false), await repository.UptUserMenuAsync(44, [11, 22], 1, Actor, default));
+
+        Assert.Equal(1, intentos);
+        Assert.Equal(new RegistroAuditoria(AuditoriaTipos.AsignacionMenus, Actor, 44, "Menús del sistema 1", "11", "11, 22"), Assert.Single(db.Auditorias));
+        Assert.Equal(["begin", "commit", "begin", "commit"], db.TransactionEvents);
     }
 }
 
