@@ -156,7 +156,6 @@ describe('Contenido del Centro de documentación: seguridad', () => {
     expect(texto('Activar la verificación en dos pasos')).toMatch(/Microsoft Authenticator/);
     expect(texto('Ingresar con el código de tu app autenticadora')).toMatch(/5 códigos incorrectos.*5 minutos/);
     expect(texto('Si perdiste o cambiaste el celular')).toMatch(/administrador.*restablezca/);
-    expect(texto('Asignar roles a un usuario')).toMatch(/Retirar un rol nunca quita los permisos directos/);
     expect(texto('Restablecer el doble factor de un usuario')).toMatch(/tu propia cuenta/);
     expect(texto('Gestionar los superadministradores')).toMatch(/al menos dos superadministradores/);
     // odd/tasks/apikeys.md T4 (S3, S5, S8): shown once, expiry options, revocation delay, last use.
@@ -186,6 +185,26 @@ describe('Contenido del Centro de documentación: seguridad', () => {
     expect(texto('Gestionar los superadministradores')).toMatch(/Por defecto el doble factor está desactivado/);
     expect(texto('Gestionar los superadministradores')).toMatch(/Al desactivarlo se borra su enrolamiento.*nuevo código QR/);
     expect(texto('Gestionar los superadministradores')).toMatch(/No podés cambiar tu propio doble factor/);
+  });
+
+  // odd/tasks/roles-prevalecen.md T2 (S7, rule S2-S5; supersedes the union of roles.md S1/S2): in a system where the
+  // user has a role, the role prevails; assigning it turns off the individual permissions outside it and removing it
+  // does not restore them; the individual switches of that system are locked.
+  it('states that the role prevails over the individual permissions instead of the union', () => {
+    const texto = (titulo: string) => (articulo(titulo) ? textoDe(articulo(titulo)!) : '');
+    const asignar = texto('Asignar roles a un usuario');
+    expect(asignar).toMatch(/manda el rol/);
+    expect(asignar).toMatch(/solo las opciones de sus roles/);
+    expect(asignar).toMatch(/se desactivan sus permisos individuales que no son del rol/);
+    expect(asignar).toMatch(/Retirar el rol no devuelve los permisos individuales/);
+    expect(asignar).toMatch(/interruptores de ese sistema quedan bloqueados/);
+    expect(asignar).toMatch(/Sin roles.*cualquier opción/);
+    expect(asignar).not.toMatch(/unión|Ambos|nunca quita los permisos directos/);
+    const permisos = texto('Configurar los permisos de menú de un usuario');
+    expect(permisos).toMatch(/manda el rol/);
+    expect(permisos).not.toMatch(/Ambos/);
+    expect(texto('¿Por qué no veo una pantalla en el menú o un APS en la lista?')).toMatch(/manda el rol/);
+    expect(texto('¿Por qué no veo una pantalla en el menú o un APS en la lista?')).not.toMatch(/salvo que también las tengas como permiso directo/);
   });
 
   it('contains no e-mail addresses', () => {

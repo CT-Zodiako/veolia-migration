@@ -130,7 +130,7 @@ export class RolesService {
     return this.http.post<RolRespuesta>(`${this.base}/usuarios/${sisuId}/asignar`, { rolId }, { context: this.cambio() });
   }
 
-  /** Removes the role only: the user's direct permissions stay (S2). */
+  /** Removes the role only: the individual permissions turned off when it was assigned do not come back (roles-prevalecen.md S2). */
   retirar(sisuId: number, rolId: number): Observable<RolRespuesta> {
     return this.http.post<RolRespuesta>(`${this.base}/usuarios/${sisuId}/retirar`, { rolId }, { context: this.cambio() });
   }
