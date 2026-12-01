@@ -7,118 +7,18 @@ import { CommonPrimeNgModules } from '../../shared/primeng-imports';
 import { AuditoriaFila, AuditoriaFiltro, AuditoriaResumen, AuditoriaService } from '../../services/auditoria.service';
 import { AuthService } from '../../services/auth.service';
 import { descargarArchivo, mensajeDeErrorBlob } from '../../services/descarga-archivo';
-import { esValorOculto, fmt } from '../superadmin-panel/superadmin-panel.util';
+import { fmt } from '../superadmin-panel/superadmin-panel.util';
 import { BitacoraDiaComponent, BitacoraEventoComponent } from '../shared/bitacora/bitacora.component';
-import { agruparPorDia, ahoraLocal, nombreSistema, relativoHoy } from '../shared/bitacora/bitacora.util';
+import { agruparPorDia, ahoraLocal } from '../shared/bitacora/bitacora.util';
+import { CambioBitacora, cambioBitacora } from '../shared/bitacora/bitacora-frases';
 
 const SIN_FILTROS: AuditoriaFiltro = { desde: '', hasta: '', usuario: '', tipo: '' };
-
-/**
- * Sentence per change type, from the AuditoriaTipos labels (backend AuditoriaContracts.cs). `propio` is used when the
- * actor changed their own account; `{rol}` is "el rol <name>" from the field ("Rol 7 (Analistas): Nombre"), or "un rol".
- */
-const FRASES: Readonly<Record<string, { verbo: string; propio?: string }>> = {
-  USUARIO_CREADO: { verbo: 'creó la cuenta de' },
-  USUARIO_MODIFICADO: { verbo: 'modificó los datos de', propio: 'modificó sus datos' },
-  USUARIO_ACTIVADO: { verbo: 'activó la cuenta de' },
-  USUARIO_DESACTIVADO: { verbo: 'desactivó la cuenta de' },
-  CLAVE_RESTABLECIDA: { verbo: 'restableció la contraseña de' },
-  CLAVE_CAMBIADA: { verbo: 'cambió la contraseña de', propio: 'cambió su contraseña' },
-  ASIGNACION_SISTEMAS: { verbo: 'cambió los sistemas de' },
-  ASIGNACION_MENUS: { verbo: 'cambió los menús de' },
-  ASIGNACION_APS: { verbo: 'cambió las APS de' },
-  POLITICA_CLAVE: { verbo: 'cambió la política de contraseñas' },
-  SUPERADMIN_OTORGADO: { verbo: 'otorgó el perfil superadministrador a' },
-  SUPERADMIN_RETIRADO: { verbo: 'retiró el perfil superadministrador a', propio: 'retiró su propio perfil superadministrador' },
-  ROL_CREADO: { verbo: 'creó {rol}' },
-  ROL_EDITADO: { verbo: 'editó {rol}' },
-  ROL_DESACTIVADO: { verbo: 'desactivó {rol}' },
-  ROL_REACTIVADO: { verbo: 'reactivó {rol}' },
-  ROL_ELIMINADO: { verbo: 'eliminó {rol}' },
-  ROL_ASIGNADO: { verbo: 'asignó {rol} a' },
-  ROL_RETIRADO: { verbo: 'retiró {rol} a' },
-  SEGUNDO_FACTOR_ACTIVADO: { verbo: 'activó el doble factor de', propio: 'activó su doble factor' },
-  SEGUNDO_FACTOR_RESTABLECIDO: { verbo: 'restableció el doble factor de', propio: 'restableció su doble factor' },
-  CODIGOS_REGENERADOS: { verbo: 'regeneró los códigos de recuperación de', propio: 'regeneró sus códigos de recuperación' },
-  SEGUNDO_FACTOR_HABILITADO: { verbo: 'exigió el doble factor a' },
-  SEGUNDO_FACTOR_DESHABILITADO: { verbo: 'dejó de exigir el doble factor a' },
-  APIKEY_EMITIR: { verbo: 'emitió una llave de API' },
-  APIKEY_REVOCAR: { verbo: 'revocó una llave de API' }
-};
-
-/** PrimeIcons per change family (artboard TIPI); unknown types get a neutral icon, always next to their label. */
-const ICONOS: Readonly<Record<string, string>> = {
-  USUARIO_CREADO: 'pi-user-plus',
-  USUARIO_MODIFICADO: 'pi-user-edit',
-  USUARIO_ACTIVADO: 'pi-check-circle',
-  USUARIO_DESACTIVADO: 'pi-ban',
-  CLAVE_RESTABLECIDA: 'pi-key',
-  CLAVE_CAMBIADA: 'pi-key',
-  ASIGNACION_SISTEMAS: 'pi-list',
-  ASIGNACION_MENUS: 'pi-list',
-  ASIGNACION_APS: 'pi-list',
-  POLITICA_CLAVE: 'pi-sliders-h',
-  SUPERADMIN_OTORGADO: 'pi-shield',
-  SUPERADMIN_RETIRADO: 'pi-shield',
-  ROL_CREADO: 'pi-id-card',
-  ROL_EDITADO: 'pi-id-card',
-  ROL_DESACTIVADO: 'pi-id-card',
-  ROL_REACTIVADO: 'pi-id-card',
-  ROL_ELIMINADO: 'pi-id-card',
-  ROL_ASIGNADO: 'pi-users',
-  ROL_RETIRADO: 'pi-users',
-  SEGUNDO_FACTOR_ACTIVADO: 'pi-mobile',
-  SEGUNDO_FACTOR_RESTABLECIDO: 'pi-mobile',
-  CODIGOS_REGENERADOS: 'pi-mobile',
-  SEGUNDO_FACTOR_HABILITADO: 'pi-mobile',
-  SEGUNDO_FACTOR_DESHABILITADO: 'pi-mobile',
-  APIKEY_EMITIR: 'pi-link',
-  APIKEY_REVOCAR: 'pi-link'
-};
-
-/** Security changes (artboard SEG): passwords, second factor, superadmin profile, password policy and API keys. */
-const SEGURIDAD = new Set([
-  'CLAVE_RESTABLECIDA', 'CLAVE_CAMBIADA', 'POLITICA_CLAVE', 'SUPERADMIN_OTORGADO', 'SUPERADMIN_RETIRADO', 'SEGUNDO_FACTOR_ACTIVADO',
-  'SEGUNDO_FACTOR_RESTABLECIDO', 'CODIGOS_REGENERADOS', 'SEGUNDO_FACTOR_HABILITADO', 'SEGUNDO_FACTOR_DESHABILITADO', 'APIKEY_EMITIR', 'APIKEY_REVOCAR'
-]);
-
-/** Assignments store sorted id lists ("1, 10"; empty = "Ninguno", backend AuditoriaEscritura.Lista); so do role items. */
-const TIPOS_LISTA = new Set(['ASIGNACION_SISTEMAS', 'ASIGNACION_MENUS', 'ASIGNACION_APS']);
-const CAMPO_ITEMS_ROL = /: Ítems (agregados|retirados)$/;
-const NINGUNO = 'Ninguno';
-/** Role fields: "Rol 7 (Analistas)" with an optional ": Nombre" detail (backend RolesRepository.CampoRol). */
-const CAMPO_ROL = /^Rol \d+ \((.*)\)(?:: [^()]*)?$/;
-const CAMPO_MENUS = /^Menús del sistema (\d+)$/;
-
-interface ItemLista {
-  texto: string;
-  estado: 'igual' | 'agregado' | 'quitado';
-}
-
-/** One change as shown: sentence, family icon and the difference (hidden value, single value or list). */
-interface CambioAuditoria {
-  fila: AuditoriaFila;
-  relativo: string;
-  actor: string;
-  verbo: string;
-  /** Affected account; '' when the change has none or the sentence already says "su". */
-  objetivo: string;
-  icono: string;
-  seguridad: boolean;
-  campo: string;
-  /** Password rows never show a value. */
-  oculto: boolean;
-  /** Item by item for id lists; null for a single value. */
-  lista: ItemLista[] | null;
-  antes: string;
-  despues: string;
-}
 
 interface DiaAuditoria {
   titulo: string;
   resumen: string;
   destacado: string;
-  cambios: CambioAuditoria[];
+  cambios: CambioBitacora<AuditoriaFila>[];
 }
 
 /**
@@ -126,14 +26,15 @@ interface DiaAuditoria {
  * odd/tasks/seguridad.md S4). Superadmin only (route guard + server 403). Read-only: the audit is
  * insert-only, so there is no edit or delete action. Same structure as the access logs screen: server
  * paging and server export, so both cover every matching row and not only the page on screen. The page is
- * shown as a day-grouped log of sentences with the difference visible (odd/tasks/control-bitacora.md T2, S2, S3).
+ * shown as a day-grouped log of sentences with the difference visible (odd/tasks/control-bitacora.md T2, S2, S3),
+ * built by ../shared/bitacora/bitacora-frases.
  */
 @Component({
   selector: 'app-auditoria',
   standalone: true,
   imports: [CommonModule, FormsModule, ...CommonPrimeNgModules, PaginatorModule, BitacoraDiaComponent, BitacoraEventoComponent],
   templateUrl: './auditoria.component.html',
-  styleUrls: ['../shared/superadmin-pantalla.css', '../shared/bitacora/bitacora-pantalla.css', './auditoria.component.css']
+  styleUrls: ['../shared/superadmin-pantalla.css', '../shared/bitacora/bitacora-pantalla.css', '../shared/bitacora/bitacora-filas.css', './auditoria.component.css']
 })
 export class AuditoriaComponent implements OnInit, OnDestroy {
   readonly tamanoPagina = 10;
@@ -351,7 +252,7 @@ export class AuditoriaComponent implements OnInit, OnDestroy {
   private agrupar(): void {
     const ahora = ahoraLocal();
     this.dias = agruparPorDia(this.filas, ahora.slice(0, 10)).map((dia) => {
-      const cambios = dia.filas.map((fila) => this.cambio(fila, ahora));
+      const cambios = dia.filas.map((fila) => cambioBitacora(fila, ahora, this.sistemas));
       const seguridad = cambios.filter((c) => c.seguridad).length;
       return {
         titulo: dia.titulo,
@@ -362,65 +263,12 @@ export class AuditoriaComponent implements OnInit, OnDestroy {
     });
   }
 
-  private cambio(fila: AuditoriaFila, ahora: string): CambioAuditoria {
-    const frase = FRASES[fila.tipo];
-    const propio = !!frase?.propio && fila.objetivoSisuId === fila.actorSisuId;
-    const objetivo = fila.objetivoSisuId === null || fila.objetivoSisuId === undefined || propio
-      ? ''
-      : fila.objetivoCorreo || `Usuario ${fila.objetivoSisuId}`;
-    const rol = CAMPO_ROL.exec(fila.campo ?? '')?.[1];
-    let verbo: string;
-    if (frase) {
-      verbo = (propio ? frase.propio! : frase.verbo).replace('{rol}', rol ? `el rol ${rol}` : 'un rol');
-    } else {
-      verbo = `registró «${fila.tipoEtiqueta || fila.tipo}»${objetivo ? ' para' : ''}`;
-    }
-
-    const esLista = TIPOS_LISTA.has(fila.tipo) || (fila.tipo === 'ROL_EDITADO' && CAMPO_ITEMS_ROL.test(fila.campo ?? ''));
-    return {
-      fila,
-      relativo: relativoHoy(fila.fecha, ahora),
-      actor: fila.actorCorreo || `Usuario ${fila.actorSisuId}`,
-      verbo,
-      objetivo,
-      icono: ICONOS[fila.tipo] ?? 'pi-info-circle',
-      seguridad: SEGURIDAD.has(fila.tipo),
-      campo: this.campo(fila.campo ?? ''),
-      oculto: esValorOculto(fila),
-      lista: esLista ? this.lista(fila) : null,
-      antes: fila.valorAnterior || 'Sin valor',
-      despues: fila.valorNuevo || 'Sin valor'
-    };
-  }
-
-  /** "Menús del sistema 1" -> "Menús · VEO-REGULATOR"; any other field as stored. */
-  private campo(campo: string): string {
-    const sistema = CAMPO_MENUS.exec(campo)?.[1];
-    return sistema ? `Menús · ${nombreSistema(Number(sistema), this.sistemas)}` : campo;
-  }
-
-  /** The new list with each item marked as kept or added, then the removed items (artboard chg). */
-  private lista(fila: AuditoriaFila): ItemLista[] {
-    const antes = items(fila.valorAnterior);
-    const despues = items(fila.valorNuevo);
-    const texto = (id: string) =>
-      fila.tipo === 'ASIGNACION_SISTEMAS' && /^-?\d+$/.test(id) ? nombreSistema(Number(id), this.sistemas) : id;
-    return [
-      ...despues.map((id): ItemLista => ({ texto: texto(id), estado: antes.includes(id) ? 'igual' : 'agregado' })),
-      ...antes.filter((id) => !despues.includes(id)).map((id): ItemLista => ({ texto: texto(id), estado: 'quitado' }))
-    ];
-  }
-
   private mostrarError(err: any, porDefecto: string): void {
     this.accesoDenegado = err?.status === 403;
     this.error = (typeof err?.error?.message === 'string' && err.error.message) || porDefecto;
     this.cdr.markForCheck();
   }
 }
-
-/** "1, 10" -> ["1", "10"]; null and "Ninguno" are an empty list. */
-const items = (valor: string | null): string[] =>
-  !valor || valor === NINGUNO ? [] : valor.split(',').map((x) => x.trim()).filter(Boolean);
 
 /** AAAA-MM-DD -> DD/MM/AAAA. */
 const fechaCorta = (iso: string): string => iso.split('-').reverse().join('/');

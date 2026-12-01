@@ -4,8 +4,7 @@ import { nombreSistema, relativoHoy } from './bitacora.util';
 /**
  * Sentences, icons and differences of the shared bitácora rows (odd/tasks/control-bitacora.md S2; artboard
  * design/control-tablas/02-bitacora-por-dia.html VERBO, EVI, TIPI, SEG), for the Panel tabs "Lista de accesos",
- * "Sistemas · Últimos eventos" and "Cambios auditados". Same wording as Logs de acceso and Auditoría, whose
- * components still keep a private copy of these tables (pending to point them here).
+ * "Sistemas · Últimos eventos" and "Cambios auditados", and for the Logs de acceso and Auditoría screens.
  */
 
 /** Control mode system id (auth.service ID_SISTEMA_SUPERADMIN), repeated to keep this file free of services. */

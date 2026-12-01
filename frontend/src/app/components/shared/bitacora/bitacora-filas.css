@@ -1,6 +1,6 @@
 /* Parts a screen projects into app-bitacora-evento for access and change rows (artboard 02-bitacora-por-dia: superadmin
-   badge, result, burst list, security meta, antes → después and list items). Used by the Panel tabs; Logs de acceso
-   and Auditoría still carry the same rules in their own stylesheets. Tokens: design/system.md. */
+   badge, result, burst list, security meta, antes → después and list items). Used by Logs de acceso, Auditoría and
+   the Panel tabs. Tokens: design/system.md. */
 .badge-superadmin {
   display: inline-flex;
   align-items: center;

@@ -1,3 +1,5 @@
+/* Log card, chips and states: ../shared/bitacora/bitacora-pantalla.css; the parts projected into app-bitacora-evento
+   (security meta, antes → después and list items): ../shared/bitacora/bitacora-filas.css. Here: filters and KPI cards. */
 .filtro-tipo {
   min-width: 240px;
 }
@@ -79,104 +81,5 @@
 @media (max-width: 600px) {
   .kpi-cards {
     grid-template-columns: 1fr;
-  }
-}
-
-/* Parts projected into app-bitacora-evento (artboard 02-bitacora-por-dia .chg, .val, .d-*); the log card, chips and
-   states come from ../shared/bitacora/bitacora-pantalla.css. */
-.seguridad {
-  color: var(--color-text-body);
-}
-
-/* The difference, visible without opening anything: field, then old → new or the list items. */
-.cambio {
-  display: flex;
-  align-items: center;
-  gap: 6px 8px;
-  flex-wrap: wrap;
-  margin-top: 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background: var(--color-bg-soft);
-  font-size: 12px;
-}
-
-.campo {
-  font-weight: 600;
-  color: var(--color-text-body);
-  margin-right: 2px;
-  overflow-wrap: anywhere;
-}
-
-.na {
-  color: var(--color-text-secondary);
-}
-
-.cambio .pi-arrow-right {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
-
-.val {
-  display: inline-block;
-  max-width: 320px;
-  padding: 0 8px;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  background: var(--color-bg-card);
-  font-weight: 600;
-  line-height: 20px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  vertical-align: middle;
-}
-
-.val-antes {
-  color: var(--color-text-secondary);
-}
-
-.val-nuevo {
-  color: var(--color-text-primary);
-  border-color: var(--color-text-secondary);
-}
-
-/* List items: added, removed (sign + screen-reader word, never color alone) and kept. */
-.d-agregado,
-.d-quitado,
-.d-igual {
-  display: inline-flex;
-  align-items: center;
-  padding: 0 8px;
-  border-radius: 6px;
-  font-weight: 600;
-  line-height: 20px;
-  white-space: nowrap;
-}
-
-.d-agregado {
-  background: var(--color-bg-success-soft);
-  border: 1px solid var(--color-border-success-soft);
-  color: var(--color-text-primary);
-}
-
-.d-quitado {
-  background: var(--color-bg-danger-soft);
-  border: 1px solid var(--color-border-danger-soft);
-  color: var(--color-brand-strong);
-}
-
-.d-igual {
-  background: var(--color-bg-card);
-  border: 1px solid var(--color-border);
-  color: var(--color-text-secondary);
-  font-weight: 400;
-}
-
-/* Narrow log (the day group is the container, see shared/bitacora). */
-@container (max-width: 640px) {
-  .val {
-    max-width: 200px;
   }
 }

@@ -5,11 +5,12 @@ import { FormsModule } from '@angular/forms';
 import { CommonPrimeNgModules } from '../../shared/primeng-imports';
 import { LogAccesoFila, LogsAccesoFiltro, LogsAccesoResumen, LogsAccesoService } from '../../services/logs-acceso.service';
 import { descargarArchivo, mensajeDeErrorBlob } from '../../services/descarga-archivo';
-import { etiquetaEventoAcceso, fmt } from '../superadmin-panel/superadmin-panel.util';
+import { fmt } from '../superadmin-panel/superadmin-panel.util';
 import { PaginatorModule } from 'primeng/paginator';
 import { BitacoraDiaComponent, BitacoraEventoComponent } from '../shared/bitacora/bitacora.component';
-import { agruparPorDia, agruparRafagas, ahoraLocal, nombreSistema, relativoHoy, textoRafaga } from '../shared/bitacora/bitacora.util';
-import { AuthService, ID_SISTEMA_SUPERADMIN } from '../../services/auth.service';
+import { agruparPorDia, agruparRafagas, ahoraLocal, relativoHoy, textoRafaga } from '../shared/bitacora/bitacora.util';
+import { claveRafagaAcceso, etiquetaAcceso, iconoAcceso, sistemaAcceso, verboAcceso } from '../shared/bitacora/bitacora-frases';
+import { AuthService } from '../../services/auth.service';
 
 const SIN_FILTROS: LogsAccesoFiltro = { desde: '', hasta: '', usuario: '', resultado: '' };
 
@@ -23,28 +24,6 @@ const KPIS: { campo: keyof LogsAccesoResumen; etiqueta: string; icono: string; p
   { campo: 'ips', etiqueta: 'IPs distintas', icono: 'pi-globe' }
 ];
 
-/** Sentence verb per event and result (artboard 02-bitacora-por-dia VERBO); other events use their label. */
-const VERBOS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  LOGIN: { EXITOSO: 'inició sesión', FALLIDO: 'no pudo iniciar sesión' },
-  LOGOUT: { EXITOSO: 'cerró sesión' },
-  SEGUNDO_FACTOR: { EXITOSO: 'validó su código de doble factor', FALLIDO: 'ingresó un código de doble factor no válido' },
-  BLOQUEO_SEGUNDO_FACTOR: { FALLIDO: 'quedó bloqueado por códigos fallidos' },
-  CODIGO_RECUPERACION: { EXITOSO: 'entró con un código de recuperación' }
-};
-
-/** PrimeIcons per event type (artboard EVI); unknown events get a neutral icon, always next to their label. */
-const ICONOS: Readonly<Record<string, string>> = {
-  LOGIN: 'pi-sign-in',
-  LOGOUT: 'pi-sign-out',
-  SEGUNDO_FACTOR: 'pi-mobile',
-  SEGUNDO_FACTOR_ACTIVADO: 'pi-mobile',
-  SEGUNDO_FACTOR_DESACTIVADO: 'pi-mobile',
-  SEGUNDO_FACTOR_RESTABLECIDO: 'pi-mobile',
-  BLOQUEO_SEGUNDO_FACTOR: 'pi-lock',
-  CODIGO_RECUPERACION: 'pi-key',
-  CODIGOS_REGENERADOS: 'pi-key'
-};
-
 /** A day of the current page: its header counts and its lines (a burst of failed attempts is one line). */
 interface DiaLogs {
   titulo: string;
@@ -53,24 +32,21 @@ interface DiaLogs {
   grupos: LogAccesoFila[][];
 }
 
-/** Consecutive failed attempts of one account with the same event and reason form a burst. */
-const claveRafaga = (fila: LogAccesoFila): string | null =>
-  fila.resultado === 'FALLIDO' && fila.correo ? [fila.correo, fila.evento, fila.resultado, fila.motivo].join('|') : null;
-
 /**
  * F4 Logs de acceso (docs/requerimientos-seguridad-accesos.md §6 RF-F4-7..9, §8 RF-F6-8;
  * odd/tasks/seguridad.md S1, S3). Superadmin only (route guard + server 403). Read-only: the log is
  * insert-only. Paging and export run on the server so they cover every matching row, not only the
  * page on screen; that is why this screen uses a lazy p-table and the server export instead of
  * app-tabla-avanzada (which pages and exports only the rows it already holds). The page is shown as a
- * day-grouped log (odd/tasks/control-bitacora.md T1, S2, S3) with the shared bitácora blocks.
+ * day-grouped log (odd/tasks/control-bitacora.md T1, S2, S3) with the shared bitácora blocks; sentences, icons,
+ * bursts and system names come from ../shared/bitacora/bitacora-frases.
  */
 @Component({
   selector: 'app-logs-acceso',
   standalone: true,
   imports: [CommonModule, FormsModule, ...CommonPrimeNgModules, PaginatorModule, BitacoraDiaComponent, BitacoraEventoComponent],
   templateUrl: './logs-acceso.component.html',
-  styleUrls: ['../shared/superadmin-pantalla.css', '../shared/bitacora/bitacora-pantalla.css', './logs-acceso.component.css']
+  styleUrls: ['../shared/superadmin-pantalla.css', '../shared/bitacora/bitacora-pantalla.css', '../shared/bitacora/bitacora-filas.css', './logs-acceso.component.css']
 })
 export class LogsAccesoComponent implements OnInit, OnDestroy {
   readonly tamanoPagina = 10;
@@ -241,26 +217,16 @@ export class LogsAccesoComponent implements OnInit, OnDestroy {
   }
 
   verbo(fila: LogAccesoFila): string {
-    return VERBOS[fila.evento]?.[fila.resultado] ?? `registró «${this.etiquetaEvento(fila.evento)}»`;
+    return verboAcceso(fila);
   }
 
   icono(evento: string): string {
-    return ICONOS[evento] ?? 'pi-info-circle';
+    return iconoAcceso(evento);
   }
 
-  /**
-   * The list returns only the system id; its name comes from allSistemas ("en VEO-REGULATOR", "en Sistema 9" if
-   * unknown). The log stores no system for the Control mode (LoginController: login with -1 and logout in that
-   * mode), and every other successful login or logout has one, so those rows are "en Control". Other rows without
-   * system (e.g. a rejected password before choosing one) are "sin sistema".
-   */
+  /** The list returns only the system id; its name comes from allSistemas ("en VEO-REGULATOR", "en Control"…). */
   sistema(fila: LogAccesoFila): string {
-    const id = fila.idSistema;
-    const sesion = fila.resultado === 'EXITOSO' && (fila.evento === 'LOGIN' || fila.evento === 'LOGOUT');
-    if (id === ID_SISTEMA_SUPERADMIN || ((id === null || id === undefined) && sesion)) {
-      return 'en Control';
-    }
-    return id === null || id === undefined ? 'sin sistema' : `en ${nombreSistema(id, this.sistemas)}`;
+    return sistemaAcceso(fila, this.sistemas);
   }
 
   relativo(fila: LogAccesoFila): string {
@@ -280,8 +246,7 @@ export class LogsAccesoComponent implements OnInit, OnDestroy {
   }
 
   etiquetaEvento(evento: string): string {
-    // This screen keeps its own wording for LOGIN / LOGOUT; every other event uses the shared labels.
-    return evento === 'LOGIN' ? 'Inicio de sesión' : evento === 'LOGOUT' ? 'Cierre de sesión' : etiquetaEventoAcceso(evento);
+    return etiquetaAcceso(evento);
   }
 
   private cargar(pagina: number): void {
@@ -340,7 +305,7 @@ export class LogsAccesoComponent implements OnInit, OnDestroy {
         titulo: dia.titulo,
         resumen: `${dia.filas.length} ${dia.filas.length === 1 ? 'evento' : 'eventos'} en esta página`,
         destacado: fallidos ? `${fallidos} ${fallidos === 1 ? 'fallido' : 'fallidos'}` : '',
-        grupos: agruparRafagas(dia.filas, claveRafaga)
+        grupos: agruparRafagas(dia.filas, claveRafagaAcceso)
       };
     });
   }
