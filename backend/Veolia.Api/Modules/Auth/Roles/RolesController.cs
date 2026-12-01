@@ -146,7 +146,7 @@ public class RolesController(
     }
 
     // RF-F1-7 (D1): the roles of a user, active or not, with their items and the systems of their active options
-    // (roles-prevalecen S3/S4: an active role prevails in its systems).
+    // (informative; roles-prevalecen S4 as rewritten by L14: an active role prevails in every system).
     [HttpGet("usuarios/{sisuId:long}")]
     public async Task<IActionResult> RolesDeUsuario(long sisuId, CancellationToken cancellationToken)
     {

@@ -37,8 +37,6 @@ export interface CatalogoMenu {
   sistemaDeHoja: Map<number, SistemaMenu>;
   /** Every catalog id -> its parent id (null at the top). */
   padres: Map<number, number | null>;
-  /** Every catalog id (parents included) -> its system (MENU_SISTEMA). */
-  sistemaDe: Map<number, number>;
 }
 
 export type EstadoGrupo = 'todos' | 'parcial' | 'ninguno';
@@ -58,8 +56,6 @@ export interface RolConItems {
   nombre: string;
   activo: boolean;
   items: number[];
-  /** Systems of the role's active options as the API computes them (roles-prevalecen S3/S4); absent from an older API. */
-  sistemas?: readonly number[];
 }
 
 export interface FilaEfectiva {
@@ -92,7 +88,6 @@ export function coincide(texto: string, busqueda: string): boolean {
 export function construirCatalogo(items: MenuCatalogItem[]): CatalogoMenu {
   const lista = items ?? [];
   const padres = new Map<number, number | null>(lista.map((i) => [i.id, i.parentId ?? null]));
-  const sistemaDe = new Map<number, number>(lista.map((i) => [i.id, i.sistemaId]));
   const hijos = new Map<number, MenuCatalogItem[]>();
   for (const item of lista) {
     if (item.parentId != null && padres.has(item.parentId)) {
@@ -137,7 +132,7 @@ export function construirCatalogo(items: MenuCatalogItem[]): CatalogoMenu {
       return sistema;
     });
 
-  return { sistemas, sistemaDeHoja, padres, sistemaDe };
+  return { sistemas, sistemaDeHoja, padres };
 }
 
 export function estadoGrupo(seleccion: ReadonlySet<number>, ids: readonly number[]): EstadoGrupo {
@@ -214,27 +209,18 @@ export function describirOrigen(origen: OrigenItem, roles: readonly string[]): s
 }
 
 /**
- * odd/tasks/roles-prevalecen.md S3/S4: the systems where an ACTIVE role has options, so the role prevails there over
- * the individual permissions. Server rule: roles.some(r => r.activo && r.sistemas.includes(S)), with `sistemas` from
- * the API (MENU_SISTEMA of the role's active options); a role without it (older API) is derived from its items
- * through the catalog (active menus only, parents included).
+ * odd/tasks/roles-prevalecen.md S3/S4 as rewritten by L14, as the server's MenuEfectivoSql: with at least one ACTIVE
+ * role the role prevails in every system, whatever its options (the API `sistemas` decides nothing).
  */
-export function sistemasDondeMandaRol(catalogo: CatalogoMenu, roles: readonly RolConItems[]): Set<number> {
-  const sistemas = new Set<number>();
-  for (const rol of roles) {
-    if (!rol.activo) continue;
-    for (const sistema of rol.sistemas ?? rol.items.map((id) => catalogo.sistemaDe.get(id))) {
-      if (sistema !== undefined) sistemas.add(sistema);
-    }
-  }
-  return sistemas;
+export function tieneRolActivo(roles: readonly RolConItems[]): boolean {
+  return roles.some((r) => r.activo);
 }
 
 /**
- * odd/tasks/roles-prevalecen.md S3 (supersedes the RF-F1-8 union), as the server's MenuEfectivoSql: in a system where
- * an active role prevails (sistemasDondeMandaRol), exactly the union of the active roles' items of that system (the
- * direct permissions add nothing); in any other system, the direct permissions. Only catalog leaves (active menus),
- * each once, in the systems assigned to the user (null = every system).
+ * odd/tasks/roles-prevalecen.md S3/S4 as rewritten by L14 (supersedes the RF-F1-8 union), as the server's
+ * MenuEfectivoSql: with an active role (tieneRolActivo), exactly the union of the active roles' items, in every system
+ * (nothing in a system where they have none; the direct permissions add nothing anywhere); without one, the direct
+ * permissions. Only catalog leaves (active menus), each once, in the systems assigned to the user (null = every system).
  */
 export function menuEfectivo(
   catalogo: CatalogoMenu,
@@ -244,14 +230,13 @@ export function menuEfectivo(
 ): MenuEfectivo {
   const itemsPorRol = roles.map((r) => ({ rol: r, items: new Set(r.items) }));
   const directosSet = new Set(directos ?? []);
-  const conRol = sistemasDondeMandaRol(catalogo, roles);
+  const rolManda = tieneRolActivo(roles);
   const ocultos = new Set<number>();
   const sistemasOcultos: string[] = [];
   let total = 0;
 
   const sistemas = catalogo.sistemas.map((s) => {
     const asignado = !sistemasAsignados || sistemasAsignados.has(s.id);
-    const rolManda = conRol.has(s.id);
     const grupos = s.grupos.map((g) => {
       const filas: FilaEfectiva[] = [];
       for (const hoja of g.hojas) {

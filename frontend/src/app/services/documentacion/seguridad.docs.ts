@@ -184,17 +184,17 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
   {
     categoria: 'Configuración',
     titulo: 'Asignar roles a un usuario',
-    contenido: 'En Configuración > Usuarios, pestaña Permisos, asignás y retirás roles al usuario elegido. En cada sistema donde el usuario tiene un rol activo con opciones, manda el rol: puede usar solo las opciones de sus roles en ese sistema.',
+    contenido: 'En Configuración > Usuarios, pestaña Permisos, asignás y retirás roles al usuario elegido. Si el usuario tiene un rol activo, manda el rol en todos los sistemas: puede usar solo las opciones de sus roles.',
     sistema: 'VEO-Regulator',
     ruta: '/usuarios',
     secciones: [
       {
         titulo: 'Manda el rol: roles y permisos individuales',
         parrafos: [
-          'Sin roles, el usuario puede tener cualquier opción con sus permisos individuales (directos). Con un rol activo, en cada sistema donde el rol tiene opciones el usuario puede usar solo las opciones de sus roles; sus permisos individuales de ese sistema no suman nada. En los sistemas donde sus roles no tienen opciones siguen valiendo sus permisos individuales. Si tiene varios roles, se juntan las opciones de todos.',
-          'Al asignar un rol se desactivan sus permisos individuales que no son del rol en los sistemas del rol. Retirar el rol no devuelve los permisos individuales que se desactivaron al asignarlo.',
-          'Cada opción muestra su origen: "Rol" con el nombre del rol, o "Directo" si es un permiso individual. Donde manda el rol, los interruptores de ese sistema quedan bloqueados y muestran las opciones del rol; para editar permisos individuales ahí, primero quitá el rol.',
-          'También vale para las opciones de administración (Usuarios, Roles): si el rol no las tiene, el usuario las pierde en ese sistema.'
+          'Sin roles, el usuario puede tener cualquier opción con sus permisos individuales (directos). Con un rol activo, manda el rol en todos los sistemas: el usuario puede usar solo las opciones de sus roles y sus permisos individuales no suman nada; en un sistema donde sus roles no tienen opciones no tiene ninguna. Si tiene varios roles, se juntan las opciones de todos. Un rol inactivo no cuenta.',
+          'Al asignar un rol se desactivan todos sus permisos individuales que no son de sus roles, en todos los sistemas. Retirar el rol no devuelve los permisos individuales que se desactivaron al asignarlo.',
+          'Cada opción muestra su origen: "Rol" con el nombre del rol, o "Directo" si es un permiso individual. Mientras tenga un rol activo, los interruptores de todos los sistemas quedan bloqueados y muestran las opciones de sus roles; para editar permisos individuales, primero quitá el rol.',
+          'También vale para las opciones de administración (Usuarios, Roles): si sus roles no las tienen, el usuario las pierde.'
         ]
       }
     ],
@@ -203,10 +203,10 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       'Elegí el usuario en la lista de la izquierda.',
       'En la sección "Roles", elegí un rol activo en la lista, tocá "Asignar" y confirmá.',
       'Para quitar un rol, tocá "Retirar" junto a ese rol y confirmá.',
-      'Revisá el origen de cada opción y, en los sistemas donde no manda un rol, ajustá los permisos individuales con los interruptores y "Guardar permisos".'
+      'Revisá el origen de cada opción. Si el usuario no tiene un rol activo, ajustá sus permisos individuales con los interruptores y "Guardar permisos".'
     ],
     notas: [
-      'Antes de asignar un rol, revisá qué opciones tiene: los permisos individuales que queden afuera en sus sistemas se desactivan y no vuelven aunque después retires el rol.',
+      'Antes de asignar un rol, revisá qué opciones tiene: los permisos individuales que queden afuera, de cualquier sistema, se desactivan y no vuelven aunque después retires el rol.',
       'También podés asignar roles a una cuenta de superadministrador: los usa cuando trabaja en ese sistema, no en la sección Superadministrador.',
       'Un usuario puede tener varios roles. También los ves, como etiquetas, en la columna "Roles" de la pestaña Usuarios.',
       'El usuario ve el cambio la próxima vez que ingresa, recarga la página o cambia de sistema.',

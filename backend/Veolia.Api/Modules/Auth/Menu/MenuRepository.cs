@@ -36,11 +36,20 @@ public class MenuRepository(
     }
 
     /// <summary>
-    /// odd/tasks/roles-prevalecen.md S3/S4: the options (active AUGE_MENU rows) of the ACTIVE roles (ROL_ESTADO = 1) of
-    /// the user bound as :sisuId, one row per role and option. A system with a row here is a system where the role
-    /// prevails over the individual permissions; an inactive role, or a role without options of a system, does not
-    /// prevail there. AUGE_USUAROL by its key prefix SISU_ID (PK_AUGE_USUAROL), AUGE_ROL by PK, AUGE_ROLMENU by its key
-    /// prefix ROL_ID (PK_AUGE_ROLMENU). Shared by the effective menu, the role assignment and uptUserMenu.
+    /// odd/tasks/roles-prevalecen.md S3/S4 (L14): the ACTIVE roles (ROL_ESTADO = 1) of the user bound as :sisuId. While
+    /// there is one, the role prevails over the individual permissions in EVERY system, whatever its options; an inactive
+    /// role is no role. AUGE_USUAROL by its key prefix SISU_ID (PK_AUGE_USUAROL), AUGE_ROL by PK.
+    /// </summary>
+    public const string RolesActivosSql = @"
+SELECT ur.ROL_ID
+FROM AUGE_USUAROL ur
+INNER JOIN AUGE_ROL r ON r.ROL_ID = ur.ROL_ID
+WHERE ur.SISU_ID = :sisuId AND r.ROL_ESTADO = 1";
+
+    /// <summary>
+    /// odd/tasks/roles-prevalecen.md S3/S4: the options (active AUGE_MENU rows) of the ACTIVE roles of the user bound as
+    /// :sisuId, one row per role and option: everything such a user may use. AUGE_ROLMENU by its key prefix ROL_ID
+    /// (PK_AUGE_ROLMENU). Shared by the effective menu and the role assignment.
     /// </summary>
     public const string OpcionesDeRolesActivosSql = @"
 SELECT om.MENU_ID, om.MENU_SISTEMA
@@ -51,10 +60,11 @@ INNER JOIN AUGE_MENU om ON om.MENU_ID = rm.MENU_ID
 WHERE ur.SISU_ID = :sisuId AND r.ROL_ESTADO = 1 AND om.MENU_ESTADO = 1";
 
     /// <summary>
-    /// Effective menu (odd/tasks/roles-prevalecen.md S3, S4, S6; supersedes the union of odd/tasks/roles.md S1): in a
-    /// system where the user's active roles have options, exactly the union of those options (the individual permissions
-    /// add nothing there); otherwise the individual permissions (AUGE_USUAMENU, USME_ESTADO = 1). A deactivated role stops
-    /// prevailing at the next call (RF-F1-6). One statement; each option once.
+    /// Effective menu (odd/tasks/roles-prevalecen.md S3, S4 as rewritten by L14, S6; supersedes the union of
+    /// odd/tasks/roles.md S1): a user with an active role gets exactly the union of the active roles' options of the
+    /// system (nothing in a system where they have none; the individual permissions add nothing anywhere); a user without
+    /// one gets the individual permissions (AUGE_USUAMENU, USME_ESTADO = 1). A deactivated role stops prevailing at the
+    /// next call (RF-F1-6). One statement; each option once.
     /// </summary>
     public const string MenuEfectivoSql = @"
 SELECT m.MENU_ID
@@ -63,7 +73,7 @@ WHERE m.MENU_ESTADO = 1 AND m.MENU_SISTEMA = :idSistema
   AND (
       m.MENU_ID IN (SELECT o.MENU_ID FROM (" + OpcionesDeRolesActivosSql + @") o)
       OR (
-          NOT EXISTS (SELECT 1 FROM (" + OpcionesDeRolesActivosSql + @") o WHERE o.MENU_SISTEMA = :idSistema)
+          NOT EXISTS (" + RolesActivosSql + @")
           AND m.MENU_ID IN (
               SELECT um.MENU_ID
               FROM AUGE_USUAMENU um
@@ -212,8 +222,8 @@ WHERE um.SISU_ID = :id
   AND m.MENU_SISTEMA = :sistema
 ORDER BY um.MENU_ID";
 
-    // roles-prevalecen S5: > 0 when an active role of the user (:sisuId) has options of the system.
-    public const string RolPrevaleceEnSistemaSql = "SELECT COUNT(*) FROM (" + OpcionesDeRolesActivosSql + @") o WHERE o.MENU_SISTEMA = :sistema";
+    // roles-prevalecen S4/S5 (L14): > 0 when the user (:sisuId) has an active role; then no system is editable.
+    public const string TieneRolActivoSql = "SELECT COUNT(*) FROM (" + RolesActivosSql + @") o";
 
     public async Task<UptUserMenuResultado> UptUserMenuAsync(long id, IReadOnlyList<long> options, int sistema, long actorSisuId, CancellationToken cancellationToken)
     {
@@ -249,7 +259,7 @@ WHEN NOT MATCHED THEN
         // superadmin-multisistema S5: admins and superadmins may assign menus to a superadmin (target lock only).
         await SuperAdminProteccion.BloquearObjetivoAsync(connection, transaction, id, cancellationToken);
 
-        // roles-prevalecen S5: in a system where a role prevails the individual permissions are not editable. Checked
+        // roles-prevalecen S4/S5: while the user has an active role no individual permission is editable. Checked
         // after the target lock, which a role assignment also takes first, so no assignment can slip in between.
         // R3-001: without the role tables (ORA-00942, same cache as GetUserMenuAsync) nobody holds a role, so the save goes
         // on as before F1; Oracle rolls back only the failed statement, the transaction stays usable.
@@ -259,7 +269,7 @@ WHEN NOT MATCHED THEN
             try
             {
                 rolPrevalece = await connection.ExecuteScalarAsync<long>(
-                    new CommandDefinition(RolPrevaleceEnSistemaSql, new { sisuId = id, sistema }, transaction, cancellationToken: cancellationToken));
+                    new CommandDefinition(TieneRolActivoSql, new { sisuId = id }, transaction, cancellationToken: cancellationToken));
             }
             catch (OracleException ex) when (ex.Number == TablaInexistenteOraCode)
             {

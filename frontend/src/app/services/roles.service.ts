@@ -40,8 +40,9 @@ export interface RolDeUsuario {
   activo: boolean;
   items: number[];
   /**
-   * roles-prevalecen S3/S4: systems (MENU_SISTEMA) of the role's ACTIVE options, as the API computes them; an active
-   * role prevails over the user's individual permissions in each one. Absent from an older API.
+   * Systems (MENU_SISTEMA) of the role's ACTIVE options, as the API computes them. Informative only: since
+   * roles-prevalecen L14 an active role prevails in every system, so the screens do not decide with it. Absent from an
+   * older API.
    */
   sistemas?: number[];
 }

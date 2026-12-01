@@ -12,11 +12,12 @@ using static Veolia.Api.Tests.AudRecConnection;
 namespace Veolia.Api.Tests;
 
 /// <summary>
-/// odd/tasks/roles-prevalecen.md T1 (S3, S4, S6; supersedes the union of odd/tasks/roles.md S1/S2). The effective menu
-/// of a user in a system (getUserMenu, and the admin check of menu 204 that reads it): when at least one of the user's
-/// ACTIVE roles (AUGE_ROL.ROL_ESTADO = 1) has options (active AUGE_MENU rows) of that system, exactly the union of the
-/// active roles' options there (the individual permissions add nothing); otherwise the individual permissions
-/// (AUGE_USUAMENU, USME_ESTADO = 1). An inactive role counts as no role. The screens that show or edit the individual
+/// odd/tasks/roles-prevalecen.md T1/T3 (S3, S4 as rewritten by L14, S6; supersedes the union of odd/tasks/roles.md
+/// S1/S2). The effective menu of a user in a system (getUserMenu, and the admin check of menu 204 that reads it): when
+/// the user has at least one ACTIVE role (AUGE_ROL.ROL_ESTADO = 1), exactly the union of the active roles' options
+/// (active AUGE_MENU rows) of that system, in every system (nothing where the roles have no options; the individual
+/// permissions add nothing anywhere); otherwise the individual permissions (AUGE_USUAMENU, USME_ESTADO = 1). An inactive
+/// role counts as no role. The screens that show or edit the individual
 /// permissions (getMenuUserOptions for Permisos, getMenuByUser for MenuxUsuario) keep reading AUGE_USUAMENU only.
 /// The semantics run on an in-memory SQLite copy of the five tables; no Oracle is involved.
 /// </summary>
@@ -50,18 +51,17 @@ public sealed class RolesMenuEfectivoTests : IDisposable
         Assert.Equal([100L, 201L], await MenuAsync(2));
     }
 
-    // S3: in a system where an active role has options, the effective options are exactly the union of the active
-    // roles' options there (an option of two roles counts once); the individual permissions add nothing there, even an
-    // individual option of that system the role lacks (202). S4: in a system without role options (3) the individual
-    // permissions apply.
+    // S3: with an active role the effective options are exactly the union of the active roles' options (an option of
+    // two roles counts once); the individual permissions add nothing, even an individual option the role lacks (202).
+    // S4 "Queda sin nada ahí": in a system where the roles have no options (3) the user has nothing.
     [Fact]
-    public async Task RoleSystem_RolesPrevail_OtherSystems_KeepTheIndividualPermissions()
+    public async Task ActiveRole_RolesPrevailInEverySystem_NothingWhereTheyHaveNoOptions()
     {
         db.Directo(3, 100).Directo(3, 202).Directo(3, 301)
             .Rol(10, activo: true, 100, 201).Rol(11, activo: true, 201, 203).Asignar(3, 10).Asignar(3, 11);
 
         Assert.Equal([100L, 201L, 203L], await MenuAsync(3));
-        Assert.Equal([301L], await MenuAsync(3, sistema: 3));
+        Assert.Empty(await MenuAsync(3, sistema: 3));
     }
 
     // S3: an inactive role counts as no role: once the only active role is deactivated the individual permissions
@@ -79,13 +79,16 @@ public sealed class RolesMenuEfectivoTests : IDisposable
         Assert.Equal([100L, 202L], await MenuAsync(4));
     }
 
-    // S4: a role whose only option in the system is an inactive menu (299) has no options there: individual applies.
-    [Fact]
-    public async Task RoleWithOnlyAnInactiveMenu_HasNoOptionsInTheSystem()
+    // S4: an active role without active options (only the inactive menu 299, or none) still prevails: nothing anywhere.
+    [Theory]
+    [InlineData(new long[] { 299 })]
+    [InlineData(new long[0])]
+    public async Task ActiveRoleWithoutActiveOptions_LeavesNothing(long[] items)
     {
-        db.Directo(5, 100).Rol(10, activo: true, 299).Asignar(5, 10);
+        db.Directo(5, 100).Directo(5, 301).Rol(10, activo: true, items).Asignar(5, 10);
 
-        Assert.Equal([100L], await MenuAsync(5));
+        Assert.Empty(await MenuAsync(5));
+        Assert.Empty(await MenuAsync(5, sistema: 3));
     }
 
     // S3 with several roles: a role without options of the system does not make the other role's system prevail
@@ -120,21 +123,26 @@ public sealed class RolesMenuEfectivoTests : IDisposable
         Assert.Equal(StatusCodes.Status403Forbidden, denied.StatusCode);
     }
 
-    // S6 "El rol manda también para admins": an individual menu 204 is lost when an active role has options of
-    // system 1 without 204; a role with options of another system only leaves 204 in place; deactivating the role
-    // gives the individual 204 back (inactive role = no role).
+    // S6 "El rol manda también para admins" with S4: an individual menu 204 is lost as soon as the user has an active
+    // role without 204, even a role with options of another system only (3); a role with 204 gives it; deactivating
+    // every role gives the individual 204 back (inactive role = no role).
     [Fact]
-    public async Task AdminCheck_RoleOfSystem1Without204_RemovesTheIndividualAdmin()
+    public async Task AdminCheck_ActiveRoleWithout204_RemovesTheIndividualAdmin_InAnySystem()
     {
-        db.Directo(8, Usuarios).Rol(21, activo: true, 301).Asignar(8, 21);
+        db.Directo(8, Usuarios);
         var authorization = new UserAdminAuthorization(new MenuRepository(db.Factory));
         Assert.True(await authorization.IsAdminAsync(8, CancellationToken.None));
 
-        db.Rol(22, activo: true, 100).Asignar(8, 22);
+        db.Rol(21, activo: true, 301).Asignar(8, 21);
         Assert.False(await authorization.IsAdminAsync(8, CancellationToken.None));
 
-        db.Ejecutar("UPDATE AUGE_ROL SET ROL_ESTADO = 0 WHERE ROL_ID = 22");
+        db.Rol(22, activo: true, Usuarios).Asignar(8, 22);
         Assert.True(await authorization.IsAdminAsync(8, CancellationToken.None));
+
+        db.Ejecutar("UPDATE AUGE_ROL SET ROL_ESTADO = 0 WHERE ROL_ID IN (21, 22)");
+        Assert.True(await authorization.IsAdminAsync(8, CancellationToken.None));
+        db.Ejecutar("DELETE FROM AUGE_USUAMENU WHERE SISU_ID = 8");
+        Assert.False(await authorization.IsAdminAsync(8, CancellationToken.None));
     }
 
     // PRESERVE: the Permisos (getMenuUserOptions) and MenuxUsuario (getMenuByUser) screens show and save DIRECT

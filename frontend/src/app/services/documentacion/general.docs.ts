@@ -335,8 +335,8 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
     ],
     notas: [
       'Si el usuario no tiene sistemas asignados, primero asignáselos en la pestaña "Sistemas".',
-      'Al guardar se graban los permisos de todos los sistemas del usuario donde no manda un rol, no solo del que estás viendo.',
-      'En la misma pestaña está la sección "Roles", y cada opción muestra su origen (Rol o Directo). En un sistema donde el usuario tiene un rol activo con opciones, manda el rol: los interruptores de ese sistema quedan bloqueados y no se guardan. Ver "Asignar roles a un usuario".',
+      'Al guardar se graban los permisos de todos los sistemas del usuario, no solo del que estás viendo.',
+      'En la misma pestaña está la sección "Roles", y cada opción muestra su origen (Rol o Directo). Si el usuario tiene un rol activo, manda el rol en todos los sistemas: los interruptores quedan bloqueados y no se guardan. Ver "Asignar roles a un usuario".',
       'El usuario ve el menú actualizado la próxima vez que ingresa, recarga la página o cambia de sistema.',
       'Al terminar vas a ver "Opciones Asignadas Correctamente".'
     ]
@@ -488,7 +488,7 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
     contenido: 'El menú y los APS dependen de los permisos de tu usuario en el sistema en el que ingresaste. Un administrador los habilita desde Configuración > Usuarios, en las pestañas Permisos y APS.',
     notas: [
       'Revisá primero estar en el sistema correcto: cada sistema tiene su propio menú.',
-      'Las opciones también pueden llegarte por un rol. En un sistema donde tenés un rol con opciones, manda el rol: ves solo las opciones de tus roles. Si el rol se desactiva o te lo retiran, seguís viendo las opciones que también tenías como permiso individual (porque eran del rol); los permisos individuales que se desactivaron al asignarte el rol no vuelven.',
+      'Las opciones también pueden llegarte por un rol. Si tenés un rol activo, manda el rol en todos los sistemas: ves solo las opciones de tus roles, y en un sistema donde tus roles no tienen opciones no ves ninguna. Si el rol se desactiva o te lo retiran, seguís viendo las opciones que también tenías como permiso individual (porque eran del rol); los permisos individuales que se desactivaron al asignarte el rol no vuelven.',
       'Los cambios de permisos se ven la próxima vez que ingresás, recargás la página o cambiás de sistema.'
     ]
   },

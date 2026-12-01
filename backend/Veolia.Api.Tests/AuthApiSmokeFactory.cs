@@ -449,7 +449,7 @@ internal sealed class StubMenuRepository(ConcurrentQueue<string>? actores = null
         return Task.FromResult<IReadOnlyList<long>>([11, 22]);
     }
 
-    // roles-prevalecen S5: the target user has an active role with options of this system (refused by the repository).
+    // roles-prevalecen S5: stands for a target user with an active role (the repository refuses every system then).
     internal const int SistemaConRol = 9;
 
     // superadmin-multisistema S5: menu assignment on a superadmin target is allowed (no L17 emulation).

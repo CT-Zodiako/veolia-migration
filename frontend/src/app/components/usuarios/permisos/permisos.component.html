@@ -63,7 +63,7 @@
               }
             </div>
             @if (sistemaActivo; as sistema) {
-              @if (!rolManda(sistema)) {
+              @if (!rolManda) {
                 <div class="marcar-acciones">
                   <button type="button" (click)="marcarTodos(sistema, true)">Marcar todos</button>
                   <span aria-hidden="true">·</span>
@@ -83,13 +83,13 @@
           <div class="success-message">{{ success }}</div>
         }
 
-        <!-- T4b (odd/tasks/roles.md L20): roles of the user. roles-prevalecen.md T2 (S3-S5): the role prevails in its systems. -->
+        <!-- T4b (odd/tasks/roles.md L20): roles of the user. roles-prevalecen.md T2/T3 (S3-S5): an active role prevails in every system. -->
         <section class="roles-seccion" aria-labelledby="roles-seccion-titulo">
           <header class="roles-header">
             <h4 id="roles-seccion-titulo">Roles</h4>
             <span class="cnt">{{ rolesCantidadTexto }}</span>
             @if (!loading && !rolesCargando) {
-              <span class="efectivo-cnt" title="Opciones de sus roles activos en los sistemas donde tiene rol; en los demás, sus permisos individuales guardados">{{ efectivoTexto }}</span>
+              <span class="efectivo-cnt" title="Con un rol activo, las opciones de sus roles activos en todos los sistemas; sin rol, sus permisos individuales guardados">{{ efectivoTexto }}</span>
             }
           </header>
 
@@ -153,10 +153,10 @@
             }
 
             <p class="roles-hint">
-              Cada opción indica su origen: <b>Rol</b> o <b>Directo</b> (permiso individual). En un sistema donde el usuario tiene
-              un rol activo con opciones, manda el rol: puede usar solo las opciones de sus roles y sus permisos individuales de ese
-              sistema no se editan. Al asignar un rol se desactivan sus permisos individuales que no son del rol en los sistemas del
-              rol; retirar el rol no los devuelve.
+              Cada opción indica su origen: <b>Rol</b> o <b>Directo</b> (permiso individual). Si el usuario tiene un rol activo,
+              manda el rol en todos los sistemas: puede usar solo las opciones de sus roles (en un sistema donde sus roles no tienen
+              opciones no tiene ninguna) y sus permisos individuales no se editan. Al asignar un rol se desactivan todos sus permisos
+              individuales que no son de sus roles, en todos los sistemas; retirar el rol no los devuelve.
             </p>
             @if (efectivo.ocultos.cantidad) {
               <div class="info-message">
@@ -175,10 +175,10 @@
             Este usuario no tiene sistemas asignados. Asigná un sistema en la pestaña "Sistemas" antes de configurar sus permisos.
           </div>
         } @else if (sistemaActivo; as sistema) {
-          @if (rolManda(sistema)) {
+          @if (rolManda) {
             <div class="info-message rol-manda" role="note">
               <i class="pi pi-lock" aria-hidden="true"></i>
-              <span>Manda el rol: los permisos de este sistema los define el rol asignado. Quitá el rol para editar permisos individuales.</span>
+              <span>Manda el rol: este usuario tiene un rol asignado y sus permisos en todos los sistemas los define el rol. Quitá el rol para editar permisos individuales.</span>
             </div>
           }
           <div class="grupos-grid">
@@ -190,7 +190,7 @@
                       type="checkbox"
                       [checked]="isGrupoSeleccionado(grupo)"
                       [indeterminate]="isGrupoParcial(grupo)"
-                      [disabled]="rolManda(sistema)"
+                      [disabled]="rolManda"
                       [attr.aria-label]="'Todo ' + grupo.label"
                       (change)="toggleGrupo(grupo)"
                     />
@@ -199,7 +199,7 @@
                   <span class="grupo-count">{{ contarSeleccionados(grupo.opciones) }} de {{ contarTotal(grupo.opciones) }}</span>
                 </header>
                 <div class="grupo-opciones">
-                  <ng-container *ngTemplateOutlet="opciones; context: { $implicit: grupo.opciones, grupo: grupo.label, bloqueado: rolManda(sistema) }"></ng-container>
+                  <ng-container *ngTemplateOutlet="opciones; context: { $implicit: grupo.opciones, grupo: grupo.label, bloqueado: rolManda }"></ng-container>
                 </div>
               </section>
             }

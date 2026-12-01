@@ -187,23 +187,27 @@ describe('Contenido del Centro de documentación: seguridad', () => {
     expect(texto('Gestionar los superadministradores')).toMatch(/No podés cambiar tu propio doble factor/);
   });
 
-  // odd/tasks/roles-prevalecen.md T2 (S7, rule S2-S5; supersedes the union of roles.md S1/S2): in a system where the
-  // user has a role, the role prevails; assigning it turns off the individual permissions outside it and removing it
-  // does not restore them; the individual switches of that system are locked.
+  // odd/tasks/roles-prevalecen.md T2/T3 (S7, rule S2-S5 with S4 as rewritten by L14; supersedes the union of roles.md
+  // S1/S2): a user with an active role has only the options of their roles, in every system (none where the roles have
+  // none); assigning it turns off every individual permission outside the roles, in all systems, and removing it does
+  // not restore them; the switches of every system are locked.
   it('states that the role prevails over the individual permissions instead of the union', () => {
     const texto = (titulo: string) => (articulo(titulo) ? textoDe(articulo(titulo)!) : '');
     const asignar = texto('Asignar roles a un usuario');
-    expect(asignar).toMatch(/manda el rol/);
+    expect(asignar).toMatch(/manda el rol en todos los sistemas/);
     expect(asignar).toMatch(/solo las opciones de sus roles/);
-    expect(asignar).toMatch(/se desactivan sus permisos individuales que no son del rol/);
+    expect(asignar).toMatch(/donde sus roles no tienen opciones no tiene ninguna/);
+    expect(asignar).toMatch(/se desactivan todos sus permisos individuales que no son de sus roles, en todos los sistemas/);
     expect(asignar).toMatch(/Retirar el rol no devuelve los permisos individuales/);
-    expect(asignar).toMatch(/interruptores de ese sistema quedan bloqueados/);
+    expect(asignar).toMatch(/interruptores de todos los sistemas quedan bloqueados/);
     expect(asignar).toMatch(/Sin roles.*cualquier opción/);
-    expect(asignar).not.toMatch(/unión|Ambos|nunca quita los permisos directos/);
+    expect(asignar).not.toMatch(/unión|Ambos|nunca quita los permisos directos|siguen valiendo sus permisos individuales|en los sistemas del rol/);
     const permisos = texto('Configurar los permisos de menú de un usuario');
-    expect(permisos).toMatch(/manda el rol/);
-    expect(permisos).not.toMatch(/Ambos/);
-    expect(texto('¿Por qué no veo una pantalla en el menú o un APS en la lista?')).toMatch(/manda el rol/);
+    expect(permisos).toMatch(/manda el rol en todos los sistemas/);
+    expect(permisos).not.toMatch(/Ambos|rol activo con opciones/);
+    const faqTexto = texto('¿Por qué no veo una pantalla en el menú o un APS en la lista?');
+    expect(faqTexto).toMatch(/manda el rol en todos los sistemas/);
+    expect(faqTexto).not.toMatch(/En un sistema donde tenés un rol con opciones/);
     expect(texto('¿Por qué no veo una pantalla en el menú o un APS en la lista?')).not.toMatch(/salvo que también las tengas como permiso directo/);
     // Verifier follow-up A1: removing or deactivating the role keeps the options also held as individual permissions
     // (they were role options, so S2 left them on); the ones turned off at assignment do not come back.

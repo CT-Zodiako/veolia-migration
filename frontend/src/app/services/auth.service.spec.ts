@@ -344,7 +344,7 @@ describe('AuthService session hooks for the presence heartbeat', () => {
 // permissions. Every other error keeps the global behavior (toast, Error with the message).
 describe('AuthService uptUserMenu rejection (roles-prevalecen S5)', () => {
   const url = `${environment.apiBaseUrl}/api/v1/auth/uptUserMenu`;
-  const MENSAJE = 'Este usuario tiene un rol con opciones en este sistema: sus permisos los define el rol. Retire el rol para editar los permisos individuales.';
+  const MENSAJE = 'Este usuario tiene un rol asignado: sus permisos los define el rol. Retire el rol para editar los permisos individuales.';
 
   function setupConInterceptor() {
     localStorage.clear();

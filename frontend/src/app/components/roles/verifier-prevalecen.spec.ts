@@ -1,7 +1,8 @@
 import { MenuCatalogItem } from '../../services/auth.service';
-import { construirCatalogo, menuEfectivo, sistemasDondeMandaRol } from './roles-matriz';
+import { construirCatalogo, menuEfectivo, tieneRolActivo } from './roles-matriz';
 
-// Verifier probes, odd/tasks/roles-prevalecen.md S3/S4: client rule = server rule (active role AND `sistemas`).
+// Verifier probes, odd/tasks/roles-prevalecen.md S3/S4 as rewritten by L14: client rule = server rule (an ACTIVE role
+// prevails in every system; the API `sistemas` decides nothing).
 const CATALOGO: MenuCatalogItem[] = [
   { id: 200, label: 'Configuración', parentId: null, sistemaId: 1, sistemaNombre: 'VEO-REGULATOR' },
   { id: 201, label: 'APS', parentId: 200, sistemaId: 1, sistemaNombre: 'VEO-REGULATOR' },
@@ -11,21 +12,20 @@ const CATALOGO: MenuCatalogItem[] = [
 ];
 
 describe('roles-prevalecen verifier probes', () => {
-  it('an active role whose API `sistemas` is empty (only inactive menus) locks nothing and the directs apply', () => {
+  it('an active role whose API `sistemas` is empty (only inactive menus) still prevails: the directs are not effective', () => {
     const catalogo = construirCatalogo(CATALOGO);
-    const roles = [{ id: 1, nombre: 'Vacío', activo: true, items: [201], sistemas: [] as number[] }];
-    expect(sistemasDondeMandaRol(catalogo, roles)).toEqual(new Set());
-    const filas = menuEfectivo(catalogo, roles, [204], null).sistemas.flatMap((s) => s.grupos.flatMap((g) => g.filas.map((f) => [f.id, f.origen])));
-    expect(filas).toEqual([[204, 'Directo']]);
+    const roles = [{ id: 1, nombre: 'Vacío', activo: true, items: [999], sistemas: [] as number[] }];
+    expect(tieneRolActivo(roles)).toBe(true);
+    expect(menuEfectivo(catalogo, roles, [204, 801], null).total).toBe(0);
   });
 
-  it('several active roles are united in their system; a direct 204 outside them is not effective (S6)', () => {
+  it('several active roles are united; a direct 204 outside them is not effective (S6), nor a direct of another system', () => {
     const catalogo = construirCatalogo(CATALOGO);
     const roles = [
       { id: 1, nombre: 'A', activo: true, items: [200, 201], sistemas: [1] },
-      { id: 2, nombre: 'B', activo: true, items: [800, 801], sistemas: [3] }
+      { id: 2, nombre: 'B', activo: true, items: [], sistemas: [] as number[] }
     ];
     const filas = menuEfectivo(catalogo, roles, [204, 801], null).sistemas.flatMap((s) => s.grupos.flatMap((g) => g.filas.map((f) => [f.id, f.origen])));
-    expect(filas).toEqual([[201, 'Rol'], [801, 'Rol']]);
+    expect(filas).toEqual([[201, 'Rol']]);
   });
 });

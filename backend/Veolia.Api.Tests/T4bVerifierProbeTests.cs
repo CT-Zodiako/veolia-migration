@@ -109,7 +109,7 @@ public sealed class T4bVerifierProbeTests(AuthApiSmokeFactory factory) : IClassF
         var db = new AudRecConnection();
         await new MenuRepository(new AudRecFactory(db)).UptUserMenuAsync(44, [11, 900], 7, 515, default);
         Assert.All(db.Commands.Where(c => c.Binds.ContainsKey("sistema")), c => Assert.Equal(7, Convert.ToInt32(c.Binds["sistema"])));
-        Assert.Equal(6, db.Commands.Count(c => c.Binds.ContainsKey("sistema"))); // role check (roles-prevalecen S5), before, disable, 2 merges, after
+        Assert.Equal(5, db.Commands.Count(c => c.Binds.ContainsKey("sistema"))); // before, disable, 2 merges, after (the role check of roles-prevalecen S4/S5 binds no system)
     }
 
     // HTTP, superadmin-multisistema T2: an admin may not change a superadmin (L17), and neither may a superadmin who is

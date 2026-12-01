@@ -13,9 +13,10 @@ using static Veolia.Api.Tests.AudRecConnection;
 namespace Veolia.Api.Tests;
 
 /// <summary>
-/// odd/tasks/roles-prevalecen.md T1 (S2, S3, S4) on an in-memory SQLite copy of the tables: the statements that decide
-/// in which systems a role prevails, which individual permissions a role assignment deactivates, and the uptUserMenu
-/// refusal check. No Oracle is involved.
+/// odd/tasks/roles-prevalecen.md T1/T3 (S2, S3, S4 as rewritten by L14) on an in-memory SQLite copy of the tables: the
+/// statements that decide whether a role prevails (any ACTIVE role of the user, in every system), which individual
+/// permissions a role assignment deactivates (all those outside the active roles' options, in every system), and the
+/// uptUserMenu refusal check. No Oracle is involved.
 /// </summary>
 public sealed class RolesPrevalecenSqlTests : IDisposable
 {
@@ -32,73 +33,76 @@ public sealed class RolesPrevalecenSqlTests : IDisposable
     private List<(long Menu, long Sistema)> Snapshot(long sisuId)
     {
         using var connection = db.Factory.CreateConnection();
-        return connection.Query(RolesRepository.MenusIndividualesConRolSql, new { sisuId })
+        return connection.Query(RolesRepository.MenusIndividualesActivosSql, new { sisuId })
             .Select(row => (IDictionary<string, object?>)row)
             .Select(v => (Convert.ToInt64(v["MENU_ID"]), Convert.ToInt64(v["MENU_SISTEMA"])))
             .ToList();
     }
 
-    // S2: after the link is inserted, in every system where the user's ACTIVE roles have options, the individual
-    // permissions that are not options of those roles are deactivated; the ones the roles keep stay active, a system
-    // without role options (3) is untouched, an inactive role's option (202) does not protect it, and another user's rows
-    // never change.
+    private int Desactivar(long sisuId)
+    {
+        using var connection = db.Factory.CreateConnection();
+        return connection.Execute(RolesRepository.DesactivarMenusFueraDeRolesSql, new { sisuId });
+    }
+
+    // S2/S4: after the link is inserted, every individual permission of the user that is not an option of an ACTIVE
+    // role is deactivated, in every system (301 of system 3, where the roles have no options, too); the ones the roles
+    // keep stay active, an inactive role's option (202) does not protect it, and another user's rows never change.
     [Fact]
-    public void Assignment_DeactivatesExactlyTheOutOfRoleRowsOfTheRoleSystems()
+    public void Assignment_DeactivatesEveryOutOfRoleRow_InEverySystem()
     {
         db.Directo(5, 100).Directo(5, 202).Directo(5, 204).Directo(5, 301).Directo(5, 203, estado: 0).Directo(6, 202)
             .Rol(10, activo: true, 100, 201).Rol(11, activo: false, 202).Asignar(5, 10).Asignar(5, 11);
-        Assert.Equal([(100L, 1L), (202L, 1L), (204L, 1L)], Snapshot(5));
+        Assert.Equal([(100L, 1L), (202L, 1L), (204L, 1L), (301L, 3L)], Snapshot(5));
 
-        using (var connection = db.Factory.CreateConnection())
-        {
-            Assert.Equal(2, connection.Execute(RolesRepository.DesactivarMenusFueraDeRolesSql, new { sisuId = 5L }));
-        }
+        Assert.Equal(3, Desactivar(5));
 
-        Assert.Equal([100L, 301L], Activos(5));
+        Assert.Equal([100L], Activos(5));
         Assert.Equal([(100L, 1L)], Snapshot(5));
         Assert.Equal([202L], Activos(6));
     }
 
-    // S4: a role with options only of system 3 deactivates only the out-of-role rows of system 3.
-    [Fact]
-    public void Assignment_OnlyTouchesTheSystemsOfTheRoleOptions()
+    // S4 "Queda sin nada ahí": a role with options only of system 3 deactivates the individual permissions of system 1
+    // too; an active role whose only option is an inactive menu (299) keeps nothing.
+    [Theory]
+    [InlineData(301L, new long[] { 301 })]
+    [InlineData(299L, new long[0])]
+    public void Assignment_RoleOfOneSystem_EmptiesTheOtherSystems(long item, long[] quedan)
     {
-        db.Directo(5, 100).Directo(5, 204).Directo(5, 301).Rol(10, activo: true, 299).Rol(12, activo: true, 301).Asignar(5, 10).Asignar(5, 12);
-        db.Ejecutar("INSERT INTO AUGE_MENU VALUES (302, 'Otro sistema 2', NULL, 1, 3)");
-        db.Directo(5, 302);
+        db.Directo(5, 100).Directo(5, 204).Directo(5, 299).Directo(5, 301).Rol(12, activo: true, item).Asignar(5, 12);
 
-        using (var connection = db.Factory.CreateConnection())
-        {
-            connection.Execute(RolesRepository.DesactivarMenusFueraDeRolesSql, new { sisuId = 5L });
-        }
+        Desactivar(5);
 
-        Assert.Equal([100L, 204L, 301L], Activos(5));
+        Assert.Equal(quedan, Activos(5));
     }
 
-    // S5/S3: uptUserMenu is refused for a system where an active role of the user has options, allowed elsewhere.
+    // S5: uptUserMenu is refused for ANY system while the user has an active role, even a role without options or with
+    // options of another system only; an inactive role, or no role, is not counted. No system bind.
     [Theory]
-    [InlineData(1, true)]
-    [InlineData(3, false)]
-    public void RolPrevaleceEnSistema_CountsOnlyActiveRoleOptionsOfTheSystem(int sistema, bool prevalece)
+    [InlineData(5L, true)]   // active role with options of system 1 only
+    [InlineData(6L, true)]   // active role without options
+    [InlineData(7L, false)]  // inactive role only
+    [InlineData(8L, false)]  // no role
+    public void TieneRolActivo_CountsOnlyActiveRoles(long sisuId, bool prevalece)
     {
-        db.Rol(10, activo: true, 100).Rol(11, activo: false, 301).Rol(12, activo: true, 299).Asignar(5, 10).Asignar(5, 11).Asignar(5, 12);
+        db.Rol(10, activo: true, 100).Rol(11, activo: false, 301).Rol(12, activo: true).Asignar(5, 10).Asignar(5, 11).Asignar(6, 12).Asignar(7, 11);
         using var connection = db.Factory.CreateConnection();
 
-        Assert.Equal(prevalece, connection.ExecuteScalar<long>(MenuRepository.RolPrevaleceEnSistemaSql, new { sisuId = 5L, sistema }) > 0);
-        Assert.Equal(0, connection.ExecuteScalar<long>(MenuRepository.RolPrevaleceEnSistemaSql, new { sisuId = 6L, sistema }));
+        Assert.Equal(prevalece, connection.ExecuteScalar<long>(MenuRepository.TieneRolActivoSql, new { sisuId }) > 0);
     }
 }
 
 /// <summary>
-/// odd/tasks/roles-prevalecen.md T1 (S2, S5) on the recorded connection: the role assignment deactivates the
-/// individual permissions outside the user's active roles in the same transaction, audited per system like
-/// uptUserMenu (ASIGNACION_MENUS); removing a role restores nothing; uptUserMenu refuses a system where a role prevails.
+/// odd/tasks/roles-prevalecen.md T1/T3 (S2, S4, S5) on the recorded connection: the role assignment deactivates the
+/// individual permissions outside the user's active roles in every system in the same transaction, audited per system
+/// like uptUserMenu (ASIGNACION_MENUS); removing a role restores nothing; uptUserMenu refuses every system while the user
+/// has an active role.
 /// </summary>
 public sealed class RolesPrevalecenRepositoryTests
 {
     private const long Actor = 101;
     private const string Snapshot = "ORDER BY m.MENU_SISTEMA, um.MENU_ID";
-    private const string RolPrevalece = "WHERE o.MENU_SISTEMA = :sistema";
+    private const string RolPrevalece = "r.ROL_ESTADO = 1) o";
     private static readonly string[] SnapshotColumnas = ["MENU_ID", "MENU_SISTEMA"];
 
     private static AudRecConnection Asignacion() => new AudRecConnection()
@@ -109,14 +113,15 @@ public sealed class RolesPrevalecenRepositoryTests
 
     private static string Collapse(string sql) => Regex.Replace(sql, @"\s+", " ").Trim();
 
-    // S2: lock the target first, insert the link, snapshot, deactivate, snapshot; one ASIGNACION_MENUS row per system
-    // whose individual permissions changed (system 7 kept its rows: no row), all in the role assignment transaction.
+    // S2/S4: lock the target first, insert the link, snapshot, deactivate, snapshot; one ASIGNACION_MENUS row per system
+    // whose individual permissions changed (system 7, where the role has no options, is emptied too; system 9 kept its
+    // role option: no row), all in the role assignment transaction.
     [Fact]
     public async Task Asignar_DeactivatesTheOutOfRoleIndividualMenus_AndAuditsEachChangedSystem()
     {
         var db = Asignacion().Responder(Snapshot,
-            Tabla(SnapshotColumnas, [100m, 1m], [202m, 1m], [204m, 1m], [500m, 7m]),
-            Tabla(SnapshotColumnas, [100m, 1m], [500m, 7m]));
+            Tabla(SnapshotColumnas, [100m, 1m], [202m, 1m], [204m, 1m], [500m, 7m], [900m, 9m]),
+            Tabla(SnapshotColumnas, [100m, 1m], [900m, 9m]));
 
         Assert.Equal(RolResultado.Aplicado, (await new RolesRepository(new AudRecFactory(db)).AsignarAsync(44, 7, Actor, default)).Resultado);
 
@@ -124,7 +129,7 @@ public sealed class RolesPrevalecenRepositoryTests
         Assert.Equal(SuperAdminProteccion.ObjetivoSql, sqls[0]);
         var insert = sqls.FindIndex(s => s.StartsWith("INSERT INTO AUGE_USUAROL", StringComparison.Ordinal));
         var update = sqls.FindIndex(s => s == Collapse(RolesRepository.DesactivarMenusFueraDeRolesSql));
-        var snapshots = Enumerable.Range(0, sqls.Count).Where(i => sqls[i] == Collapse(RolesRepository.MenusIndividualesConRolSql)).ToList();
+        var snapshots = Enumerable.Range(0, sqls.Count).Where(i => sqls[i] == Collapse(RolesRepository.MenusIndividualesActivosSql)).ToList();
         Assert.Equal(2, snapshots.Count);
         Assert.True(insert < snapshots[0] && snapshots[0] < update && update < snapshots[1]);
         Assert.Equal(new Dictionary<string, object?> { ["sisuId"] = 44L }, db.Commands[update].Binds);
@@ -132,13 +137,14 @@ public sealed class RolesPrevalecenRepositoryTests
             [
                 new RegistroAuditoria(AuditoriaTipos.RolAsignado, Actor, 44, "Rol 7 (Analistas)", "No", "Sí"),
                 new RegistroAuditoria(AuditoriaTipos.AsignacionMenus, Actor, 44, "Menús del sistema 1", "100, 202, 204", "100"),
+                new RegistroAuditoria(AuditoriaTipos.AsignacionMenus, Actor, 44, "Menús del sistema 7", "500", "Ninguno"),
             ],
             db.Auditorias);
         Assert.Equal(["begin", "commit"], db.TransactionEvents);
         Assert.All(db.CommandTransactions, Assert.NotNull);
     }
 
-    // A role whose systems hold no individual permission outside it: only the role assignment is audited.
+    // A user without individual permissions outside the role: only the role assignment is audited.
     [Fact]
     public async Task Asignar_NothingOutsideTheRole_AuditsOnlyTheAssignment()
     {
@@ -163,27 +169,29 @@ public sealed class RolesPrevalecenRepositoryTests
         Assert.Equal(new RegistroAuditoria(AuditoriaTipos.RolRetirado, Actor, 44, "Rol 7 (Analistas)", "Sí", "No"), Assert.Single(db.Auditorias));
     }
 
-    // S5: a system where an active role of the user has options is refused after the target lock: nothing written,
-    // no audit, rolled back.
-    [Fact]
-    public async Task UptUserMenu_RoleSystem_IsRefused_NothingWritten()
+    // S4/S5: while the user has an active role every system is refused after the target lock, also one where the role
+    // has no options (3): the check does not depend on the system. Nothing written, no audit, rolled back.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public async Task UptUserMenu_UserWithAnActiveRole_IsRefusedInAnySystem_NothingWritten(int sistema)
     {
         var db = new AudRecConnection().Responder(RolPrevalece, Ids("COUNT", 1));
 
-        var resultado = await new MenuRepository(new AudRecFactory(db)).UptUserMenuAsync(44, [11, 22], 1, Actor, default);
+        var resultado = await new MenuRepository(new AudRecFactory(db)).UptUserMenuAsync(44, [11, 22], sistema, Actor, default);
 
         Assert.Equal(new UptUserMenuResultado(0, RolPrevalece: true), resultado);
         Assert.Equal(2, db.Commands.Count);
         Assert.Equal(SuperAdminProteccion.ObjetivoSql, db.Commands[0].Sql);
-        Assert.Equal(Collapse(MenuRepository.RolPrevaleceEnSistemaSql), db.Commands[1].Sql);
-        Assert.Equal(new Dictionary<string, object?> { ["sisuId"] = 44L, ["sistema"] = 1 }, db.Commands[1].Binds);
+        Assert.Equal(Collapse(MenuRepository.TieneRolActivoSql), db.Commands[1].Sql);
+        Assert.Equal(new Dictionary<string, object?> { ["sisuId"] = 44L }, db.Commands[1].Binds);
         Assert.Empty(db.Auditorias);
         Assert.Equal(["begin", "rollback"], db.TransactionEvents);
     }
 
-    // PRESERVE: a system without role options is saved as before (disable, merges, audited, committed).
+    // PRESERVE: a user without an active role is saved as before (disable, merges, audited, committed).
     [Fact]
-    public async Task UptUserMenu_SystemWithoutRole_IsSaved()
+    public async Task UptUserMenu_UserWithoutActiveRole_IsSaved()
     {
         var db = new AudRecConnection().Responder(RolPrevalece, Ids("COUNT", 0));
 
@@ -216,7 +224,7 @@ public sealed class RolesPrevalecenRepositoryTests
     }
 }
 
-/// <summary>odd/tasks/roles-prevalecen.md T1 (S5): uptUserMenu answers the role refusal as a 409 with a clear message.</summary>
+/// <summary>odd/tasks/roles-prevalecen.md T1/T3 (S5): uptUserMenu answers the role refusal as a 409 with a clear message.</summary>
 public sealed class RolesPrevalecenContractTests(AuthApiSmokeFactory factory) : IClassFixture<AuthApiSmokeFactory>
 {
     private readonly HttpClient client = factory.CreateClient();
@@ -228,7 +236,7 @@ public sealed class RolesPrevalecenContractTests(AuthApiSmokeFactory factory) : 
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal(
-            "Este usuario tiene un rol con opciones en este sistema: sus permisos los define el rol. Retire el rol para editar los permisos individuales.",
+            "Este usuario tiene un rol asignado: sus permisos los define el rol. Retire el rol para editar los permisos individuales.",
             JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("message").GetString());
     }
 
