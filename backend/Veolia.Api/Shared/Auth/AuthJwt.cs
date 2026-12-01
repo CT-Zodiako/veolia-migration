@@ -13,17 +13,44 @@ public static class AuthJwt
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(12);
 
+    /// <summary>superadmin-multisistema T1 (S4, S6): claim of a session opened in the "Superadministrador" mode.</summary>
+    public const string ModoClaim = "modo";
+
+    public const string ModoSuperAdmin = "superadmin";
+
+    /// <summary>
+    /// Reserved idSistema of the superadmin mode (selection value and token claim). Login and switchSistema handle it
+    /// before any AUGE_USUASISTEMA lookup, so it never selects a real system, and a token carries it only together with
+    /// <see cref="ModoClaim"/>. It is never written to a table (the access log stores no system for this mode).
+    /// </summary>
+    public const int IdSistemaSuperAdmin = -1;
+
     public static string Issue(string secret, long sisuId, int idSistema, DateTimeOffset issuedAt)
-    {
-        var headerJson = JsonSerializer.Serialize(new { alg = "HS256", typ = "JWT" });
-        var payloadJson = JsonSerializer.Serialize(new
+        => BuildToken(secret, JsonSerializer.Serialize(new
         {
             SISU_ID = sisuId,
             idSistema,
             iat = issuedAt.ToUnixTimeSeconds(),
             exp = issuedAt.Add(Lifetime).ToUnixTimeSeconds()
-        });
+        }));
 
+    /// <summary>
+    /// Session in the "Superadministrador" mode: <see cref="IdSistemaSuperAdmin"/> plus <c>modo=superadmin</c>. Issue it
+    /// only after checking on the server that <paramref name="sisuId"/> is an active superadmin.
+    /// </summary>
+    public static string IssueModoSuperAdmin(string secret, long sisuId, DateTimeOffset issuedAt)
+        => BuildToken(secret, JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["SISU_ID"] = sisuId,
+            ["idSistema"] = IdSistemaSuperAdmin,
+            [ModoClaim] = ModoSuperAdmin,
+            ["iat"] = issuedAt.ToUnixTimeSeconds(),
+            ["exp"] = issuedAt.Add(Lifetime).ToUnixTimeSeconds()
+        }));
+
+    private static string BuildToken(string secret, string payloadJson)
+    {
+        var headerJson = JsonSerializer.Serialize(new { alg = "HS256", typ = "JWT" });
         var header = EncodeBase64Url(Encoding.UTF8.GetBytes(headerJson));
         var payload = EncodeBase64Url(Encoding.UTF8.GetBytes(payloadJson));
         var message = $"{header}.{payload}";

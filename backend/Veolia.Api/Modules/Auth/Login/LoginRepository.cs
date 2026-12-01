@@ -6,8 +6,33 @@ using Veolia.Api.Infrastructure.Data;
 
 namespace Veolia.Api.Modules.Auth.Login;
 
-public class LoginRepository(IOracleConnectionFactory connectionFactory, IConfiguration configuration, IVerificadorClave verificador) : ILoginRepository, ILoginMotivoRepository, ILoginDobleFactorRepository
+public class LoginRepository(IOracleConnectionFactory connectionFactory, IConfiguration configuration, IVerificadorClave verificador) : ILoginRepository, ILoginMotivoRepository, ILoginDobleFactorRepository, ILoginModoSuperAdminRepository
 {
+    // superadmin-multisistema T1 (S4): the checks of LoginAsync without AUGE_USUASISTEMA; the caller decides the mode.
+    public async Task<LoginRepositoryResult> ValidarUsuarioAsync(string correo, string pass, CancellationToken cancellationToken)
+    {
+        using var connection = await OpenConnectionAsync(cancellationToken);
+        var validation = await ValidateUserAsync(connection, correo, pass, cancellationToken);
+        return validation.User is { } user
+            ? new LoginRepositoryResult(LoginOutcomeKind.Success, "OK", Usuario: user,
+                SisuIdIntento: validation.SisuIdIntento, DobleFactorRequerido: validation.DobleFactorRequerido)
+            : new LoginRepositoryResult(LoginOutcomeKind.InvalidCredentials, InvalidCredentialsMessage,
+                Motivo: validation.Motivo, SisuIdIntento: validation.SisuIdIntento);
+    }
+
+    public async Task<bool> CorreoDelUsuarioAsync(long sisuId, string correo, CancellationToken cancellationToken)
+    {
+        const string sql = @"
+SELECT COUNT(1)
+FROM AUGE_SISUSUARIO
+WHERE SISU_ID = :sisuId
+  AND LOWER(SISU_CORREO) = LOWER(:correo)
+  AND SISU_ESTADO = 1";
+
+        using var connection = await OpenConnectionAsync(cancellationToken);
+        return await connection.ExecuteScalarAsync<int>(new CommandDefinition(sql, new { sisuId, correo }, cancellationToken: cancellationToken)) > 0;
+    }
+
     // T3b (L12): bcrypt hash of a random value with the production work factor (10, UsuariosRepository).
     // Unknown and blank e-mails are verified against it so every rejection costs one bcrypt check and
     // "inexistente" cannot be told from an existing or inactive account by response time.

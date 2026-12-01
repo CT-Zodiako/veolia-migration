@@ -20,6 +20,12 @@ namespace Veolia.Api.Modules.Auth.Login;
 /// authenticated session without asking the code again.
 /// odd/tasks/conectados.md T2 (S7): logout also removes the user from the connected users
 /// (<see cref="PresenciaUsuarios"/>) at once, without changing its response.
+/// odd/tasks/superadmin-multisistema.md T1 (S2, S4, S6): an active superadmin also gets the "Superadministrador" entry
+/// (<see cref="SistemaSuperAdmin"/>, SIST_ID <see cref="AuthJwt.IdSistemaSuperAdmin"/>) in validate-credentials and, for
+/// their own account, getSistemasByCorreo. Choosing it in login or switchSistema re-checks the flag on the server and
+/// issues a superadmin-mode token (<see cref="AuthJwt.IssueModoSuperAdmin"/>) without needing an assigned system;
+/// anyone else gets the unassigned-system 404. A normal system keeps requiring the assignment, superadmins included.
+/// The access log stores no system for the superadmin mode.
 /// </summary>
 [ApiController]
 [Route("api/v1/auth")]
@@ -36,6 +42,7 @@ public class LoginController(
     PresenciaUsuarios presencia) : ControllerBase
 {
     private const string InvalidCredentialsMessage = "Correo o contraseña inválida";
+    private const string SistemaNoEncontradoMessage = "Sistema no encontrado para el usuario";
 
     [HttpPost("validate-credentials")]
     public async Task<IActionResult> ValidateCredentials([FromBody] ValidateCredentialsRequest request, CancellationToken cancellationToken)
@@ -65,19 +72,22 @@ public class LoginController(
             return StatusCode(StatusCodes.Status500InternalServerError, contractMapper.MapLoginError(500, "Error de autenticación"));
         }
 
+        // superadmin-multisistema T1 (S4): a superadmin also picks the "Superadministrador" mode, even with no system.
+        var esSuperAdmin = await ReadEsSuperAdminAsync(sisuId, cancellationToken);
+        IReadOnlyList<object> sistemas = esSuperAdmin ? [.. validacion.Sistemas, SistemaSuperAdmin.Opcion()] : validacion.Sistemas;
+
         // T2 (S6): second factor off → the password was just validated here, so the server mints the proof that
         // POST login spends. No step, no enrolment, no second-factor event in the access log (none took place).
         if (!dobleFactorRequerido)
         {
-            return Ok(new ValidarCredencialesResponse(validacion.Sistemas, new SegundoFactorNoRequeridoResponse(
+            return Ok(new ValidarCredencialesResponse(sistemas, new SegundoFactorNoRequeridoResponse(
                 sesiones.EmitirComprobanteSinSegundoFactor(sisuId), SegundoFactorSesiones.VigenciaSegundos)));
         }
 
         var estado = await segundoFactor.ObtenerEstadoAsync(sisuId, cancellationToken);
-        var esSuperAdmin = await ReadEsSuperAdminAsync(sisuId, cancellationToken);
         var correo = string.IsNullOrWhiteSpace(validacion.Correo) ? request.correo.Trim() : validacion.Correo.Trim();
         var paso = sesiones.IniciarPaso(sisuId, correo, esSuperAdmin);
-        return Ok(new ValidarCredencialesResponse(validacion.Sistemas, new SegundoFactorPasoResponse(paso,
+        return Ok(new ValidarCredencialesResponse(sistemas, new SegundoFactorPasoResponse(paso,
             SegundoFactorRespuestas.Estado(estado), SegundoFactorRespuestas.RequiereEnrolamiento(estado), SegundoFactorSesiones.VigenciaSegundos)));
     }
 
@@ -85,11 +95,16 @@ public class LoginController(
     public async Task<IActionResult> Login([FromBody] LoginRequest request, CancellationToken cancellationToken)
     {
         Response.Headers.CacheControl = "no-store";
-        var result = await loginRepository.LoginAsync(request.correo, request.pass, request.idSistema, cancellationToken);
+        // T1 (S4, S6): the superadmin mode has no AUGE_SISTEMA row, so nothing about it is stored as a system.
+        var modo = request.idSistema == AuthJwt.IdSistemaSuperAdmin ? loginRepository as ILoginModoSuperAdminRepository : null;
+        int? idSistemaLog = request.idSistema == AuthJwt.IdSistemaSuperAdmin ? null : request.idSistema;
+        var result = modo is not null
+            ? await LoginModoSuperAdminAsync(modo, request, cancellationToken)
+            : await loginRepository.LoginAsync(request.correo, request.pass, request.idSistema, cancellationToken);
 
         if (result is not LoginRepositoryResult loginResult)
         {
-            await RegistrarLoginAsync(LogAccesoResultados.Fallido, null, null, request.correo, false, request.idSistema, cancellationToken);
+            await RegistrarLoginAsync(LogAccesoResultados.Fallido, null, null, request.correo, false, idSistemaLog, cancellationToken);
             return Unauthorized(contractMapper.MapLoginError(401, InvalidCredentialsMessage));
         }
 
@@ -112,7 +127,7 @@ public class LoginController(
             if (!comprobado)
             {
                 await RegistrarLoginMotivoAsync(LogAccesoResultados.Fallido, LogAccesoMotivos.SegundoFactorInvalido, sisuIdSesion,
-                    request.correo, false, request.idSistema, cancellationToken);
+                    request.correo, false, idSistemaLog, cancellationToken);
                 return SegundoFactorRespuestas.Requerido();
             }
         }
@@ -152,15 +167,40 @@ public class LoginController(
         // A session is only "exitoso" when a token is actually returned.
         if (response is OkObjectResult)
         {
-            await RegistrarLoginAsync(LogAccesoResultados.Exitoso, null, sisuIdSesion, request.correo, esSuperAdmin, request.idSistema, cancellationToken);
+            await RegistrarLoginAsync(LogAccesoResultados.Exitoso, null, sisuIdSesion, request.correo, esSuperAdmin, idSistemaLog, cancellationToken);
         }
         else
         {
             await RegistrarLoginAsync(LogAccesoResultados.Fallido, loginResult.Motivo, loginResult.SisuIdIntento ?? sisuIdSesion,
-                request.correo, false, request.idSistema, cancellationToken);
+                request.correo, false, idSistemaLog, cancellationToken);
         }
 
         return response;
+    }
+
+    // T1 (S4, S6): same password/inactive checks as any login, no assigned system needed; the superadmin flag is read
+    // here on the server (a lookup error propagates: the mode is never granted on doubt). Not a superadmin → the
+    // unassigned-system outcome, so the rest of Login (proof check, 404, access log) treats it exactly like one.
+    private async Task<LoginRepositoryResult> LoginModoSuperAdminAsync(ILoginModoSuperAdminRepository modo, LoginRequest request, CancellationToken cancellationToken)
+    {
+        var validacion = await modo.ValidarUsuarioAsync(request.correo, request.pass, cancellationToken);
+        if (validacion.Kind != LoginOutcomeKind.Success
+            || validacion.Usuario is not Dictionary<string, object?> usuario || !TryReadSisuId(usuario, out var sisuId))
+        {
+            return validacion;
+        }
+
+        if (!await superAdminAuthorization.IsSuperAdminAsync(sisuId, cancellationToken))
+        {
+            return new LoginRepositoryResult(LoginOutcomeKind.InvalidSystem, SistemaNoEncontradoMessage,
+                Motivo: LoginMotivoFallo.SistemaNoAsignado, SisuIdIntento: sisuId, DobleFactorRequerido: validacion.DobleFactorRequerido);
+        }
+
+        return validacion with
+        {
+            Sistema = SistemaSuperAdmin.Opcion(),
+            AuthToken = AuthJwt.IssueModoSuperAdmin(AuthJwtSecret.Read(configuration), sisuId, DateTimeOffset.UtcNow)
+        };
     }
 
     [HttpPost("switchSistema")]
@@ -169,6 +209,15 @@ public class LoginController(
         if (!TryReadTokenContext(out var tokenContext))
         {
             return Unauthorized(new { message = "No Autorizado!" });
+        }
+
+        // T1 (S4, S6): entering the superadmin mode re-checks the flag on the server; a lookup error propagates.
+        if (request.idSistema == AuthJwt.IdSistemaSuperAdmin)
+        {
+            return await superAdminAuthorization.IsSuperAdminAsync(tokenContext.SisuId, cancellationToken)
+                ? Ok(contractMapper.MapSwitchSistemaSuccess(
+                    AuthJwt.IssueModoSuperAdmin(AuthJwtSecret.Read(configuration), tokenContext.SisuId, DateTimeOffset.UtcNow), SistemaSuperAdmin.Opcion()))
+                : StatusCode(StatusCodes.Status404NotFound, contractMapper.MapLoginError(404, SistemaNoEncontradoMessage));
         }
 
         var result = await loginRepository.SwitchSistemaAsync(tokenContext.SisuId, request.idSistema, cancellationToken);
@@ -195,9 +244,22 @@ public class LoginController(
     [HttpGet("getSistemasByCorreo")]
     public async Task<IActionResult> GetSistemasByCorreo([FromQuery] string correo, CancellationToken cancellationToken)
     {
-        var sistemas = await loginRepository.GetSistemasByCorreoAsync(correo, cancellationToken);
+        IReadOnlyList<object> sistemas = await loginRepository.GetSistemasByCorreoAsync(correo, cancellationToken);
+        if (await OfreceModoSuperAdminAsync(correo, cancellationToken))
+        {
+            sistemas = [.. sistemas, SistemaSuperAdmin.Opcion()];
+        }
+
         return Ok(sistemas);
     }
+
+    // T1 (S4): only the caller's own account gets the "Superadministrador" entry, so nobody learns from this route
+    // whether another e-mail is a superadmin. The flag drives a list only (degrades to false, like the login flag).
+    private async Task<bool> OfreceModoSuperAdminAsync(string correo, CancellationToken cancellationToken)
+        => TryReadTokenContext(out var caller)
+            && loginRepository is ILoginModoSuperAdminRepository modo
+            && await ReadEsSuperAdminAsync(caller.SisuId, cancellationToken)
+            && await modo.CorreoDelUsuarioAsync(caller.SisuId, correo, cancellationToken);
 
     [HttpPost("logout")]
     public async Task<IActionResult> Logout(CancellationToken cancellationToken)
@@ -213,7 +275,7 @@ public class LoginController(
 
         // F4 (RF-F4-3): the session ended (dead token stored). The e-mail is filled from the user by the insert.
         await logAcceso.RegistrarAsync(LogAccesoCliente.Registro(HttpContext, LogAccesoEventos.Logout, LogAccesoResultados.Exitoso,
-            null, tokenContext.SisuId, null, false, tokenContext.IdSistema), cancellationToken);
+            null, tokenContext.SisuId, null, false, tokenContext.ModoSuperAdmin ? null : tokenContext.IdSistema), cancellationToken);
         return Ok(response);
     }
 
