@@ -117,19 +117,19 @@
                     </span>
                     <span class="acc">
                       <p-button *ngIf="usuario.superAdmin" class="accion-retirar" icon="pi pi-user-minus" severity="danger" size="small"
-                        pTooltip="Retirar perfil" [ariaLabel]="'Retirar perfil de ' + usuario.nombre + ' ' + usuario.apellido"
+                        pTooltip="Retirar perfil" tooltipPosition="left" [ariaLabel]="'Retirar perfil de ' + usuario.nombre + ' ' + usuario.apellido"
                         [disabled]="procesando" (onClick)="retirar(usuario)"></p-button>
                       <p-button *ngIf="!usuario.superAdmin" class="accion-otorgar" icon="pi pi-user-plus" severity="success" size="small"
-                        [pTooltip]="usuario.activo ? 'Otorgar perfil' : 'Solo se otorga a usuarios activos'"
+                        [pTooltip]="usuario.activo ? 'Otorgar perfil' : 'Solo se otorga a usuarios activos'" tooltipPosition="left"
                         [ariaLabel]="usuario.activo ? 'Otorgar perfil de ' + usuario.nombre + ' ' + usuario.apellido : 'Otorgar perfil (no disponible: Solo se otorga a usuarios activos)'"
                         [disabled]="procesando || !usuario.activo" (onClick)="otorgar(usuario)"></p-button>
-                      <span class="accion-doble-factor" [pTooltip]="motivoSinCambiarDobleFactor(usuario) ?? accionDobleFactor(usuario)">
+                      <span class="accion-doble-factor" [pTooltip]="motivoSinCambiarDobleFactor(usuario) ?? accionDobleFactor(usuario)" tooltipPosition="left">
                         <p-button [icon]="usuario.dobleFactor ? 'pi pi-lock-open' : 'pi pi-lock'" [severity]="usuario.dobleFactor ? 'danger' : 'success'"
                           size="small" [outlined]="true" [ariaLabel]="etiquetaAccionDobleFactor(usuario)"
                           [disabled]="procesando || !!motivoSinCambiarDobleFactor(usuario)"
                           (onClick)="cambiarDobleFactor(usuario)"></p-button>
                       </span>
-                      <span *ngIf="usuario.superAdmin" class="accion-segundo-factor" [pTooltip]="motivoSinRestablecer(usuario) ?? 'Restablecer doble factor'">
+                      <span *ngIf="usuario.superAdmin" class="accion-segundo-factor" [pTooltip]="motivoSinRestablecer(usuario) ?? 'Restablecer doble factor'" tooltipPosition="left">
                         <p-button icon="pi pi-mobile" severity="secondary" size="small" [outlined]="true"
                           [ariaLabel]="etiquetaAccionSegundoFactor(usuario)"
                           [disabled]="procesando || !!motivoSinRestablecer(usuario)"
@@ -137,12 +137,12 @@
                       </span>
                       <ng-container *ngIf="esOtroSuperAdmin(usuario)">
                         <p-button class="accion-clave" icon="pi pi-key" severity="secondary" size="small"
-                          pTooltip="Restablecer contraseña" ariaLabel="Restablecer contraseña" [disabled]="procesando"
+                          pTooltip="Restablecer contraseña" tooltipPosition="left" ariaLabel="Restablecer contraseña" [disabled]="procesando"
                           (onClick)="abrirRestablecer(usuario)"></p-button>
                         <p-button *ngIf="usuario.activo" class="accion-desactivar" icon="pi pi-ban" severity="danger" size="small" [outlined]="true"
-                          pTooltip="Desactivar" ariaLabel="Desactivar" [disabled]="procesando" (onClick)="desactivar(usuario)"></p-button>
+                          pTooltip="Desactivar" tooltipPosition="left" ariaLabel="Desactivar" [disabled]="procesando" (onClick)="desactivar(usuario)"></p-button>
                         <p-button *ngIf="!usuario.activo" class="accion-reactivar" icon="pi pi-check-circle" severity="success" size="small" [outlined]="true"
-                          pTooltip="Reactivar" ariaLabel="Reactivar" [disabled]="procesando" (onClick)="reactivar(usuario)"></p-button>
+                          pTooltip="Reactivar" tooltipPosition="left" ariaLabel="Reactivar" [disabled]="procesando" (onClick)="reactivar(usuario)"></p-button>
                       </ng-container>
                     </span>
                   </div>

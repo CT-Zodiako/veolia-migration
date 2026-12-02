@@ -540,6 +540,38 @@ public sealed class SuperAdminPanelContractTests(AuthApiSmokeFactory factory) : 
         Assert.Equal((evento, etiqueta), (e.GetProperty("tipo").GetString(), e.GetProperty("tipoEtiqueta").GetString()));
     }
 
+    // User report (production): the evening logins never showed in "Actividad reciente". The "hasta" day is the whole
+    // day in the server's local time on every period route: [desde 00:00, hasta + 1 day 00:00), so an event at 22:43 of
+    // today is read, as are today's figures of the summary. (The frozen period was the browser's: superadmin-panel.component.ts.)
+    [Fact]
+    public async Task PeriodRoutes_ReadTheWholeHastaDay_AnEventAt2243OfTodayIsInside()
+    {
+        var (client, panel) = Build(new DateTime(2026, 11, 26, 22, 50, 0));
+        var evento = new DateTime(2026, 11, 26, 22, 43, 0);
+        panel.Actividad = new PanelActividadDatos(
+            [new PanelEventoAcceso(1, evento, "LOGIN", "EXITOSO", null, 303, "superadmin@veolia.com", true, null, null, "10.0.0.8")], 1, [], 0);
+
+        foreach (var ruta in new[] { "/resumen", "/sistemas", "/usuarios", "/motivos", "/actividad" })
+        {
+            Assert.Equal(HttpStatusCode.OK, (await GetAsync(client, Base + ruta + "?desde=2026-11-20&hasta=2026-11-26", SuperAdminToken)).StatusCode);
+        }
+
+        var periodo = new PanelRango(new DateTime(2026, 11, 20), new DateTime(2026, 11, 27));
+        var (consulta, rangos) = Assert.Single(panel.Resumenes);
+        Assert.Equal(
+            [periodo, periodo, periodo, periodo, periodo, periodo],
+            [consulta.Rango, rangos.Actual, Assert.Single(panel.SistemasConsultas).Consulta.Rango, Assert.Single(panel.UsuariosConsultas).Consulta.Rango,
+             Assert.Single(panel.MotivosConsultas).Consulta.Rango, Assert.Single(panel.ActividadConsultas).Consulta.Rango]);
+        Assert.True(evento >= periodo.Desde && evento < periodo.HastaExclusivo);
+        Assert.Equal(new PanelRango(new DateTime(2026, 11, 26), new DateTime(2026, 11, 27)), rangos.Hoy);
+        Assert.Equal(new PanelRango(new DateTime(2026, 11, 20), new DateTime(2026, 11, 27)), rangos.UltimosSieteDias);
+
+        var body = await ReadJsonAsync(await GetAsync(client, Base + "/actividad?desde=2026-11-26&hasta=2026-11-26", SuperAdminToken));
+        Assert.Equal(new PanelRango(new DateTime(2026, 11, 26), new DateTime(2026, 11, 27)), panel.ActividadConsultas.Last().Consulta.Rango);
+        Assert.Equal("2026-11-26T22:43:00", body.GetProperty("eventos")[0].GetProperty("fecha").GetString());
+        Assert.True(body.GetProperty("periodo").GetProperty("soloHoy").GetBoolean());
+    }
+
     // One source of labels: every event the log accepts has its own label (none falls back to the generic text).
     [Fact]
     public void EveryKnownAccessEvent_HasItsOwnLabel()
@@ -621,7 +653,7 @@ public sealed class SuperAdminPanelContractTests(AuthApiSmokeFactory factory) : 
     private static (string, long, bool) Dia(JsonElement dia)
         => (dia.GetProperty("fecha").GetString()!, dia.GetProperty("ingresos").GetInt64(), dia.GetProperty("fueraDeRetencion").GetBoolean());
 
-    private (HttpClient Client, StubPanelRepository Panel) Build()
+    private (HttpClient Client, StubPanelRepository Panel) Build(DateTime? ahora = null)
     {
         var panel = new StubPanelRepository();
         var client = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
@@ -629,7 +661,7 @@ public sealed class SuperAdminPanelContractTests(AuthApiSmokeFactory factory) : 
             services.RemoveAll<IPanelRepository>();
             services.AddSingleton<IPanelRepository>(panel);
             services.RemoveAll<TimeProvider>();
-            services.AddSingleton<TimeProvider>(new PanelRelojFijo(Ahora));
+            services.AddSingleton<TimeProvider>(new PanelRelojFijo(ahora ?? Ahora));
         })).CreateClient();
         return (client, panel);
     }

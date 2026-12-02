@@ -65,10 +65,16 @@ export function claveRafagaAcceso(fila: EventoAcceso): string | null {
  * successful login or logout has one, so those rows are "en Control"; other rows without system are "sin sistema".
  */
 export function sistemaAcceso(fila: EventoAcceso, nombres: ReadonlyMap<number, string>): string {
+  const nombre = nombreSistemaAcceso(fila, nombres);
+  return nombre === null ? 'sin sistema' : `en ${nombre}`;
+}
+
+/** The system name of {@link sistemaAcceso} alone: "Control", the allSistemas name, or null for a row without system. */
+export function nombreSistemaAcceso(fila: EventoAcceso, nombres: ReadonlyMap<number, string>): string | null {
   const id = fila.idSistema;
   const sesion = fila.resultado === 'EXITOSO' && (fila.evento === 'LOGIN' || fila.evento === 'LOGOUT');
-  if (id === ID_SISTEMA_CONTROL || ((id === null || id === undefined) && sesion)) return 'en Control';
-  return id === null || id === undefined ? 'sin sistema' : `en ${nombreSistema(id, nombres)}`;
+  if (id === ID_SISTEMA_CONTROL || ((id === null || id === undefined) && sesion)) return 'Control';
+  return id === null || id === undefined ? null : nombreSistema(id, nombres);
 }
 
 // ---------- audited changes ----------

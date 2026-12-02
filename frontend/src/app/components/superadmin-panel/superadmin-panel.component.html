@@ -26,12 +26,12 @@
       <div class="filtros">
         <div class="field">
           <label for="panel-desde">Desde</label>
-          <input pInputText id="panel-desde" type="date" [min]="retencion()" [max]="hoy" [(ngModel)]="borrador.desde"
+          <input pInputText id="panel-desde" type="date" [min]="retencion()" [max]="hoy()" [(ngModel)]="borrador.desde"
             (change)="cambiarFechas()" />
         </div>
         <div class="field">
           <label for="panel-hasta">Hasta</label>
-          <input pInputText id="panel-hasta" type="date" [min]="retencion()" [max]="hoy" [(ngModel)]="borrador.hasta"
+          <input pInputText id="panel-hasta" type="date" [min]="retencion()" [max]="hoy()" [(ngModel)]="borrador.hasta"
             (change)="cambiarFechas()" />
         </div>
         <div class="field">
@@ -191,7 +191,7 @@
                 } @else {
                   <span class="tag" [class.t-in]="e.tipo === 'LOGIN'" [class.t-out]="e.tipo !== 'LOGIN'"><i></i>{{ e.tipoEtiqueta }}</span>
                 }
-                {{ e.sistemaNombre ?? 'Sin sistema' }}@if (e.ip) { · IP {{ e.ip }}}
+                {{ sistemaActividad(e) }}@if (e.ip) { · IP {{ e.ip }}}
               </span>
             </li>
           } @else {

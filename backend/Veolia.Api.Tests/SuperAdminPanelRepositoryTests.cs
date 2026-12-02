@@ -351,12 +351,15 @@ public sealed class SuperAdminPanelRepositoryTests
         Assert.Contains("LOAC_IP FROM AUGE_LOGACCESO " + FiltrosAcceso + " ORDER BY LOAC_FECHA DESC, LOAC_ID DESC FETCH FIRST :limite ROWS ONLY", acceso);
         Assert.EndsWith("FETCH FIRST :limite ROWS ONLY", acceso);
         Assert.Equal((2, 77), (accesoBinds["limite"], accesoBinds["sistema"]));
+        // The whole "hasta" day (26 Nov) is read: an event at 22:43 is below the exclusive 27 Nov 00:00 bound.
+        Assert.Equal((D20, D27), (accesoBinds["desde"], accesoBinds["hasta"]));
         var (conteo, conteoBinds) = db.Commands[1];
         Assert.Equal("SELECT COUNT(*) AS TOTAL FROM AUGE_LOGACCESO " + FiltrosAcceso, conteo);
         Assert.Equal(["desde", "hasta", "horaDesde", "horaHasta", "sistema"], conteoBinds.Keys.Order().ToArray());
         var (auditoria, auditoriaBinds) = db.Commands[2];
         Assert.EndsWith("FROM AUGE_AUDITORIA WHERE AUDI_FECHA >= :desde AND AUDI_FECHA < :hasta AND EXTRACT(HOUR FROM AUDI_FECHA) BETWEEN :horaDesde AND :horaHasta ORDER BY AUDI_FECHA DESC, AUDI_ID DESC FETCH FIRST :limite ROWS ONLY", auditoria);
         Assert.False(auditoriaBinds.ContainsKey("sistema"));
+        Assert.Equal((D20, D27), (auditoriaBinds["desde"], auditoriaBinds["hasta"]));
     }
 
     // A full audit top-N counts the period's audit rows (period and hours only); the access log missing is degraded.
