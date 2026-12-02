@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Observable, Subscription } from 'rxjs';
+import { PaginatorModule } from 'primeng/paginator';
 import { CommonPrimeNgModules } from '../../shared/primeng-imports';
 import {
   FuenteActividad,
@@ -27,6 +28,10 @@ import {
 } from '../../services/superadmin-panel.service';
 import { LogAccesoFila, LogsAccesoPagina } from '../../services/logs-acceso.service';
 import { AuditoriaFila, AuditoriaPagina, AuditoriaService } from '../../services/auditoria.service';
+import { AuthService } from '../../services/auth.service';
+import { BitacoraDiaComponent, BitacoraEventoComponent } from '../shared/bitacora/bitacora.component';
+import { agruparPorDia, agruparRafagas, relativoHoy, textoRafaga } from '../shared/bitacora/bitacora.util';
+import { CambioBitacora, EventoAcceso, cambioBitacora, claveRafagaAcceso, iconoAcceso, sistemaAcceso, verboAcceso } from '../shared/bitacora/bitacora-frases';
 import { descargarArchivo, mensajeDeErrorBlob } from '../../services/descarga-archivo';
 import { PanelMapaCalorComponent } from './panel-mapa-calor.component';
 import { PanelConectadosComponent } from './panel-conectados.component';
@@ -65,6 +70,19 @@ export type PanelTab = 'uso' | 'sistemas' | 'usuarios' | 'accesos' | 'cambios';
 const LIMITE_ACTIVIDAD = 8;
 const LIMITE_USUARIOS = 6;
 const ESPERA_TEXTO_MS = 350;
+/** "Actividad reciente" refreshes every 30 s while the page is visible, like "Conectados ahora" (SONDEO_MS). */
+const SONDEO_ACTIVIDAD_MS = 30_000;
+
+/** A day of a bitácora tab (control-bitacora S2): header counts and its rows. */
+interface DiaPanel<T> {
+  dia: string;
+  titulo: string;
+  resumen: string;
+  destacado: string;
+  filas: T[];
+}
+
+const plural = (n: number, uno: string, varios: string): string => `${fmt(n)} ${n === 1 ? uno : varios}`;
 
 /**
  * Superadmin usage dashboard "Panel" (odd/tasks/superadmin-panel.md T3, S1-S3, S5), from artboard
@@ -72,17 +90,27 @@ const ESPERA_TEXTO_MS = 350;
  * ranges; applied on change, no Consultar button), 4 cards, recent activity, and tabs Uso por día (53-week
  * heatmap, hours of the chosen day, failure reasons) / Sistemas / Usuarios / Lista de accesos / Cambios
  * auditados. Superadmin only (route guard + server 403). Read-only; password values are never shown.
+ * "Actividad reciente" (with the totals of its buttons) refreshes alone every 30 s while the page is visible, keeping
+ * the query and the chosen source; its relative times count from the server clock of the summary.
+ * The list tabs read like Logs de acceso and Auditoría (odd/tasks/control-bitacora.md S2): Lista de accesos, Cambios
+ * auditados and the latest events of Sistemas are day-grouped bitácoras; Sistemas is a list of system rows.
+ * The tab area keeps at least one viewport of height so switching tabs never shortens the page under the scroll
+ * position (which made the browser jump up while the new tab loaded).
  */
 @Component({
   selector: 'app-superadmin-panel',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, ...CommonPrimeNgModules, PanelMapaCalorComponent, PanelConectadosComponent],
+  imports: [
+    CommonModule, FormsModule, RouterLink, ...CommonPrimeNgModules, PaginatorModule, PanelMapaCalorComponent, PanelConectadosComponent,
+    BitacoraDiaComponent, BitacoraEventoComponent
+  ],
   templateUrl: './superadmin-panel.component.html',
-  styleUrls: ['./superadmin-panel.component.css']
+  styleUrls: ['../shared/bitacora/bitacora-pantalla.css', '../shared/bitacora/bitacora-filas.css', './superadmin-panel.component.css']
 })
 export class SuperadminPanelComponent implements OnInit, OnDestroy {
   private readonly servicio = inject(SuperadminPanelService);
   private readonly auditoriaService = inject(AuditoriaService);
+  private readonly authService = inject(AuthService);
 
   readonly rangosRapidos = RANGOS_RAPIDOS;
   readonly tamanoPagina = 10;
@@ -96,6 +124,10 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
   ];
   readonly eventosLista = [{ label: 'Todos', value: '' }, { label: 'Ingreso', value: 'LOGIN' }, { label: 'Salida', value: 'LOGOUT' }];
   readonly resultadosLista = [{ label: 'Todos', value: '' }, { label: 'Exitoso', value: 'EXITOSO' }, { label: 'Fallido', value: 'FALLIDO' }];
+  readonly ordenesLista: Array<{ label: string; value: 'asc' | 'desc' }> = [
+    { label: 'Más recientes primero', value: 'desc' },
+    { label: 'Más antiguos primero', value: 'asc' }
+  ];
   readonly fuentes: Array<{ clave: FuenteActividad; etiqueta: string }> = [
     { clave: 'todo', etiqueta: 'Todo' },
     { clave: 'accesos', etiqueta: 'Accesos' },
@@ -139,6 +171,8 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
   readonly accesos = signal<LogsAccesoPagina | null>(null);
   readonly cargandoAccesos = signal(false);
   primeroAccesos = 0;
+  /** Bursts of failed attempts whose attempts are expanded, by the id of their newest row. */
+  readonly abiertos = signal<ReadonlySet<number>>(new Set());
   readonly exportando = signal(false);
   readonly avisoLista = signal('');
 
@@ -148,11 +182,45 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
   primeroCambios = 0;
   readonly tiposAuditoria = signal<Array<{ label: string; value: string }>>([{ label: 'Todos', value: '' }]);
 
+  /** Client clock for the relative times; it ticks with each activity refresh. */
+  private readonly ahora = signal(Date.now());
+  /** Server clock (`resumen.generado`) minus client clock when the summary arrived. */
+  private readonly desfase = signal(0);
+
   readonly cargando = signal(false);
   readonly errorCarga = signal(false);
   readonly accesoDenegado = signal('');
 
   readonly nombresSistema = computed(() => new Map((this.sistemas()?.sistemas ?? []).filter((s) => s.idSistema !== null).map((s) => [s.idSistema as number, s.nombre])));
+  /** allSistemas (also inactive systems), as Logs de acceso and Auditoría name them; empty until it answers. */
+  private readonly todosLosSistemas = signal<ReadonlyMap<number, string>>(new Map());
+  /** Names of the bitácora rows: allSistemas over the active systems of the panel (used while it loads or if it fails). */
+  private readonly nombresBitacora = computed<ReadonlyMap<number, string>>(() => new Map([...this.nombresSistema(), ...this.todosLosSistemas()]));
+  /** Server wall-clock now, for "hace X" and the "Hoy"/"Ayer" day titles. */
+  private readonly ahoraServidor = computed(() => this.horaLocal(new Date(this.ahora() + this.desfase())));
+
+  readonly diasAccesos = computed(() =>
+    this.agruparDias(this.accesos()?.filas ?? [], 'evento', 'eventos', (filas) => {
+      const fallidos = filas.filter((f) => f.resultado === 'FALLIDO').length;
+      return fallidos ? plural(fallidos, 'fallido', 'fallidos') : '';
+    }).map((dia) => ({ ...dia, grupos: agruparRafagas(dia.filas, (f) => claveRafagaAcceso(this.eventoAcceso(f))) }))
+  );
+  readonly diasCambios = computed(() => {
+    const ahora = this.ahoraServidor();
+    const nombres = this.nombresBitacora();
+    const cambios = (this.cambios()?.filas ?? []).map((f) => ({ ...cambioBitacora(f, ahora, nombres), fecha: f.fecha }));
+    return this.agruparDias<CambioBitacora<AuditoriaFila> & { fecha: string }>(cambios, 'cambio', 'cambios', (filas) => {
+      const seguridad = filas.filter((c) => c.seguridad).length;
+      return seguridad ? `${fmt(seguridad)} de seguridad` : '';
+    });
+  });
+  /** "Últimos eventos" of Sistemas (access events of the period). */
+  readonly diasUltimos = computed(() =>
+    this.agruparDias((this.ultimosEventos()?.eventos ?? []).filter((e) => e.fuente === 'acceso'), 'evento', 'eventos', (filas) => {
+      const fallidos = filas.filter((e) => e.resultado === 'FALLIDO').length;
+      return fallidos ? plural(fallidos, 'fallido', 'fallidos') : '';
+    }).map((dia) => ({ ...dia, resumen: plural(dia.filas.length, 'evento', 'eventos') }))
+  );
   /** Every active system (the sistemas endpoint lists them all); 0 stands for "Todos los sistemas". */
   readonly sistemasOpciones = computed(() => [
     { label: 'Todos los sistemas', value: 0 },
@@ -182,12 +250,33 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
   private cargadoTab: Partial<Record<PanelTab, string>> = {};
   private esperas = new Map<string, ReturnType<typeof setTimeout>>();
   private tiposCargados = false;
+  private sondeo: ReturnType<typeof setInterval> | null = null;
+
+  private readonly alCambiarVisibilidad = (): void => {
+    if (this.visible()) {
+      this.refrescarActividad();
+      this.programarSondeo();
+    } else {
+      this.pausarSondeo();
+    }
+  };
 
   ngOnInit(): void {
+    this.authService.getAllSistemas().subscribe({
+      next: (sistemas) => this.todosLosSistemas.set(new Map(sistemas.map((s) => [s.SIST_ID, s.SIST_NOMBRE]))),
+      // Without allSistemas the rows use the panel's active systems, then "Sistema N".
+      error: () => undefined
+    });
     this.aplicar();
+    document.addEventListener('visibilitychange', this.alCambiarVisibilidad);
+    if (this.visible()) {
+      this.programarSondeo();
+    }
   }
 
   ngOnDestroy(): void {
+    document.removeEventListener('visibilitychange', this.alCambiarVisibilidad);
+    this.pausarSondeo();
     this.subs.forEach((s) => s.unsubscribe());
     this.esperas.forEach((t) => clearTimeout(t));
   }
@@ -239,6 +328,10 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
     this.errorCarga.set(false);
     this.cargando.set(true);
     this.cargar('resumen', this.servicio.resumen(c), (r) => {
+      const t = Date.now();
+      const servidor = new Date(r.generado).getTime();
+      this.desfase.set(Number.isFinite(servidor) ? servidor - t : 0);
+      this.ahora.set(t);
       this.resumen.set(r);
       if (r.retencion) this.retencion.set(r.retencion);
       this.cargando.set(false);
@@ -267,8 +360,30 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
     this.cargarActividad();
   }
 
-  private cargarActividad(): void {
-    this.cargar('actividad', this.servicio.actividad(this.consulta(), this.fuente(), LIMITE_ACTIVIDAD), (r) => this.actividad.set(r));
+  /** `automatico` (30 s refresh): its errors skip the global toast; the banner with Reintentar still shows them. */
+  private cargarActividad(automatico = false): void {
+    this.cargar('actividad', this.servicio.actividad(this.consulta(), this.fuente(), LIMITE_ACTIVIDAD, automatico), (r) => this.actividad.set(r));
+  }
+
+  /** Automatic refresh with the current query and source; skipped while the previous request is pending. */
+  private refrescarActividad(): void {
+    this.ahora.set(Date.now());
+    if (this.subs.get('actividad')?.closed === false) return;
+    this.cargarActividad(true);
+  }
+
+  private programarSondeo(): void {
+    this.pausarSondeo();
+    this.sondeo = setInterval(() => this.refrescarActividad(), SONDEO_ACTIVIDAD_MS);
+  }
+
+  private pausarSondeo(): void {
+    if (this.sondeo !== null) clearInterval(this.sondeo);
+    this.sondeo = null;
+  }
+
+  private visible(): boolean {
+    return document.visibilityState !== 'hidden';
   }
 
   // ---------- tabs ----------
@@ -458,22 +573,29 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
     this.cargarAccesos();
   }
 
-  /** p-table lazy paging and column sort. */
-  cambiarPaginaAccesos(event: { first?: number | null; rows?: number | null; sortField?: string | string[] | null; sortOrder?: number | null }): void {
-    const campo = typeof event.sortField === 'string' ? event.sortField : '';
-    const orden = (['fecha', 'sistema', 'usuario', 'resultado'] as const).find((c) => c === campo) ?? '';
-    const direccion = orden ? (event.sortOrder === 1 ? 'asc' : 'desc') : '';
-    if (orden !== this.filtroAccesos.orden || direccion !== this.filtroAccesos.direccion) {
-      this.filtroAccesos = { ...this.filtroAccesos, orden, direccion };
-    }
+  /** Date order of the bitácora: newest first is the server default (no sort parameters). */
+  cambiarOrdenAccesos(direccion: 'asc' | 'desc'): void {
+    this.filtroAccesos = { ...this.filtroAccesos, orden: direccion === 'asc' ? 'fecha' : '', direccion: direccion === 'asc' ? 'asc' : '' };
+    this.recargarAccesos();
+  }
+
+  /** p-paginator server paging. */
+  cambiarPaginaAccesos(event: { first?: number | null }): void {
     this.primeroAccesos = event.first ?? 0;
     this.cargarAccesos();
+  }
+
+  alternarIntentos(id: number): void {
+    const abiertos = new Set(this.abiertos());
+    if (!abiertos.delete(id)) abiertos.add(id);
+    this.abiertos.set(abiertos);
   }
 
   private cargarAccesos(): void {
     this.cargandoAccesos.set(true);
     const pagina = Math.floor(this.primeroAccesos / this.tamanoPagina) + 1;
     this.cargar('accesos', this.servicio.accesos(this.consulta(), { ...this.filtroAccesos }, pagina, this.tamanoPagina), (r) => {
+      this.abiertos.set(new Set());
       this.accesos.set(r);
       this.cargandoAccesos.set(false);
     }, () => {
@@ -562,10 +684,6 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
     });
   }
 
-  ocultaValor(fila: AuditoriaFila): boolean {
-    return esValorOculto(fila);
-  }
-
   // ---------- cards and rows ----------
 
   variacionDe(total: number, anterior: number | null, pct: number | null, subirEsBueno: boolean | null): Variacion {
@@ -587,7 +705,45 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
   }
 
   hace(fecha: string): string {
-    return hace(fecha, this.resumen()?.generado ?? this.ahoraLocal());
+    return hace(fecha, this.ahoraServidor());
+  }
+
+  // ---------- bitácora rows ----------
+
+  /** "hace 3 min" for today's rows; '' for other days. */
+  relativo(fecha: string): string {
+    return relativoHoy(fecha, this.ahoraServidor());
+  }
+
+  eventoAcceso(f: LogAccesoFila | PanelEvento): EventoAcceso {
+    return 'evento' in f ? f : { fecha: f.fecha, evento: f.tipo, resultado: f.resultado, motivo: f.motivo, correo: f.correo, idSistema: f.idSistema };
+  }
+
+  verbo(f: LogAccesoFila | PanelEvento): string {
+    return verboAcceso(this.eventoAcceso(f));
+  }
+
+  icono(evento: string): string {
+    return iconoAcceso(evento);
+  }
+
+  sistemaDe(f: LogAccesoFila | PanelEvento): string {
+    return sistemaAcceso(this.eventoAcceso(f), this.nombresBitacora());
+  }
+
+  rafaga(grupo: LogAccesoFila[]): string {
+    return textoRafaga(grupo);
+  }
+
+  /** Rows grouped by day (server clock), with "N eventos en esta página" and a highlighted count. */
+  private agruparDias<T extends { fecha: string }>(filas: T[], uno: string, varios: string, destacado: (filas: T[]) => string): DiaPanel<T>[] {
+    return agruparPorDia(filas, this.ahoraServidor().slice(0, 10)).map((d) => ({
+      dia: d.dia,
+      titulo: d.titulo,
+      resumen: `${plural(d.filas.length, uno, varios)} en esta página`,
+      destacado: destacado(d.filas),
+      filas: d.filas
+    }));
   }
 
   tituloFecha(fecha: string): string {
@@ -598,8 +754,8 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
     return e.valorOculto || esValorOculto({ tipo: e.tipo, campo: e.campo });
   }
 
-  etiquetaEventoLista(f: LogAccesoFila): string {
-    return etiquetaEventoAcceso(f.evento);
+  etiquetaEventoLista(f: LogAccesoFila | PanelEvento): string {
+    return etiquetaEventoAcceso('evento' in f ? f.evento : f.tipo);
   }
 
   nFallidos(n: number): string {
@@ -644,7 +800,10 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
   }
 
   private ahoraLocal(): string {
-    const d = new Date();
+    return this.horaLocal(new Date());
+  }
+
+  private horaLocal(d: Date): string {
     return `${aIso(d)}T${dos(d.getHours())}:${dos(d.getMinutes())}:${dos(d.getSeconds())}`;
   }
 }

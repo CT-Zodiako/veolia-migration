@@ -1,6 +1,7 @@
 using Veolia.Api.Infrastructure.Data;
 using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Infrastructure.Errors;
+using Veolia.Api.Infrastructure.Http;
 using Veolia.Api.Modules.Auth;
 using Veolia.Api.Modules.Regulator.Aps;
 using Veolia.Api.Modules.Regulator.Costos;
@@ -112,6 +113,11 @@ var app = builder.Build();
 AuthJwtSecret.EnsureConfigured(app.Configuration);
 // F3 (odd/tasks/doble-factor.md T3, S7): the TOTP secrets cannot be encrypted or read without the external key.
 Veolia.Api.Modules.Auth.SegundoFactor.SegundoFactorClave.EnsureConfigured(app.Configuration);
+
+// First, before anything reads the client IP (access log, audit): behind IIS ARR / nginx the remote
+// address is the proxy's; take the client from X-Forwarded-For, but only from a trusted proxy (loopback
+// by default, ForwardedHeaders:KnownProxies / KnownNetworks). Invalid settings stop the API here.
+app.UseForwardedHeaders(ProxiesConfiables.Opciones(app.Configuration));
 
 // Outermost for /api: any exception left by a controller becomes the logged error envelope.
 app.UseGlobalErrorHandling();

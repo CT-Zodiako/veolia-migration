@@ -1,4 +1,4 @@
-import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, ChangeDetectorRef, EventEmitter, Input, OnChanges, Output, SimpleChanges } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { forkJoin, of } from 'rxjs';
@@ -25,7 +25,12 @@ function normalizar(texto: string): string {
   templateUrl: './asignacion-sistema.component.html',
   styleUrls: ['./asignacion-sistema.component.css']
 })
-export class AsignacionSistemaComponent implements OnInit {
+export class AsignacionSistemaComponent implements OnInit, OnChanges {
+  /** User selected in the Gestión de Usuarios screen (any tab); this tab selects it too. */
+  @Input() usuarioId: number | null = null;
+  @Output() usuarioIdChange = new EventEmitter<number>();
+  /** False while the tab is hidden: the shared user is applied (and loaded) only once the tab is opened. */
+  @Input() activa = true;
   usuarios: any[] = [];
   selectedUsuarioId: number | null = null;
   sisuId: number | null = null;
@@ -52,10 +57,15 @@ export class AsignacionSistemaComponent implements OnInit {
     this.loadUsuarios();
   }
 
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['usuarioId'] || changes['activa']) this.aplicarUsuarioCompartido();
+  }
+
   loadUsuarios(): void {
     this.authService.getAllUsers().subscribe({
       next: (usuarios: any[]) => {
         this.usuarios = usuarios;
+        this.aplicarUsuarioCompartido();
         this.cdr.detectChanges();
       },
       error: (err: any) => {
@@ -89,7 +99,17 @@ export class AsignacionSistemaComponent implements OnInit {
   seleccionarUsuario(id: number): void {
     if (this.selectedUsuarioId === id && (this.loading || this.sistemas.length > 0)) return;
     this.selectedUsuarioId = id;
+    this.usuarioIdChange.emit(id);
     this.buscarSistemas();
+  }
+
+  /** Selects the user chosen in another tab and filters the list to it so it stays in view. */
+  private aplicarUsuarioCompartido(): void {
+    if (!this.activa) return;
+    const usuario = this.usuariosLista.find(u => u.id === this.usuarioId);
+    if (!usuario || usuario.id === this.selectedUsuarioId) return;
+    this.busqueda = usuario.correo;
+    this.seleccionarUsuario(usuario.id);
   }
 
   buscarSistemas(): void {

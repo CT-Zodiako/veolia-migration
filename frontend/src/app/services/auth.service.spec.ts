@@ -92,6 +92,73 @@ describe('AuthService superadmin flag', () => {
   });
 });
 
+// odd/tasks/superadmin-multisistema.md T4 (S4): a superadmin picks either the "Control" option (SIST_ID -1,
+// esModoSuperAdmin) or one of their normal systems; the session is in superadmin mode only in the first case.
+describe('AuthService superadmin mode (superadmin-multisistema S4)', () => {
+  const base = `${environment.apiBaseUrl}/api/v1/auth`;
+  const OPCION_SUPERADMIN = { SIST_ID: -1, SIST_NOMBRE: 'Control', esModoSuperAdmin: true };
+
+  function setup() {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    return { service: TestBed.inject(AuthService), backend: TestBed.inject(HttpTestingController) };
+  }
+
+  function login(usuario: object, sistema: object) {
+    localStorage.clear();
+    const ctx = setup();
+    ctx.service.login({ correo: 'ana@veolia.com', pass: 'x', idSistema: (sistema as { SIST_ID: number }).SIST_ID }).subscribe();
+    ctx.backend.expectOne(`${base}/login`).flush({ status: 200, message: 'OK', usuario, auth_token: 'token', sistema });
+    return ctx;
+  }
+
+  afterEach(() => localStorage.clear());
+
+  it('is in superadmin mode after a superadmin logs into the "Control" option', () => {
+    expect(login({ SISU_ID: 9, esSuperAdmin: true }, OPCION_SUPERADMIN).service.isModoSuperAdmin()).toBe(true);
+  });
+
+  it('is not in superadmin mode when a superadmin logs into a normal system', () => {
+    const { service } = login({ SISU_ID: 9, esSuperAdmin: true }, { SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' });
+    expect(service.isSuperAdmin()).toBe(true);
+    expect(service.isModoSuperAdmin()).toBe(false);
+  });
+
+  it('recognises the option by its reserved id when the flag is missing', () => {
+    expect(login({ SISU_ID: 9, esSuperAdmin: true }, { SIST_ID: -1, SIST_NOMBRE: 'Control' }).service.isModoSuperAdmin()).toBe(true);
+  });
+
+  it('reads the mode from the stored session after a reload', () => {
+    localStorage.setItem('usuario', JSON.stringify({ SISU_ID: 9, esSuperAdmin: true }));
+    localStorage.setItem('sistema', JSON.stringify(OPCION_SUPERADMIN));
+    expect(setup().service.isModoSuperAdmin()).toBe(true);
+    TestBed.resetTestingModule();
+    localStorage.setItem('sistema', JSON.stringify({ SIST_ID: 3, SIST_NOMBRE: 'SUI853' }));
+    expect(setup().service.isModoSuperAdmin()).toBe(false);
+  });
+
+  it('follows a system switch into and out of the "Control" option', () => {
+    const { service, backend } = login({ SISU_ID: 9, esSuperAdmin: true }, { SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' });
+    service.switchSistema(-1).subscribe();
+    backend.expectOne(`${base}/switchSistema`).flush({ status: 200, message: 'OK', auth_token: 'token-sa', sistema: OPCION_SUPERADMIN });
+    expect(service.isModoSuperAdmin()).toBe(true);
+    service.switchSistema(1).subscribe();
+    backend.expectOne(`${base}/switchSistema`).flush({ status: 200, message: 'OK', auth_token: 'token-n', sistema: { SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' } });
+    expect(service.isModoSuperAdmin()).toBe(false);
+  });
+
+  // T4b (L16) kept: a superadmin who revokes their own profile leaves superadmin mode at once.
+  it('leaves superadmin mode when the session drops the superadmin flag', () => {
+    const { service } = login({ SISU_ID: 9, esSuperAdmin: true }, OPCION_SUPERADMIN);
+    service.quitarSuperAdminDeSesion();
+    expect(service.isModoSuperAdmin()).toBe(false);
+  });
+
+  it('is not in superadmin mode without a session', () => {
+    localStorage.clear();
+    expect(setup().service.isModoSuperAdmin()).toBe(false);
+  });
+});
+
 // odd/tasks/doble-factor.md T6 over the T4 contract (L14): validate-credentials answers {sistemas, segundoFactor}
 // and POST login carries the second-factor proof; its 401 SEGUNDO_FACTOR_REQUERIDO reaches the login screen with
 // the body (no toast, no session end) so the screen shows the server message.
@@ -137,6 +204,50 @@ describe('AuthService second-factor login contract', () => {
     service.validateCredentials('ana@veolia.com', 'x').subscribe(v => (r = v));
     backend.expectOne(`${base}/validate-credentials`).flush([{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }]);
     expect(r).toEqual({ sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }], segundoFactor: null });
+  });
+
+  // odd/tasks/doble-factor-por-usuario.md T4a (S6, T2 contract L6): a user without second factor gets a proof
+  // minted by the server after the password check. Review R2-004 (T4b): only the token is handed to the screen; its
+  // expiry is enforced by the server, so expiraEnSegundos is neither required nor passed on.
+  it('returns the server-minted proof when the user has no second factor (requerido: false)', () => {
+    const { service, backend } = setupConInterceptor();
+    for (const segundoFactor of [
+      { requerido: false, segundoFactorToken: 'prueba-servidor', expiraEnSegundos: 300 },
+      { requerido: false, segundoFactorToken: 'prueba-servidor' }
+    ]) {
+      let r: unknown;
+      service.validateCredentials('ana@veolia.com', 'x').subscribe(v => (r = v));
+      backend.expectOne(`${base}/validate-credentials`).flush({ sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }], segundoFactor });
+      expect(r).toStrictEqual({
+        sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }],
+        segundoFactor: { requerido: false, segundoFactorToken: 'prueba-servidor' }
+      });
+    }
+  });
+
+  it('keeps the pending step of a user with second factor (requerido: true) unchanged', () => {
+    const { service, backend } = setupConInterceptor();
+    let r: unknown;
+    service.validateCredentials('ana@veolia.com', 'x').subscribe(v => (r = v));
+    const paso = { requerido: true, token: 'paso', estado: 'SIN_ENROLAR', requiereEnrolamiento: true, expiraEnSegundos: 300 };
+    backend.expectOne(`${base}/validate-credentials`).flush({ sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }], segundoFactor: paso });
+    expect(r).toEqual({ sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }], segundoFactor: paso });
+  });
+
+  it('reports a missing or invalid second factor as null (no proof, or an object without segundoFactor)', () => {
+    const respuestas = [
+      { sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }] },
+      { sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }], segundoFactor: { requerido: false, expiraEnSegundos: 300 } },
+      { sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }], segundoFactor: { requerido: false, segundoFactorToken: '', expiraEnSegundos: 300 } },
+      { sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }], segundoFactor: { requerido: true, segundoFactorToken: 'prueba', expiraEnSegundos: 300 } }
+    ];
+    const { service, backend } = setupConInterceptor();
+    for (const respuesta of respuestas) {
+      let r: unknown;
+      service.validateCredentials('ana@veolia.com', 'x').subscribe(v => (r = v));
+      backend.expectOne(`${base}/validate-credentials`).flush(respuesta);
+      expect(r).toEqual({ sistemas: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }], segundoFactor: null });
+    }
   });
 
   it('sends the proof in POST login', () => {
@@ -224,6 +335,56 @@ describe('AuthService session hooks for the presence heartbeat', () => {
     expect(req.request.headers.get('x-access-token')).toBe('tok');
     req.flush({});
     expect(state.isAuthenticated()).toBe(false);
+    backend.verify();
+  });
+});
+
+// odd/tasks/roles-prevalecen.md T2 (S5): uptUserMenu answers 409 { message } when a role of the user prevails in that
+// system; the Permisos screen needs the status and the server message (no global toast) to reload roles and
+// permissions. Every other error keeps the global behavior (toast, Error with the message).
+describe('AuthService uptUserMenu rejection (roles-prevalecen S5)', () => {
+  const url = `${environment.apiBaseUrl}/api/v1/auth/uptUserMenu`;
+  const MENSAJE = 'Este usuario tiene un rol asignado: sus permisos los define el rol. Retire el rol para editar los permisos individuales.';
+
+  function setupConInterceptor() {
+    localStorage.clear();
+    const notification = { error: vi.fn(), success: vi.fn(), warn: vi.fn() };
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        provideHttpClient(withInterceptors([httpErrorInterceptor])),
+        provideHttpClientTesting(),
+        { provide: NotificationService, useValue: notification }
+      ]
+    });
+    return { service: TestBed.inject(AuthService), backend: TestBed.inject(HttpTestingController), notification };
+  }
+
+  afterEach(() => localStorage.clear());
+
+  it('passes a 409 to the screen with its status and server message, without the global toast', () => {
+    const { service, backend, notification } = setupConInterceptor();
+    let error: unknown;
+    service.uptUserMenu(7, [201], 1).subscribe({ error: (e) => (error = e) });
+    const req = backend.expectOne(url);
+    expect(req.request.body).toEqual({ id: 7, options: [201], sistema: 1 });
+    req.flush({ message: MENSAJE }, { status: 409, statusText: 'Conflict' });
+
+    expect(error).toBeInstanceOf(HttpErrorResponse);
+    expect((error as HttpErrorResponse).status).toBe(409);
+    expect((error as HttpErrorResponse).error).toEqual({ message: MENSAJE });
+    expect(notification.error).not.toHaveBeenCalled();
+    backend.verify();
+  });
+
+  it('keeps the global toast for any other error', () => {
+    const { service, backend, notification } = setupConInterceptor();
+    let error: unknown;
+    service.uptUserMenu(7, [201], 1).subscribe({ error: (e) => (error = e) });
+    backend.expectOne(url).flush({ message: 'Fallo' }, { status: 500, statusText: 'Server Error' });
+
+    expect(notification.error).toHaveBeenCalledWith('Fallo');
+    expect((error as Error).message).toBe('Fallo');
     backend.verify();
   });
 });

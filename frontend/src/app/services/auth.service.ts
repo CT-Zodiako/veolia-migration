@@ -14,10 +14,24 @@ export interface LoginRequest {
   segundoFactorToken?: string;
 }
 
-/** validate-credentials (T4): the systems plus the pending second-factor step; null when the API sent none. */
+/**
+ * odd/tasks/doble-factor-por-usuario.md T2/T4a (S6): second factor off for the user; the server minted this
+ * single-use proof after checking the password, and it goes straight to POST login. Only the token is required and
+ * kept: the server enforces its expiry, so the screen never reads the `expiraEnSegundos` the API also sends.
+ */
+export interface SinSegundoFactor {
+  requerido: false;
+  segundoFactorToken: string;
+}
+
+/**
+ * validate-credentials (T4): the systems plus the pending second-factor step (or the proof when it is off).
+ * `segundoFactor` is null when the API sent none or sent one that cannot be used (a step without its token, or
+ * `requerido: false` without a proof); the login screen then refuses to continue.
+ */
 export interface ValidacionCredenciales {
   sistemas: Sistema[];
-  segundoFactor: PasoSegundoFactor | null;
+  segundoFactor: (PasoSegundoFactor & { requerido?: true }) | SinSegundoFactor | null;
 }
 
 export interface LoginResponse {
@@ -31,6 +45,16 @@ export interface LoginResponse {
 export interface Sistema {
   SIST_ID: number;
   SIST_NOMBRE: string;
+  /** odd/tasks/superadmin-multisistema.md T1 (S4): only on the "Control" option (active superadmins). */
+  esModoSuperAdmin?: boolean;
+}
+
+/** odd/tasks/superadmin-multisistema.md T1 (S4): reserved SIST_ID of the "Control" option. */
+export const ID_SISTEMA_SUPERADMIN = -1;
+
+/** S4: the "Control" option (as listed by the API or stored as the session system). */
+export function esOpcionSuperAdmin(sistema: { SIST_ID?: number; esModoSuperAdmin?: boolean } | null | undefined): boolean {
+  return sistema?.esModoSuperAdmin === true || sistema?.SIST_ID === ID_SISTEMA_SUPERADMIN;
 }
 
 export interface Usuario {
@@ -103,6 +127,24 @@ export class AuthService {
     }
   }
 
+  /**
+   * odd/tasks/superadmin-multisistema.md T4 (S4): the session works in the "Control" option, the only
+   * mode where the superadmin view is exclusive; in a normal system a superadmin navigates like any user. Read from
+   * the session system (AuthState, else the stored one, so it survives a reload). It also needs the superadmin flag,
+   * so an own profile revocation (T4b, L16) leaves the mode at once. Only a UI gate: the token carries the mode.
+   */
+  isModoSuperAdmin(): boolean {
+    if (!this.isSuperAdmin()) return false;
+    if (this.authState.sistema()) return esOpcionSuperAdmin(this.authState.sistema());
+
+    try {
+      const sistemaStr = localStorage.getItem('sistema');
+      return sistemaStr ? esOpcionSuperAdmin(JSON.parse(sistemaStr) as Sistema | null) : false;
+    } catch {
+      return false;
+    }
+  }
+
   /** T4b (L16): emits when the session profile changes without a new login (own superadmin revocation). */
   readonly perfilSesionCambiado$ = new Subject<void>();
 
@@ -151,13 +193,18 @@ export class AuthService {
   }
 
   validateCredentials(correo: string, pass: string): Observable<ValidacionCredenciales> {
-    type Respuesta = Sistema[] | { sistemas?: Sistema[]; data?: Sistema[]; segundoFactor?: PasoSegundoFactor | null };
+    type Paso = Partial<PasoSegundoFactor> & { requerido?: boolean; segundoFactorToken?: string };
+    type Respuesta = Sistema[] | { sistemas?: Sistema[]; data?: Sistema[]; segundoFactor?: Paso | null };
     return this.http.post<Respuesta>(`${this.baseUrl}/validate-credentials`, { correo, pass }).pipe(
       map(response => {
         if (Array.isArray(response)) return { sistemas: response, segundoFactor: null };
         const sistemas = Array.isArray(response?.sistemas) ? response.sistemas : (Array.isArray(response?.data) ? response.data : []);
         const paso = response?.segundoFactor;
-        return { sistemas, segundoFactor: paso && typeof paso.token === 'string' && paso.token ? paso : null };
+        if (paso?.requerido === false) {
+          const segundoFactorToken = paso.segundoFactorToken;
+          return { sistemas, segundoFactor: typeof segundoFactorToken === 'string' && segundoFactorToken ? { requerido: false, segundoFactorToken } : null };
+        }
+        return { sistemas, segundoFactor: paso && typeof paso.token === 'string' && paso.token ? paso as PasoSegundoFactor & { requerido?: true } : null };
       })
     );
   }
@@ -279,8 +326,11 @@ export class AuthService {
     return this.http.post<number[]>(`${this.baseUrl}/getMenuByUser`, { idSistema, sisuId });
   }
 
+  // roles-prevalecen S5: a 409 (a role of the user prevails in `sistema`) reaches the Permisos screen with its status
+  // and server message, without the global toast; other errors keep the global behavior.
   uptUserMenu(id: number, options: number[], sistema: number): Observable<any> {
-    return this.http.post(`${this.baseUrl}/uptUserMenu`, { id, options, sistema }, { headers: this.getHeaders() });
+    const context = new HttpContext().set(EXPECTED_ERROR_STATUSES, [409]);
+    return this.http.post(`${this.baseUrl}/uptUserMenu`, { id, options, sistema }, { headers: this.getHeaders(), context });
   }
 
   getMenuUserOptions(id: number): Observable<number[]> {

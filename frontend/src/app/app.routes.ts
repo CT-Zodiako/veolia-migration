@@ -69,8 +69,8 @@ export const routes: Routes = [
     path: '',
     component: LayoutComponent,
     canActivate: [AuthGuard],
-    // odd/tasks/seguridad.md T8 (S6): a superadmin only opens the Superadministrador section (and the own
-    // password change); any other child URL redirects to /panel.
+    // odd/tasks/seguridad.md T8 (S6), by mode since superadmin-multisistema S4: in superadmin mode only the
+    // Superadministrador section (and the own password change) opens; any other child URL redirects to /panel.
     canActivateChild: [SuperAdminExclusivoGuard],
     children: [
       { path: '', component: DashboardComponent },

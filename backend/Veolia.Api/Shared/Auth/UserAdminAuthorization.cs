@@ -5,9 +5,10 @@ namespace Veolia.Api.Infrastructure.Auth;
 
 /// <summary>
 /// User administration is reserved to callers holding menu 204 "Usuarios" of system 1
-/// (VEO-Regulator) in their effective permissions (S10): a direct permission in AUGE_USUAMENU or
-/// an item of one of their ACTIVE roles (F1 RF-F1-8, odd/tasks/roles.md S2). The permission is read
-/// with the same query as getUserMenu, whatever system the caller is currently logged into.
+/// (VEO-Regulator) in their effective permissions (S10): an option of their ACTIVE roles when they have
+/// any active role, otherwise a direct permission in AUGE_USUAMENU (odd/tasks/roles-prevalecen.md S3, S4,
+/// S6: an active role without menu 204, of whatever system, removes it). The permission is read with the same query
+/// as getUserMenu, whatever system the caller is currently logged into.
 /// The roles API (RF-F1-10) uses this same check.
 /// Controllers call this before touching the repository; a non-null result is the rejection
 /// to return as is.

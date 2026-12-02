@@ -1,5 +1,5 @@
 <div class="usuarios-container">
-  <p-tabs value="usuarios">
+  <p-tabs [(value)]="pestanaActiva">
     <p-tablist>
       <p-tab value="usuarios"><i class="pi pi-users"></i> Usuarios</p-tab>
       <p-tab value="aps"><i class="pi pi-map-marker"></i> APS</p-tab>
@@ -27,7 +27,11 @@
             [rows]="pageSize"
             [rowsPerPageOptions]="rowsPerPageOptions"
             sortField="SISU_APELLIDO"
-            [sortOrder]="1">
+            [sortOrder]="1"
+            selectionMode="single"
+            [metaKeySelection]="true"
+            [selection]="usuarioActual"
+            (onRowSelect)="seleccionarUsuarioActual($event.data)">
             <ng-template pTemplate="header">
               <tr>
                 <th class="col-id">ID</th>
@@ -74,7 +78,8 @@
               </tr>
             </ng-template>
             <ng-template pTemplate="body" let-usuario>
-              <tr>
+              <!-- Clicking a row (or opening it to edit) selects the user in the APS, Sistemas and Permisos tabs too. -->
+              <tr [pSelectableRow]="usuario">
                 <td class="celda-id">{{ usuario.SISU_ID }}</td>
                 <td>{{ usuario.SISU_APELLIDO }}</td>
                 <td>{{ usuario.SISU_NOMBRE }}</td>
@@ -141,7 +146,7 @@
                       </span>
                     </ng-container>
                     <ng-template #soloSuperAdmin>
-                      <i class="pi pi-lock protegido" pTooltip="Solo un superadministrador puede modificar este usuario"></i>
+                      <i class="pi pi-lock protegido" pTooltip="Esta cuenta es de superadministrador: se gestiona desde Superadministradores, en el modo Control. Desde Usuarios solo se le pueden asignar sistemas, menús y roles."></i>
                     </ng-template>
                   </div>
                 </td>
@@ -174,6 +179,7 @@
 
             <div *ngIf="error" class="error-message">{{ error }}</div>
             <div *ngIf="success" class="success-message">{{ success }}</div>
+            <div *ngIf="cargandoUsuario" class="cargando-usuario" role="status"><i class="pi pi-spin pi-spinner"></i> Actualizando datos del usuario…</div>
 
             <form (ngSubmit)="saveUsuario()">
               <div *ngIf="isEditing && selectedUsuario?.SISU_ID" class="form-group">
@@ -221,22 +227,22 @@
                 ></p-select>
               </div>
 
-              <p-button type="submit" label="{{ loading ? 'Guardando...' : 'Guardar' }}" [loading]="loading" styleClass="w-full"></p-button>
+              <p-button type="submit" label="{{ loading ? 'Guardando...' : 'Guardar' }}" [loading]="loading" [disabled]="cargandoUsuario" styleClass="w-full"></p-button>
             </form>
           </div>
         </div>
       </p-tabpanel>
 
       <p-tabpanel value="aps">
-        <app-apsx-usuario></app-apsx-usuario>
+        <app-apsx-usuario [(usuarioId)]="usuarioActualId" [activa]="pestanaActiva === 'aps'"></app-apsx-usuario>
       </p-tabpanel>
 
       <p-tabpanel value="sistemas">
-        <app-asignacion-sistema></app-asignacion-sistema>
+        <app-asignacion-sistema [(usuarioId)]="usuarioActualId" [activa]="pestanaActiva === 'sistemas'"></app-asignacion-sistema>
       </p-tabpanel>
 
       <p-tabpanel value="permisos">
-        <app-permisos (rolesCambiados)="alCambiarRoles($event.sisuId, $event.roles)"></app-permisos>
+        <app-permisos [(usuarioId)]="usuarioActualId" [activa]="pestanaActiva === 'permisos'" (rolesCambiados)="alCambiarRoles($event.sisuId, $event.roles)"></app-permisos>
       </p-tabpanel>
     </p-tabpanels>
   </p-tabs>

@@ -186,6 +186,102 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         Assert.Equal("ok@veolia.com", registro.Correo);
     }
 
+    // ---------- Client IP behind a reverse proxy (IIS ARR / nginx add X-Forwarded-For) ----------
+
+    // A trusted local proxy (default: loopback only) forwards the client IP: the event records it, not the
+    // proxy. ARR appends the client it saw (with port) to whatever the client sent, so only the last entry
+    // counts (ForwardLimit 1): a client-sent value in front of it is ignored.
+    [Theory]
+    [InlineData("127.0.0.1", "203.0.113.7", "203.0.113.7")]
+    [InlineData("::1", "203.0.113.7", "203.0.113.7")]
+    [InlineData("::ffff:127.0.0.1", "203.0.113.7", "203.0.113.7")]
+    [InlineData("::1", "1.2.3.4, 203.0.113.7:51234", "203.0.113.7")]
+    [InlineData("127.0.0.1", "::ffff:203.0.113.8", "203.0.113.8")]
+    public async Task Events_FromTrustedLoopbackProxy_RecordForwardedClientIp(string proxyIp, string forwardedFor, string expectedIp)
+    {
+        var (client, log, _) = Build(ip: proxyIp);
+
+        await PostAsync(client, "/api/v1/auth/login", new { correo = "clave@veolia.com", pass = Pass, idSistema = 1 }, forwardedFor: forwardedFor);
+
+        Assert.Equal(expectedIp, Assert.Single(log.Registros).Ip);
+    }
+
+    // Anyone else can write X-Forwarded-For: from a non-trusted address it is ignored (no spoofing).
+    [Fact]
+    public async Task Events_FromUntrustedAddress_IgnoreForwardedFor()
+    {
+        var (client, log, _) = Build();
+
+        await PostAsync(client, "/api/v1/auth/login", new { correo = "clave@veolia.com", pass = Pass, idSistema = 1 }, forwardedFor: "203.0.113.7");
+
+        Assert.Equal(ClientIp, Assert.Single(log.Registros).Ip);
+    }
+
+    // A load balancer or the docker network is added through ForwardedHeaders:KnownProxies / KnownNetworks.
+    [Theory]
+    [InlineData("ForwardedHeaders:KnownProxies:0", "10.1.2.3", "10.1.2.3")]
+    [InlineData("ForwardedHeaders:KnownNetworks:0", "172.16.0.0/12", "172.18.0.5")]
+    public async Task Events_FromConfiguredProxy_RecordForwardedClientIp(string key, string value, string proxyIp)
+    {
+        var (client, log, _) = Build(ip: proxyIp, settings: new() { [key] = value });
+
+        await PostAsync(client, "/api/v1/auth/login", new { correo = "clave@veolia.com", pass = Pass, idSistema = 1 }, forwardedFor: "203.0.113.7");
+
+        Assert.Equal("203.0.113.7", Assert.Single(log.Registros).Ip);
+    }
+
+    // Configuring a proxy keeps the loopback default and still ignores everyone else.
+    [Fact]
+    public async Task Events_ConfiguredProxy_KeepsLoopback_AndIgnoresOthers()
+    {
+        var settings = new Dictionary<string, string?> { ["ForwardedHeaders:KnownProxies:0"] = "10.9.9.9" };
+        var (loopback, loopbackLog, _) = Build(ip: "127.0.0.1", settings: settings);
+        var (other, otherLog, _) = Build(settings: settings);
+
+        await PostAsync(loopback, "/api/v1/auth/login", new { correo = "clave@veolia.com", pass = Pass, idSistema = 1 }, forwardedFor: "203.0.113.7");
+        await PostAsync(other, "/api/v1/auth/login", new { correo = "clave@veolia.com", pass = Pass, idSistema = 1 }, forwardedFor: "203.0.113.7");
+
+        Assert.Equal("203.0.113.7", Assert.Single(loopbackLog.Registros).Ip);
+        Assert.Equal(ClientIp, Assert.Single(otherLog.Registros).Ip);
+    }
+
+    // Two hops (load balancer -> ARR on the same server -> API): X-Forwarded-For is walked from the right
+    // through every trusted proxy and stops at the first untrusted address. Without the balancer configured
+    // its address is the client; client-sent entries to the left of the first untrusted one never win.
+    [Theory]
+    [InlineData("10.0.0.5", "1.2.3.4, 203.0.113.7, 10.0.0.5", "203.0.113.7")]
+    [InlineData(null, "1.2.3.4, 203.0.113.7, 10.0.0.5", "10.0.0.5")]
+    [InlineData("10.0.0.5", "10.0.0.5, 203.0.113.7, 10.0.0.5", "203.0.113.7")]
+    [InlineData(null, "10.0.0.5, 127.0.0.1, 203.0.113.7", "203.0.113.7")]
+    public async Task Events_ThroughBalancerAndLoopbackProxy_RecordFirstUntrustedAddress(string? balancer, string forwardedFor, string expectedIp)
+    {
+        var settings = balancer is null ? null : new Dictionary<string, string?> { ["ForwardedHeaders:KnownProxies:0"] = balancer };
+        var (client, log, _) = Build(ip: "::1", settings: settings);
+
+        await PostAsync(client, "/api/v1/auth/login", new { correo = "clave@veolia.com", pass = Pass, idSistema = 1 }, forwardedFor: forwardedFor);
+
+        Assert.Equal(expectedIp, Assert.Single(log.Registros).Ip);
+    }
+
+    // A misspelt proxy would silently log the proxy address again: the API refuses to start instead.
+    // A single value without __0 (env var ForwardedHeaders__KnownProxies) is not a list and would be ignored.
+    [Theory]
+    [InlineData("ForwardedHeaders:KnownProxies:0", "10.1.2", "ForwardedHeaders:KnownProxies contains an invalid IP address: '10.1.2'.")]
+    [InlineData("ForwardedHeaders:KnownNetworks:0", "172.16.0.0", "ForwardedHeaders:KnownNetworks contains an invalid network (expected CIDR such as 10.0.0.0/8): '172.16.0.0'.")]
+    [InlineData("ForwardedHeaders:KnownProxies", "10.0.0.5", "ForwardedHeaders:KnownProxies must be a list: set ForwardedHeaders__KnownProxies__0, __1, ... (one value each), not ForwardedHeaders__KnownProxies.")]
+    [InlineData("ForwardedHeaders:KnownNetworks", "10.0.0.0/8", "ForwardedHeaders:KnownNetworks must be a list: set ForwardedHeaders__KnownNetworks__0, __1, ... (one value each), not ForwardedHeaders__KnownNetworks.")]
+    public void Startup_InvalidTrustedProxySetting_Fails(string key, string value, string message)
+    {
+        var error = Assert.ThrowsAny<Exception>(() => Build(settings: new() { [key] = value }));
+        var mensajes = new List<string>();
+        for (Exception? e = error; e is not null; e = e.InnerException)
+        {
+            mensajes.Add(e.Message);
+        }
+
+        Assert.Contains(message, mensajes);
+    }
+
     // ---------- RF-F4-10: a failed write never blocks or changes login/logout ----------
 
     [Fact]
@@ -239,7 +335,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
     {
         var client = factory.CreateClient();
 
-        var response = await GetAsync(client, "/api/v1/auth/logsAcceso", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await GetAsync(client, "/api/v1/auth/logsAcceso", TestJwt.BuildModoSuperAdmin());
         var body = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -265,6 +361,8 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
     [InlineData("/api/v1/auth/logsAcceso", TestJwt.NonAdminSisuId)]
     [InlineData("/api/v1/auth/logsAcceso/exportar", TestJwt.AdminSisuId)]
     [InlineData("/api/v1/auth/logsAcceso/exportar", TestJwt.NonAdminSisuId)]
+    [InlineData("/api/v1/auth/logsAcceso/resumen", TestJwt.AdminSisuId)]
+    [InlineData("/api/v1/auth/logsAcceso/resumen", TestJwt.NonAdminSisuId)]
     public async Task QueryAndExport_NonSuperAdmin_Returns403_AndNeverReadsTheLog(string url, long sisuId)
     {
         var client = factory.CreateClient();
@@ -282,6 +380,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
     [Theory]
     [InlineData("/api/v1/auth/logsAcceso")]
     [InlineData("/api/v1/auth/logsAcceso/exportar")]
+    [InlineData("/api/v1/auth/logsAcceso/resumen")]
     public async Task QueryAndExport_WithoutOrWithBadToken_AreRejected(string url)
     {
         var client = factory.CreateClient();
@@ -306,7 +405,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
 
         var response = await GetAsync(client,
             "/api/v1/auth/logsAcceso?desde=2026-11-01&hasta=2026-11-20&usuario=%20Ana@Veolia.com%20&resultado=fallido&pagina=3&tamanoPagina=20",
-            TestJwt.Build(TestJwt.SuperAdminSisuId));
+            TestJwt.BuildModoSuperAdmin());
         var body = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -322,7 +421,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         var log = new StubLogAccesoRepository();
         var (client, _, _) = Build(log);
 
-        await GetAsync(client, "/api/v1/auth/logsAcceso?usuario=%20%20", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        await GetAsync(client, "/api/v1/auth/logsAcceso?usuario=%20%20", TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal((new LogAccesoFiltro(null, null, null, null), 1, 10), Assert.Single(log.Consultas));
     }
@@ -343,7 +442,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         var log = new StubLogAccesoRepository();
         var (client, _, _) = Build(log);
 
-        var response = await GetAsync(client, "/api/v1/auth/logsAcceso?" + query, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await GetAsync(client, "/api/v1/auth/logsAcceso?" + query, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(message, (await ReadJsonAsync(response)).GetProperty("message").GetString());
@@ -360,7 +459,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
 
         var response = await GetAsync(client,
             "/api/v1/auth/logsAcceso?desde=2026-11-20&hasta=2026-11-26&horaDesde=8&horaHasta=17&sistema=2&tipoUsuario=SUPERADMIN&evento=logout&ip=%2010.0%20&sisuId=202&orden=usuario",
-            TestJwt.Build(TestJwt.SuperAdminSisuId));
+            TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var (filtro, pagina, tamano) = Assert.Single(log.Consultas);
@@ -381,7 +480,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         var log = new StubLogAccesoRepository();
         var (client, _, _) = Build(log);
 
-        await GetAsync(client, "/api/v1/auth/logsAcceso?" + query, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        await GetAsync(client, "/api/v1/auth/logsAcceso?" + query, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(new LogAccesoFiltro(null, null, null, null, Orden: orden, Ascendente: ascendente), Assert.Single(log.Consultas).Filtro);
     }
@@ -401,9 +500,9 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         var log = new StubLogAccesoRepository();
         var (client, _, _) = Build(log);
 
-        foreach (var url in new[] { "/api/v1/auth/logsAcceso?", "/api/v1/auth/logsAcceso/exportar?" })
+        foreach (var url in new[] { "/api/v1/auth/logsAcceso?", "/api/v1/auth/logsAcceso/exportar?", "/api/v1/auth/logsAcceso/resumen?" })
         {
-            var response = await GetAsync(client, url + query, TestJwt.Build(TestJwt.SuperAdminSisuId));
+            var response = await GetAsync(client, url + query, TestJwt.BuildModoSuperAdmin());
 
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
             Assert.Equal(message, (await ReadJsonAsync(response)).GetProperty("message").GetString());
@@ -418,10 +517,60 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         var log = new StubLogAccesoRepository();
         var (client, _, _) = Build(log);
 
-        await GetAsync(client, "/api/v1/auth/logsAcceso/exportar?sistema=3&tipoUsuario=normal&horaDesde=7", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        await GetAsync(client, "/api/v1/auth/logsAcceso/exportar?sistema=3&tipoUsuario=normal&horaDesde=7", TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(new LogAccesoFiltro(null, null, null, null, HoraDesde: 7, HoraHasta: 23, Sistema: 3, TipoUsuario: TiposUsuario.Normal),
             Assert.Single(log.Exportaciones).Filtro);
+    }
+
+    // ---------- KPI cards (GET logsAcceso/resumen) ----------
+
+    // The cards summarize exactly what the list shows: the same query string gives the repository the same filter.
+    [Fact]
+    public async Task Resumen_SuperAdmin_ReturnsTheKpis_OfTheListFilter()
+    {
+        var log = new StubLogAccesoRepository { Resumen = new LogAccesoResumen(120, 80, 25, 2, 31, 17) };
+        var (client, _, _) = Build(log);
+        const string query = "?desde=2026-11-20&hasta=2026-11-26&usuario=%20Ana%20&resultado=fallido&horaDesde=8&horaHasta=17&sistema=2"
+            + "&tipoUsuario=SUPERADMIN&evento=logout&ip=%2010.0%20&sisuId=202&orden=usuario";
+
+        await GetAsync(client, "/api/v1/auth/logsAcceso" + query, TestJwt.BuildModoSuperAdmin());
+        var response = await GetAsync(client, "/api/v1/auth/logsAcceso/resumen" + query, TestJwt.BuildModoSuperAdmin());
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("{\"total\":120,\"ingresosExitosos\":80,\"fallidos\":25,\"bloqueos\":2,\"usuarios\":31,\"ips\":17}",
+            await response.Content.ReadAsStringAsync());
+        Assert.Equal(Assert.Single(log.Consultas).Filtro, Assert.Single(log.Resumenes));
+        Assert.Equal(["Consultar", "Resumir"], log.Calls.ToArray());
+    }
+
+    [Fact]
+    public async Task Resumen_WithoutFilters_SummarizesTheWholeLog()
+    {
+        var log = new StubLogAccesoRepository();
+        var (client, _, _) = Build(log);
+
+        var response = await GetAsync(client, "/api/v1/auth/logsAcceso/resumen", TestJwt.BuildModoSuperAdmin());
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(new LogAccesoFiltro(null, null, null, null), Assert.Single(log.Resumenes));
+    }
+
+    [Theory]
+    [InlineData("desde=2026-13-01", "Las fechas deben tener el formato AAAA-MM-DD")]
+    [InlineData("desde=2026-11-21&hasta=2026-11-20", "La fecha desde no puede ser posterior a la fecha hasta")]
+    [InlineData("hasta=9999-12-31", "La fecha hasta está fuera del rango permitido")]
+    [InlineData("resultado=OTRO", "El resultado debe ser EXITOSO o FALLIDO")]
+    public async Task Resumen_InvalidFilters_Return400_AndNeverReadTheLog(string query, string message)
+    {
+        var log = new StubLogAccesoRepository();
+        var (client, _, _) = Build(log);
+
+        var response = await GetAsync(client, "/api/v1/auth/logsAcceso/resumen?" + query, TestJwt.BuildModoSuperAdmin());
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(message, (await ReadJsonAsync(response)).GetProperty("message").GetString());
+        Assert.Empty(log.Calls);
     }
 
     // ---------- Export (RF-F4-8) ----------
@@ -433,7 +582,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         var (client, _, _) = Build(log);
 
         var response = await GetAsync(client, "/api/v1/auth/logsAcceso/exportar?desde=2026-11-01&resultado=FALLIDO&usuario=ana",
-            TestJwt.Build(TestJwt.SuperAdminSisuId));
+            TestJwt.BuildModoSuperAdmin());
         var bytes = await response.Content.ReadAsByteArrayAsync();
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -443,9 +592,9 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes[..3]);
         var lines = Encoding.UTF8.GetString(bytes[3..]).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal([
-            "\"Fecha-hora\";\"Evento\";\"Resultado\";\"Motivo\";\"Usuario / correo\";\"SISU_ID\";\"Superadministrador\";\"Sistema\";\"IP\";\"User-agent\"",
-            "\"2026-11-20 09:30:05\";\"LOGIN\";\"FALLIDO\";\"Contraseña incorrecta\";\"'=HYPERLINK(\"\"x\"\")\";\"202\";\"No\";\"1\";\"10.0.0.7\";\"Mozilla/5.0; \"\"test\"\"\"",
-            "\"2026-11-20 09:00:00\";\"LOGIN\";\"EXITOSO\";\"\";\"superadmin@veolia.com\";\"303\";\"Sí\";\"1\";\"10.0.0.8\";\"Firefox\""
+            "\"Fecha-hora\";\"Evento\";\"Resultado\";\"Motivo\";\"Usuario / correo\";\"SISU_ID\";\"Superadministrador\";\"Sistema\";\"IP\"",
+            "\"2026-11-20 09:30:05\";\"LOGIN\";\"FALLIDO\";\"Contraseña incorrecta\";\"'=HYPERLINK(\"\"x\"\")\";\"202\";\"No\";\"1\";\"10.0.0.7\"",
+            "\"2026-11-20 09:00:00\";\"LOGIN\";\"EXITOSO\";\"\";\"superadmin@veolia.com\";\"303\";\"Sí\";\"1\";\"10.0.0.8\""
         ], lines);
         var (filtro, max) = Assert.Single(log.Exportaciones);
         Assert.Equal(new LogAccesoFiltro(new DateTime(2026, 11, 1), null, "ana", "FALLIDO"), filtro);
@@ -459,7 +608,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         var log = new StubLogAccesoRepository { Filas = Enumerable.Repeat(fila, 10001).ToList() };
         var (client, _, _) = Build(log);
 
-        var response = await GetAsync(client, "/api/v1/auth/logsAcceso/exportar", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await GetAsync(client, "/api/v1/auth/logsAcceso/exportar", TestJwt.BuildModoSuperAdmin());
         var text = Encoding.UTF8.GetString((await response.Content.ReadAsByteArrayAsync())[3..]);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -473,7 +622,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         var log = new StubLogAccesoRepository();
         var (client, _, _) = Build(log);
 
-        var response = await GetAsync(client, "/api/v1/auth/logsAcceso/exportar?resultado=X", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await GetAsync(client, "/api/v1/auth/logsAcceso/exportar?resultado=X", TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Empty(log.Calls);
@@ -485,7 +634,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         var log = new StubLogAccesoRepository();
         var (client, _, _) = Build(log);
 
-        var response = await GetAsync(client, "/api/v1/auth/logsAcceso/exportar?hasta=9999-12-31", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await GetAsync(client, "/api/v1/auth/logsAcceso/exportar?hasta=9999-12-31", TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("La fecha hasta está fuera del rango permitido", (await ReadJsonAsync(response)).GetProperty("message").GetString());
@@ -529,9 +678,9 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
             .Where(e => e.RoutePattern.RawText?.Contains("logsAcceso", StringComparison.OrdinalIgnoreCase) == true)
             .ToList();
 
-        Assert.Equal(2, endpoints.Count);
+        Assert.Equal(3, endpoints.Count);
         Assert.All(endpoints, e => Assert.Equal(["GET"], e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods));
-        Assert.Equal(["ConsultarAsync", "ExportarAsync", "InsertarAsync"],
+        Assert.Equal(["ConsultarAsync", "ExportarAsync", "InsertarAsync", "ResumirAsync"],
             typeof(ILogAccesoRepository).GetMethods().Select(m => m.Name).Order().ToArray());
     }
 
@@ -548,14 +697,14 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
         {
             Content = new StringContent("{}", Encoding.UTF8, "application/json")
         };
-        request.Headers.Add("x-access-token", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        request.Headers.Add("x-access-token", TestJwt.BuildModoSuperAdmin());
 
         var response = await client.SendAsync(request);
         using var root = new HttpRequestMessage(new HttpMethod(method), "/api/v1/auth/logsAcceso")
         {
             Content = new StringContent("{}", Encoding.UTF8, "application/json")
         };
-        root.Headers.Add("x-access-token", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        root.Headers.Add("x-access-token", TestJwt.BuildModoSuperAdmin());
         var rootResponse = await client.SendAsync(root);
 
         Assert.Contains(response.StatusCode, new[] { HttpStatusCode.NotFound, HttpStatusCode.MethodNotAllowed });
@@ -566,13 +715,19 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
     // ---------- helpers ----------
 
     private (HttpClient Client, StubLogAccesoRepository Log, CapturingLoggerProvider Logs) Build(
-        ILogAccesoRepository? logRepository = null, string ip = ClientIp, ILoginRepository? loginRepository = null, TimeSpan? budget = null)
+        ILogAccesoRepository? logRepository = null, string ip = ClientIp, ILoginRepository? loginRepository = null, TimeSpan? budget = null,
+        Dictionary<string, string?>? settings = null)
     {
         var stub = logRepository as StubLogAccesoRepository ?? new StubLogAccesoRepository();
         var repository = logRepository ?? stub;
         var logs = new CapturingLoggerProvider();
         var app = factory.WithWebHostBuilder(builder =>
         {
+            foreach (var (key, value) in settings ?? [])
+            {
+                builder.UseSetting(key, value);
+            }
+
             builder.ConfigureLogging(logging => logging.AddProvider(logs));
             builder.ConfigureServices(services =>
             {
@@ -602,10 +757,16 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
     private static IReadOnlyList<LogEntry> RegistradorWarnings(CapturingLoggerProvider logs)
         => logs.Entries.Where(e => e.Category == typeof(LogAccesoRegistrador).FullName && e.Level >= LogLevel.Warning).ToList();
 
-    private static async Task<HttpResponseMessage> PostAsync(HttpClient client, string url, object body, string? token = null, string userAgent = UserAgent)
+    private static async Task<HttpResponseMessage> PostAsync(HttpClient client, string url, object body, string? token = null, string userAgent = UserAgent,
+        string? forwardedFor = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(body) };
         request.Headers.TryAddWithoutValidation("User-Agent", userAgent);
+        if (forwardedFor is not null)
+        {
+            request.Headers.TryAddWithoutValidation("X-Forwarded-For", forwardedFor);
+        }
+
         if (token is not null)
         {
             request.Headers.Add("x-access-token", token);
@@ -681,6 +842,9 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
 
         public Task<IReadOnlyList<LogAccesoFila>> ExportarAsync(LogAccesoFiltro filtro, int maxFilas, CancellationToken cancellationToken)
             => throw new InvalidOperationException("unused");
+
+        public Task<LogAccesoResumen> ResumirAsync(LogAccesoFiltro filtro, CancellationToken cancellationToken)
+            => throw new InvalidOperationException("unused");
     }
 
     private sealed class ThrowingLogAccesoRepository : ILogAccesoRepository
@@ -692,6 +856,9 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
             => throw new InvalidOperationException("unused");
 
         public Task<IReadOnlyList<LogAccesoFila>> ExportarAsync(LogAccesoFiltro filtro, int maxFilas, CancellationToken cancellationToken)
+            => throw new InvalidOperationException("unused");
+
+        public Task<LogAccesoResumen> ResumirAsync(LogAccesoFiltro filtro, CancellationToken cancellationToken)
             => throw new InvalidOperationException("unused");
     }
 

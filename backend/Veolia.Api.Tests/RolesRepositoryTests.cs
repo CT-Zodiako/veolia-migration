@@ -342,20 +342,25 @@ public sealed class RolesRepositoryTests
         Assert.Equal(new Dictionary<string, object?> { ["sisuId"] = 44L, ["rolId"] = 7L, ["actor"] = Actor }, insert.Binds);
         Assert.Contains(db.Commands, c => c.Sql == Collapse(AuditoriaEscritura.UltimoCambioSql) && Convert.ToInt64(c.Binds["sisuId"]) == 44);
         Assert.Equal(new RegistroAuditoria(AuditoriaTipos.RolAsignado, Actor, 44, "Rol 7 (Analistas)", "No", "Sí"), Assert.Single(db.Auditorias));
-        Assert.DoesNotContain(db.Sqls, sql => sql.Contains("AUGE_USUAMENU", StringComparison.Ordinal));
+        // roles-prevalecen S2: the individual permissions outside the user's active roles are deactivated in the same
+        // transaction (RolesPrevalecenTests).
+        Assert.Contains(Collapse(RolesRepository.DesactivarMenusFueraDeRolesSql), db.Sqls);
         AssertTodoEnLaTransaccion(db);
     }
 
-    // T4b (L17): a superadmin target only accepts the change from an active superadmin; nothing is written.
+    // superadmin-multisistema S5 (supersedes T4b L17 on this path): an admin may assign a role to a superadmin
+    // target; the target is still locked first, the caller is not checked, and the change is audited.
     [Fact]
-    public async Task Asignar_SuperAdminTarget_ByANonSuperAdmin_Throws_AndWritesNothing()
+    public async Task Asignar_SuperAdminTarget_ByANonSuperAdmin_IsApplied_AndAudited()
     {
         var db = Asignacion(superAdminObjetivo: 1);
 
-        await Assert.ThrowsAsync<SuperAdminProtegidoException>(() => Repo(db).AsignarAsync(303, 7, Actor, default));
+        Assert.Equal(RolResultado.Aplicado, (await Repo(db).AsignarAsync(303, 7, Actor, default)).Resultado);
 
-        AssertSinEscrituras(db);
-        AssertTodoEnLaTransaccion(db, commit: false);
+        Assert.Equal(SuperAdminProteccion.ObjetivoSql, db.Commands[0].Sql);
+        Assert.DoesNotContain("SELECT COUNT(*) FROM AUGE_SISUSUARIO WHERE SISU_ID = :actor AND SISU_SUPERADMIN = 1 AND SISU_ESTADO = 1", db.Sqls);
+        Assert.Equal(new RegistroAuditoria(AuditoriaTipos.RolAsignado, Actor, 303, "Rol 7 (Analistas)", "No", "Sí"), Assert.Single(db.Auditorias));
+        AssertTodoEnLaTransaccion(db);
     }
 
     [Fact]
@@ -418,13 +423,18 @@ public sealed class RolesRepositoryTests
         Assert.DoesNotContain("commit", db.TransactionEvents);
     }
 
+    // superadmin-multisistema S5: an admin may also remove a role from a superadmin target (audited).
     [Fact]
-    public async Task Retirar_SuperAdminTarget_ByANonSuperAdmin_Throws()
+    public async Task Retirar_SuperAdminTarget_ByANonSuperAdmin_IsApplied_AndAudited()
     {
-        var db = Asignacion(superAdminObjetivo: 1);
+        var db = Asignacion(yaAsignado: 1, superAdminObjetivo: 1);
 
-        await Assert.ThrowsAsync<SuperAdminProtegidoException>(() => Repo(db).RetirarAsync(303, 7, Actor, default));
-        AssertSinEscrituras(db);
+        Assert.Equal(RolResultado.Aplicado, (await Repo(db).RetirarAsync(303, 7, Actor, default)).Resultado);
+
+        Assert.Equal(SuperAdminProteccion.ObjetivoSql, db.Commands[0].Sql);
+        Assert.DoesNotContain("SELECT COUNT(*) FROM AUGE_SISUSUARIO WHERE SISU_ID = :actor AND SISU_SUPERADMIN = 1 AND SISU_ESTADO = 1", db.Sqls);
+        Assert.Equal(new RegistroAuditoria(AuditoriaTipos.RolRetirado, Actor, 303, "Rol 7 (Analistas)", "Sí", "No"), Assert.Single(db.Auditorias));
+        AssertTodoEnLaTransaccion(db);
     }
 
     // ---------- Lecturas (RF-F1-9, RF-F1-7) ----------
@@ -477,22 +487,40 @@ public sealed class RolesRepositoryTests
     {
         var db = new AudRecConnection()
             .Responder("SELECT COUNT(*) FROM AUGE_SISUSUARIO WHERE SISU_ID = :sisuId", Ids("COUNT", 1))
-            .Responder("FROM AUGE_USUAROL ur", Tabla(["ROL_ID", "ROL_NOMBRE", "ROL_DESCRIPCION", "ROL_ESTADO", "MENU_ID"],
-                [1m, "Analistas", "Consulta SUI", 1m, 100m],
-                [1m, "Analistas", "Consulta SUI", 1m, 201m],
-                [2m, "Vacío", null, 0m, null]));
+            .Responder("FROM AUGE_USUAROL ur", Tabla(["ROL_ID", "ROL_NOMBRE", "ROL_DESCRIPCION", "ROL_ESTADO", "MENU_ID", "MENU_SISTEMA"],
+                [1m, "Analistas", "Consulta SUI", 1m, 100m, 1m],
+                [1m, "Analistas", "Consulta SUI", 1m, 201m, 1m],
+                [1m, "Analistas", "Consulta SUI", 1m, 299m, null],
+                [1m, "Analistas", "Consulta SUI", 1m, 301m, 3m],
+                [2m, "Vacío", null, 0m, null, null]));
 
         var roles = await Repo(db).RolesDeUsuarioAsync(44, default);
 
         Assert.NotNull(roles);
         Assert.Equal(2, roles.Count);
         Assert.Equal((1L, "Analistas", "Consulta SUI", true), (roles[0].Id, roles[0].Nombre, roles[0].Descripcion, roles[0].Activo));
-        Assert.Equal([100L, 201L], roles[0].Items);
+        Assert.Equal([100L, 201L, 299L, 301L], roles[0].Items);
+        // roles-prevalecen S3/S4: the systems of the role's ACTIVE options (an inactive menu, 299, counts for none).
+        Assert.Equal([1, 3], roles[0].Sistemas);
         Assert.Equal((2L, false), (roles[1].Id, roles[1].Activo));
         Assert.Empty(roles[1].Items);
-        Assert.Contains("LEFT JOIN AUGE_ROLMENU rm ON rm.ROL_ID = r.ROL_ID WHERE ur.SISU_ID = :sisuId", db.Sqls.Last());
+        Assert.Empty(roles[1].Sistemas);
+        Assert.Contains("LEFT JOIN AUGE_ROLMENU rm ON rm.ROL_ID = r.ROL_ID LEFT JOIN AUGE_MENU m ON m.MENU_ID = rm.MENU_ID AND m.MENU_ESTADO = 1 WHERE ur.SISU_ID = :sisuId", db.Sqls.Last());
 
         Assert.Null(await Repo(new AudRecConnection()).RolesDeUsuarioAsync(404, default));
+    }
+
+    // superadmin-multisistema T3 review advisory R3-001: RolesController no longer maps SuperAdminProtegidoException
+    // (its filter was removed with S5), so no roles write may call the caller-checking protection: a superadmin target
+    // would turn into a 500. Role assignment only locks the target (BloquearObjetivoAsync).
+    [Fact]
+    public void RolesRepository_NeverCallsTheCallerCheckingProtection_AndTheControllerMapsNoProtectionError()
+    {
+        var fuente = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Veolia.Api", "Modules", "Auth", "Roles", "RolesRepository.cs"));
+
+        Assert.DoesNotContain("ExigirPermisoSobreObjetivoAsync", fuente);
+        Assert.Contains("SuperAdminProteccion.BloquearObjetivoAsync(connection, transaction, sisuId, cancellationToken)", fuente);
+        Assert.Empty(typeof(Veolia.Api.Modules.Auth.Roles.RolesController).GetCustomAttributes(typeof(SuperAdminProtegidoFilterAttribute), inherit: true));
     }
 
     private static string Collapse(string sql) => System.Text.RegularExpressions.Regex.Replace(sql, @"\s+", " ").Trim();

@@ -49,7 +49,7 @@ describe('SidebarMenuService', () => {
   });
 
   // odd/tasks/seguridad.md T9 (S2, S6; user: "lo de modulo de seguridad paso a lo de superusuarios a ese menu"):
-  // the Módulo de Seguridad moved to the static Superadministrador group, so the legacy AUGE_MENU 205 under
+  // the Módulo de Seguridad moved to the static Control group, so the legacy AUGE_MENU 205 under
   // 200 "Configuración" no longer shows anything, even for a user who still holds it.
   it('no longer shows menu 205 (Módulo de Seguridad) under Configuración', () => {
     const tree = [{ id: 200, label: 'Configuración', children: [{ id: 204, label: 'Usuarios' }, { id: 205, label: 'Módulo de Seguridad' }] }];
@@ -193,11 +193,11 @@ describe('SidebarMenuService', () => {
 describe('SidebarMenuService superadmin group', () => {
   const service = new SidebarMenuService();
 
-  it('gives a superadmin the "Superadministrador" group with Logs de Acceso', () => {
+  it('gives a superadmin the "Control" group with Logs de Acceso', () => {
     expect(service.gruposSuperAdmin(true)).toEqual([
       {
         id: -600,
-        label: 'Superadministrador',
+        label: 'Control',
         icon: 'shield',
         expanded: false,
         children: [
@@ -237,22 +237,23 @@ describe('SidebarMenuService superadmin group', () => {
   it('is shown under SISTEMA with a shield icon', () => {
     const [seccion] = service.groupIntoSections(service.gruposSuperAdmin(true));
     expect(seccion.label).toBe('SISTEMA');
-    expect(service.lineIcon('Superadministrador')).toBe('pi-shield');
+    expect(service.lineIcon('Control')).toBe('pi-shield');
   });
 
-  // odd/tasks/seguridad.md T8, S6: the superadmin profile is exclusive; its sidebar is only its own group, even if
-  // the menu API returned AUGE_MENU groups. Everyone else keeps their AUGE_MENU groups and no superadmin group.
-  describe('gruposVisibles (T8, S6)', () => {
+  // odd/tasks/seguridad.md T8, S6 by mode (superadmin-multisistema S4, "cada uno separado"): superadmin mode shows
+  // only its own group, even if the menu API returned AUGE_MENU groups. Any session in a normal system (a superadmin
+  // included) keeps its AUGE_MENU groups and no superadmin group.
+  describe('gruposVisibles (T8, S6; superadmin-multisistema S4)', () => {
     const NORMALES = [
       { id: 100, label: 'Inicio', icon: 'home', expanded: false, children: [{ label: 'Inicio', path: '/', icon: 'home' }] },
       { id: 200, label: 'Configuración', icon: 'settings', expanded: false, children: [{ label: 'Usuarios', path: '/usuarios', icon: 'people' }] }
     ];
 
-    it('gives a superadmin only the Superadministrador group, dropping any AUGE_MENU group', () => {
+    it('gives superadmin mode only the Control group, dropping any AUGE_MENU group', () => {
       expect(service.gruposVisibles(NORMALES, true)).toEqual(service.gruposSuperAdmin(true));
     });
 
-    it('gives anyone else their AUGE_MENU groups unchanged and no superadmin group', () => {
+    it('gives a normal system (superadmin or not) its AUGE_MENU groups unchanged and no superadmin group', () => {
       const grupos = service.gruposVisibles(NORMALES, false);
       expect(grupos).toEqual(NORMALES);
       expect(grupos[0]).toBe(NORMALES[0]);

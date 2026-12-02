@@ -35,6 +35,22 @@ describe('AuditoriaService', () => {
     req.flush({ filas: [], total: 0, pagina: 3, tamanoPagina: 10 });
   });
 
+  // KPI cards: the summary of the whole filtered set, with the same filters as the list (no paging).
+  it('reads the summary with only the filters that have a value', () => {
+    const { auditoria, http } = setup();
+    let resumen: unknown;
+
+    auditoria.resumen({ desde: '2026-11-01', hasta: '', usuario: ' ada ', tipo: '' }).subscribe((r) => (resumen = r));
+
+    const req = http.expectOne((r) => r.url === `${AUDITORIA}/resumen`);
+    expect(req.request.method).toBe('GET');
+    expect(req.request.params.keys().sort()).toEqual(['desde', 'usuario']);
+    expect(req.request.params.get('usuario')).toBe('ada');
+    const cuerpo = { total: 3, actores: 1, afectados: 2, tipos: [{ codigo: 'ROL_CREADO', etiqueta: 'Rol creado', cantidad: 3 }] };
+    req.flush(cuerpo);
+    expect(resumen).toEqual(cuerpo);
+  });
+
   it('exports as a blob, reports truncation and reads the change types', () => {
     const { auditoria, http } = setup();
     let truncado: boolean | undefined;

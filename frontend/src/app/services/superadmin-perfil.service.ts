@@ -13,6 +13,9 @@ import { EstadoSegundoFactor } from './usuarios.service';
  * reactivates, superadmin accounts; normal accounts stay with the admins in Usuarios (400).
  * odd/tasks/doble-factor.md T5 (S7): the list carries each account's second-factor state, and a superadmin resets the
  * second factor of another superadmin account (own account 400, normal account 400, nothing to reset 409).
+ * odd/tasks/doble-factor-por-usuario.md T4b (S4, S5): the list also says whether the login asks each user for the second
+ * factor (`dobleFactor`), and only here a superadmin turns it on or off for any user but themselves (own account 400,
+ * unknown user 404, busy 409; turning it off deletes the user's enrolment on the server).
  */
 export interface UsuarioPerfil {
   sisuId: number;
@@ -24,6 +27,11 @@ export interface UsuarioPerfil {
   segundoFactor?: EstadoSegundoFactor | null;
   /** AAAA-MM-DDTHH:mm:ss of the activation; null while pending or not enrolled. */
   segundoFactorActivoDesde?: string | null;
+  /**
+   * SISU_DOBLEFACTOR = 1: the login asks this user for the second factor (decided by a superadmin; off by default).
+   * Missing = unknown: the screen shows "—" and does not offer the on/off action.
+   */
+  dobleFactor?: boolean;
 }
 
 /** T8b: the screen shows these answers (policy, target, last superadmin) with the server message, without a toast. */
@@ -57,6 +65,20 @@ export class SuperAdminPerfilService {
   /** T5: the other superadmin account enrols again at its next login; audited by the server. */
   restablecerSegundoFactor(sisuId: number): Observable<{ message: string }> {
     return this.http.post<{ message: string }>(`${this.url}/restablecerSegundoFactor`, { sisuId }, {
+      context: new HttpContext().set(EXPECTED_ERROR_STATUSES, RESPUESTAS_DE_PANTALLA_ESTADO)
+    });
+  }
+
+  /** doble-factor-por-usuario T4b: the login asks this user for the second factor from the next login; audited. */
+  activarDobleFactor(sisuId: number): Observable<{ message: string }> {
+    return this.http.post<{ message: string }>(`${this.url}/activarDobleFactor`, { sisuId }, {
+      context: new HttpContext().set(EXPECTED_ERROR_STATUSES, RESPUESTAS_DE_PANTALLA_ESTADO)
+    });
+  }
+
+  /** doble-factor-por-usuario T4b (S4): no second factor at login; the server deletes the user's enrolment; audited. */
+  desactivarDobleFactor(sisuId: number): Observable<{ message: string }> {
+    return this.http.post<{ message: string }>(`${this.url}/desactivarDobleFactor`, { sisuId }, {
       context: new HttpContext().set(EXPECTED_ERROR_STATUSES, RESPUESTAS_DE_PANTALLA_ESTADO)
     });
   }

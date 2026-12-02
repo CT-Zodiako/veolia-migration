@@ -31,7 +31,7 @@ public sealed class T8bVerifierProbeTests(AuthApiSmokeFactory factory) : IClassF
     private static async Task<(HttpStatusCode, string)> Post(HttpClient c, string accion, string json, long sisu)
     {
         using var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/superadmin/" + accion) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
-        req.Headers.Add("x-access-token", TestJwt.Build(sisu, idSistema: 1));
+        req.Headers.Add("x-access-token", TestJwt.BuildModoSuperAdmin(sisu)); // superadmin-multisistema T2: the section needs the mode.
         var r = await c.SendAsync(req);
         return (r.StatusCode, await r.Content.ReadAsStringAsync());
     }

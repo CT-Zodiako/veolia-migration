@@ -9,8 +9,10 @@ using Veolia.Api.Modules.Auth.Roles;
 namespace Veolia.Api.Tests;
 
 /// <summary>
-/// Independent verifier probes for odd/tasks/roles.md T3 (S1, S2): effective menu = direct (USME_ESTADO = 1) UNION
-/// items of ACTIVE roles, against the baseline (8e42e05) getUserMenu SQL and a LINQ oracle; request validation limits.
+/// Independent verifier probes for odd/tasks/roles.md T3, updated for odd/tasks/roles-prevalecen.md S3/S4 (L14): a user
+/// with an ACTIVE role gets the options of their active roles in every system (nothing where they have none), otherwise
+/// the direct permissions (USME_ESTADO = 1); against
+/// the baseline (8e42e05) getUserMenu SQL and a LINQ oracle; request validation limits.
 /// </summary>
 public sealed class RolesVerifierProbeTests
 {
@@ -85,11 +87,11 @@ ORDER BY um.MENU_ID";
         Assert.Equal([100L, 201L], await new MenuRepository(db.Factory).GetUserMenuAsync(30, 1, CancellationToken.None));
     }
 
-    // S1 RF-F1-6/RF-F1-8, S2 "se cuenta una sola vez": randomized users/roles vs an independent LINQ oracle; only
-    // ROL_ESTADO = 1 grants (0, 2 and NULL grant nothing); menu state/system filters apply to role items too.
+    // roles-prevalecen S3/S4 (L14; RF-F1-6, "se cuenta una sola vez"): randomized users/roles vs an independent LINQ oracle;
+    // only ROL_ESTADO = 1 counts as a role (0, 2 and NULL are no role); menu state/system filters apply to role items too.
     [Theory]
     [InlineData(11)] [InlineData(12)] [InlineData(13)] [InlineData(14)] [InlineData(15)]
-    public async Task Union_MatchesOracle_Randomized(int seed)
+    public async Task RolePrevails_MatchesOracle_Randomized(int seed)
     {
         using var db = new MenuDb();
         var rnd = new Random(seed);
@@ -144,10 +146,11 @@ ORDER BY um.MENU_ID";
         {
             for (var sistema = 1; sistema <= 3; sistema++)
             {
-                var granted = direct.Where(d => d.U == u && d.E == 1).Select(d => d.M)
-                    .Concat(assigned.Where(a => a.U == u && roleEstado[a.R] == 1).SelectMany(a => roleItems[a.R]));
-                var expected = granted.Where(m => menus.TryGetValue(m, out var info) && info.Estado == 1 && info.Sistema == sistema)
-                    .Distinct().Order().ToList();
+                bool DelSistema(long m) => menus.TryGetValue(m, out var info) && info.Estado == 1 && info.Sistema == sistema;
+                var deRoles = assigned.Where(a => a.U == u && roleEstado[a.R] == 1).SelectMany(a => roleItems[a.R]).Where(DelSistema).ToList();
+                var tieneRolActivo = assigned.Any(a => a.U == u && roleEstado[a.R] == 1);
+                var granted = tieneRolActivo ? deRoles : direct.Where(d => d.U == u && d.E == 1).Select(d => d.M).Where(DelSistema);
+                var expected = granted.Distinct().Order().ToList();
                 Assert.Equal(expected, await repo.GetUserMenuAsync(u, sistema, CancellationToken.None));
             }
         }

@@ -173,6 +173,16 @@ public sealed record LogAccesoFila(
 public sealed record LogAccesoPagina(IReadOnlyList<LogAccesoFila> Filas, long Total);
 
 /// <summary>
+/// KPI cards of the Logs de acceso screen over every row a filter matches (not only the page): events, successful
+/// logins (LOGIN EXITOSO), failed attempts (every FALLIDO: login, second-factor and recovery codes, lockouts),
+/// second-factor lockouts (BLOQUEO_SEGUNDO_FACTOR), distinct user accounts (SISU_ID) and distinct IPs.
+/// </summary>
+public sealed record LogAccesoResumen(long Total, long IngresosExitosos, long Fallidos, long Bloqueos, long Usuarios, long Ips)
+{
+    public static readonly LogAccesoResumen Vacio = new(0, 0, 0, 0, 0, 0);
+}
+
+/// <summary>
 /// Insert-only access log store: insert and read, nothing else. There is deliberately no update or
 /// delete (business rule of F4); expired rows are purged by Database/SeguridadAccesos/F4-T3-LOGACCESO_PURGA.sql.
 /// </summary>
@@ -185,6 +195,9 @@ public interface ILogAccesoRepository
 
     /// <summary>Newest first, at most <paramref name="maxFilas"/> rows.</summary>
     Task<IReadOnlyList<LogAccesoFila>> ExportarAsync(LogAccesoFiltro filtro, int maxFilas, CancellationToken cancellationToken);
+
+    /// <summary>KPIs over every row the filter matches, in one aggregate query (the sort of the filter is ignored).</summary>
+    Task<LogAccesoResumen> ResumirAsync(LogAccesoFiltro filtro, CancellationToken cancellationToken);
 }
 
 /// <summary>

@@ -37,6 +37,12 @@ public static class AuditoriaTipos
     public const string SegundoFactorRestablecido = "SEGUNDO_FACTOR_RESTABLECIDO";
     public const string CodigosRegenerados = "CODIGOS_REGENERADOS";
 
+    // odd/tasks/doble-factor-por-usuario.md T3 (S7): the superadmin turns a user's second factor on or off
+    // (SISU_DOBLEFACTOR). Actor = the superadmin, target = the user, values "No"/"Sí". Turning it off also deletes the
+    // enrolment, audited as SEGUNDO_FACTOR_RESTABLECIDO in the same transaction when there was one.
+    public const string SegundoFactorHabilitado = "SEGUNDO_FACTOR_HABILITADO";
+    public const string SegundoFactorDeshabilitado = "SEGUNDO_FACTOR_DESHABILITADO";
+
     // Llaves de API de APItarifasOCI (odd/tasks/apikeys.md T3, S9): written by ApiKeysRepository in the transaction of
     // the issue/revoke; the codes are defined once in ApiKeysAuditoriaTipos. Rows never carry the key or its hash.
     public const string ApiKeyEmitir = Veolia.Api.Modules.Auth.ApiKeys.ApiKeysAuditoriaTipos.Emitir;
@@ -66,6 +72,8 @@ public static class AuditoriaTipos
         [SegundoFactorActivado] = "Doble factor activado",
         [SegundoFactorRestablecido] = "Doble factor restablecido",
         [CodigosRegenerados] = "Códigos de recuperación regenerados",
+        [SegundoFactorHabilitado] = "Doble factor exigido por el superadministrador",
+        [SegundoFactorDeshabilitado] = "Doble factor retirado por el superadministrador",
         [ApiKeyEmitir] = "Llave de API emitida",
         [ApiKeyRevocar] = "Llave de API revocada"
     };
@@ -118,6 +126,15 @@ public sealed record AuditoriaFila(
 public sealed record AuditoriaPagina(IReadOnlyList<AuditoriaFila> Filas, long Total);
 
 /// <summary>
+/// Auditoría KPI cards: every row the filter matches (not just a page): total, distinct acting users, distinct
+/// affected users (role and password-policy rows have none) and the count per change type present, most
+/// frequent first (equal counts by code).
+/// </summary>
+public sealed record AuditoriaResumen(long Total, long Actores, long Afectados, IReadOnlyList<AuditoriaConteoTipo> Tipos);
+
+public sealed record AuditoriaConteoTipo(string Tipo, long Cantidad);
+
+/// <summary>
 /// Read side of the insert-only audit (RF-F5-10, -11). Rows are written only by
 /// <see cref="AuditoriaEscritura"/> inside the transaction of each change; there is no update or delete.
 /// </summary>
@@ -128,4 +145,7 @@ public interface IAuditoriaRepository
 
     /// <summary>Newest first, at most <paramref name="maxFilas"/> rows.</summary>
     Task<IReadOnlyList<AuditoriaFila>> ExportarAsync(AuditoriaFiltro filtro, int maxFilas, CancellationToken cancellationToken);
+
+    /// <summary>KPI summary of the same filtered set as <see cref="ConsultarAsync"/>.</summary>
+    Task<AuditoriaResumen> ResumirAsync(AuditoriaFiltro filtro, CancellationToken cancellationToken);
 }

@@ -21,7 +21,7 @@ public sealed class ApiKeysRegresionTests(ApiKeysHost host) : IClassFixture<ApiK
 
     private readonly HttpClient client = host.Factory.CreateClient();
 
-    private static string SuperAdmin => TestJwt.Build(TestJwt.SuperAdminSisuId, idSistema: 1);
+    private static string SuperAdmin => TestJwt.BuildModoSuperAdmin();
 
     // ---------- P5 ----------
 

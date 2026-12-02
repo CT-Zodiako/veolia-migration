@@ -34,7 +34,7 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
       'Si no tenés ningún sistema asignado, vas a ver "No tiene sistemas activos asignados"; un administrador te lo asigna desde Configuración > Usuarios, pestaña Sistemas.',
       'Para salir, tocá tu nombre arriba a la derecha y elegí "Salir".',
       'Si tu sesión vence mientras trabajás, la aplicación te devuelve a esta pantalla para que vuelvas a ingresar.',
-      'Si tu cuenta es de superadministrador, llegás al Panel de la sección Superadministrador en lugar de Inicio.'
+      'Si tu cuenta es de superadministrador, en la lista también ves "Control": elegilo para ir al Panel de esa sección, o elegí uno de tus sistemas para trabajar con tus menús y roles de ese sistema, como cualquier usuario.'
     ]
   },
   {
@@ -77,6 +77,7 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
     ],
     notas: [
       'El selector solo aparece si tenés asignado más de un sistema.',
+      'Si tu cuenta es de superadministrador, el selector también muestra "Control" (aparece aunque tengas un solo sistema asignado): elegilo para pasar a esa sección, y elegí uno de tus sistemas para volver a trabajar en él.',
       'Tus accesos de Inicio y los últimos APS, año y mes que elegiste se guardan por separado para cada sistema.',
       'Si el cambio falla, seguís en el sistema en el que estabas.'
     ]
@@ -254,7 +255,7 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
       'La contraseña reiniciada se muestra una sola vez; al cerrar la ventana ya no se puede volver a ver. Recomendale al usuario cambiarla desde "Cambiar Clave".',
       'Un usuario nuevo no ve nada hasta que le asignes sistemas, permisos (o roles) y APS en las otras pestañas.',
       'La contraseña de un usuario nuevo tiene que cumplir la política de seguridad vigente.',
-      'Las cuentas de superadministrador no se modifican desde acá: solo otro superadministrador puede hacerlo, desde su sección.'
+      'A una cuenta de superadministrador podés asignar sistemas, permisos y roles como a cualquier usuario: lo hace quien tenga acceso de administrador en este sistema, también un superadministrador que trabaje acá con ese acceso (con "Control" no hay pantallas de asignación). Lo demás sigue restringido: no podés editarla, reiniciarle la contraseña, desactivarla, cambiarle los APS ni restablecerle el doble factor; la contraseña, la activación y el doble factor los gestiona otro superadministrador desde Superadministradores.'
     ]
   },
   {
@@ -335,7 +336,7 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
     notas: [
       'Si el usuario no tiene sistemas asignados, primero asignáselos en la pestaña "Sistemas".',
       'Al guardar se graban los permisos de todos los sistemas del usuario, no solo del que estás viendo.',
-      'En la misma pestaña está la sección "Roles", y cada opción muestra su origen (Rol, Directo o Ambos). Los interruptores son solo los permisos directos. Ver "Asignar roles a un usuario".',
+      'En la misma pestaña está la sección "Roles", y cada opción muestra su origen (Rol o Directo). Si el usuario tiene un rol activo, manda el rol en todos los sistemas: los interruptores quedan bloqueados y no se guardan. Ver "Asignar roles a un usuario".',
       'El usuario ve el menú actualizado la próxima vez que ingresa, recarga la página o cambia de sistema.',
       'Al terminar vas a ver "Opciones Asignadas Correctamente".'
     ]
@@ -487,7 +488,7 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
     contenido: 'El menú y los APS dependen de los permisos de tu usuario en el sistema en el que ingresaste. Un administrador los habilita desde Configuración > Usuarios, en las pestañas Permisos y APS.',
     notas: [
       'Revisá primero estar en el sistema correcto: cada sistema tiene su propio menú.',
-      'Las opciones también pueden llegarte por un rol: si el rol se desactiva o te lo retiran, dejás de verlas, salvo que también las tengas como permiso directo.',
+      'Las opciones también pueden llegarte por un rol. Si tenés un rol activo, manda el rol en todos los sistemas: ves solo las opciones de tus roles, y en un sistema donde tus roles no tienen opciones no ves ninguna. Si el rol se desactiva o te lo retiran, seguís viendo las opciones que también tenías como permiso individual (porque eran del rol); los permisos individuales que se desactivaron al asignarte el rol no vuelven.',
       'Los cambios de permisos se ven la próxima vez que ingresás, recargás la página o cambiás de sistema.'
     ]
   },

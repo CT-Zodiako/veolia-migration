@@ -23,6 +23,9 @@ public enum LoginMotivoFallo
 
 /// <param name="Motivo">F4: failure reason for the access log (null on success).</param>
 /// <param name="SisuIdIntento">F4: user the failed attempt belongs to; null when the e-mail does not exist.</param>
+/// <param name="DobleFactorRequerido">odd/tasks/doble-factor-por-usuario.md T3b: SISU_DOBLEFACTOR of the user read by this
+/// login (false only for an exact 0; the default, for results that do not report it, is required: fail closed). POST
+/// login refuses a proof minted without second factor unless this is false.</param>
 public sealed record LoginRepositoryResult(
     LoginOutcomeKind Kind,
     string Message,
@@ -30,7 +33,8 @@ public sealed record LoginRepositoryResult(
     object? Sistema = null,
     string? AuthToken = null,
     LoginMotivoFallo? Motivo = null,
-    long? SisuIdIntento = null);
+    long? SisuIdIntento = null,
+    bool DobleFactorRequerido = true);
 
 /// <summary>F4: validate-credentials outcome; <see cref="Sistemas"/> is null when the credentials are rejected.</summary>
 /// <param name="SisuIdIntento">F4: user of a failed attempt; T4 (doble-factor): also the user who passed, so the

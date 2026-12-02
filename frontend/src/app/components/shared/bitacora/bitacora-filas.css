@@ -1,0 +1,217 @@
+/* Parts a screen projects into app-bitacora-evento for access and change rows (artboard 02-bitacora-por-dia: superadmin
+   badge, result, burst list, security meta, antes → después and list items). Used by Logs de acceso, Auditoría and
+   the Panel tabs. Tokens: design/system.md. */
+.badge-superadmin {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  vertical-align: 1px;
+}
+
+.badge-superadmin .pi {
+  font-size: 10px;
+}
+
+/* Result: icon + word, never color alone. */
+.resultado {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 9px 0 7px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-bg-soft);
+  color: var(--color-text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.resultado .pi {
+  font-size: 11px;
+}
+
+.resultado-exitoso {
+  background: var(--color-bg-success-soft);
+  border-color: var(--color-border-success-soft);
+}
+
+.resultado-exitoso .pi {
+  color: var(--color-text-success);
+}
+
+.resultado-fallido {
+  background: var(--color-bg-danger-soft);
+  border-color: var(--color-border-danger-soft);
+  color: var(--color-brand-strong);
+}
+
+.resultado-fallido .pi {
+  color: var(--color-brand-accent);
+}
+
+.ver-intentos {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--color-brand-medium);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ver-intentos:hover {
+  color: var(--color-brand-strong);
+  text-decoration: underline;
+}
+
+.ver-intentos:focus-visible {
+  outline: 2px solid var(--color-brand-accent);
+  outline-offset: 2px;
+}
+
+.ver-intentos .pi {
+  font-size: 10px;
+  transition: transform 0.15s;
+}
+
+.ver-intentos[aria-expanded='true'] .pi {
+  transform: rotate(90deg);
+}
+
+.intentos {
+  list-style: none;
+  margin: 8px 0 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--color-border-danger-soft);
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--color-text-body);
+}
+
+.intentos li {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.intentos .num {
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.seguridad {
+  color: var(--color-text-body);
+}
+
+/* The difference, visible without opening anything: field, then old → new or the list items. */
+.cambio {
+  display: flex;
+  align-items: center;
+  gap: 6px 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-bg-soft);
+  font-size: 12px;
+}
+
+.campo {
+  font-weight: 600;
+  color: var(--color-text-body);
+  margin-right: 2px;
+  overflow-wrap: anywhere;
+}
+
+.na {
+  color: var(--color-text-secondary);
+}
+
+.cambio .pi-arrow-right {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.val {
+  display: inline-block;
+  max-width: 320px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-bg-card);
+  font-weight: 600;
+  line-height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.val-antes {
+  color: var(--color-text-secondary);
+}
+
+.val-nuevo {
+  color: var(--color-text-primary);
+  border-color: var(--color-text-secondary);
+}
+
+/* List items: added, removed (sign + screen-reader word, never color alone) and kept. */
+.d-agregado,
+.d-quitado,
+.d-igual {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.d-agregado {
+  background: var(--color-bg-success-soft);
+  border: 1px solid var(--color-border-success-soft);
+  color: var(--color-text-primary);
+}
+
+.d-quitado {
+  background: var(--color-bg-danger-soft);
+  border: 1px solid var(--color-border-danger-soft);
+  color: var(--color-brand-strong);
+}
+
+.d-igual {
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  font-weight: 400;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ver-intentos .pi {
+    transition: none;
+  }
+}
+
+/* Narrow log (the day group is the container, see bitacora.component). */
+@container (max-width: 640px) {
+  .val {
+    max-width: 200px;
+  }
+}

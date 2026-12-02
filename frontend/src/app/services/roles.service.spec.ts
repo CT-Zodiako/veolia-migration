@@ -75,13 +75,21 @@ describe('RolesService', () => {
   it('reads the roles of a user and assigns or removes one by rolId', () => {
     const { service, http } = setup();
     let roles: string[] = [];
-    service.rolesDeUsuario(15).subscribe((r) => (roles = r.map((x) => x.nombre)));
+    let sistemas: Array<number[] | undefined> = [];
+    service.rolesDeUsuario(15).subscribe((r) => {
+      roles = r.map((x) => x.nombre);
+      sistemas = r.map((x) => x.sistemas);
+    });
     service.asignar(15, 3).subscribe();
     service.retirar(15, 3).subscribe();
 
     const lista = http.expectOne(`${BASE}/usuarios/15`);
     expect(lista.request.method).toBe('GET');
-    lista.flush([{ id: 3, nombre: 'Consulta SUI', descripcion: null, estado: 1, activo: true, items: [801] }]);
+    // roles-prevalecen S3/S4: `sistemas` = MENU_SISTEMA of the role's active options; an older API omits it.
+    lista.flush([
+      { id: 3, nombre: 'Consulta SUI', descripcion: null, estado: 1, activo: true, items: [800, 801], sistemas: [3] },
+      { id: 4, nombre: 'Antiguo', descripcion: null, estado: 1, activo: true, items: [200] }
+    ]);
     const asignar = http.expectOne(`${BASE}/usuarios/15/asignar`);
     expect(asignar.request.method).toBe('POST');
     expect(asignar.request.body).toEqual({ rolId: 3 });
@@ -90,7 +98,8 @@ describe('RolesService', () => {
     expect(retirar.request.body).toEqual({ rolId: 3 });
     retirar.flush({ message: 'Rol retirado del usuario' });
 
-    expect(roles).toEqual(['Consulta SUI']);
+    expect(roles).toEqual(['Consulta SUI', 'Antiguo']);
+    expect(sistemas).toEqual([[3], undefined]);
   });
 
   // T3b (L16): the chips of the Usuarios "Roles" column come from one request for every user.

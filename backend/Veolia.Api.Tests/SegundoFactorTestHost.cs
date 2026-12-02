@@ -57,7 +57,7 @@ internal sealed class SegundoFactorRepositorioMemoria : ISegundoFactorRepository
     internal Dictionary<long, DateTime> ActivoDesde { get; } = [];
     internal List<RegistroAuditoria> Auditorias { get; } = [];
 
-    /// <summary>T5: "Proteccion:{objetivo}:{actor}" / "CuentaSuperAdmin:{objetivo}:{actor}" for each account check.</summary>
+    /// <summary>T5: "Proteccion:{objetivo}" / "CuentaSuperAdmin:{objetivo}:{actor}" for each account check.</summary>
     internal List<string> Comprobaciones { get; } = [];
 
     /// <summary>T5: outcome of the superadmin-account rule (null = allowed) for (objetivo, actor).</summary>
@@ -193,10 +193,10 @@ internal sealed class SegundoFactorRepositorioMemoria : ISegundoFactorRepository
             return Task.CompletedTask;
         }
 
-        public Task ExigirPermisoSobreObjetivoAsync(long actorSisuId)
+        public Task ExigirPermisoSobreObjetivoAsync()
         {
-            db.Comprobaciones.Add($"Proteccion:{sisuId}:{actorSisuId}");
-            StubUsuariosRepository.ExigirPermiso(sisuId, actorSisuId);
+            db.Comprobaciones.Add($"Proteccion:{sisuId}");
+            StubUsuariosRepository.ExigirPermiso(sisuId);
             return Task.CompletedTask;
         }
 

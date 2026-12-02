@@ -1,3 +1,4 @@
+import { ApplicationRef, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { Observable, of, Subject, throwError } from 'rxjs';
 import { By } from '@angular/platform-browser';
@@ -5,7 +6,7 @@ import { Confirmation, ConfirmationService } from 'primeng/api';
 import { Select } from 'primeng/select';
 import { PermisosComponent } from './permisos.component';
 import { AuthService } from '../../../services/auth.service';
-import { Rol, RolDeUsuario, RolesService } from '../../../services/roles.service';
+import { Rol, RolDeUsuario, RolRespuesta, RolesService } from '../../../services/roles.service';
 
 // T4b (odd/tasks/roles.md L20): the tab also reads the user's roles; by default no role exists.
 function rolesSinDatos() {
@@ -361,10 +362,14 @@ describe('PermisosComponent UI (artboard 01 lista + tarjetas)', () => {
   });
 });
 
-// T4b (odd/tasks/roles.md L20; S1 RF-F1-7/8, S2, S5): role assignment lives in this tab. For the selected user: the
-// roles as chips (assign an ACTIVE role / remove one through the roles API, server messages inline), and the origin of
-// each menu item (Rol <nombre> / Directo / Ambos). The switches stay the DIRECT permissions only: an item a role grants
-// is never turned into a direct permission, so uptUserMenu keeps receiving the direct items only.
+// T4b (odd/tasks/roles.md L20): role assignment lives in this tab. For the selected user: the roles as chips (assign an
+// ACTIVE role / remove one through the roles API, server messages inline), and the origin of each menu item.
+// odd/tasks/roles-prevalecen.md T2/T3 (S3-S5, S4 as rewritten by L14; supersedes the union of roles.md S1/S2): while
+// the user has an active role, the effective options are exactly those of the active roles (badge "Rol <nombre>") in
+// every system (none where the roles have no options), every system's switches are locked with a notice and nothing is
+// saved; without an active role the individual permissions apply as before (badge "Directo"). Assigning a role turns
+// off every individual permission outside the user's roles, in all systems (server), and removing it does not bring
+// them back: both dialogs say so.
 const ANALISTA: RolDeUsuario = { id: 1, nombre: 'Analista', descripcion: null, estado: 1, activo: true, items: [200, 201, 202, 300, 301] };
 const HISTORICO: RolDeUsuario = { id: 2, nombre: 'Histórico', descripcion: null, estado: 0, activo: false, items: [200, 203, 204] };
 const CONSULTA_USUARIO: RolDeUsuario = { id: 3, nombre: 'Consulta', descripcion: null, estado: 1, activo: true, items: [400, 402] };
@@ -378,6 +383,8 @@ function listado(r: RolDeUsuario): Rol {
 function setupRoles(opts: {
   rolesUsuario?: RolDeUsuario[];
   roles?: Rol[];
+  /** Individual permissions the server returns after a role change (T1 may have turned some off). */
+  permitidosDespues?: number[];
   rolesDeUsuario?: () => Observable<RolDeUsuario[]>;
   asignar?: () => Observable<unknown>;
   retirar?: () => Observable<unknown>;
@@ -398,7 +405,7 @@ function setupRoles(opts: {
   const authService = {
     getAllUsers: vi.fn(() => of(UI_USERS)),
     // Direct permissions come with their parent ids, as this tab saves them.
-    getMenuUserOptions: vi.fn(() => of([200, 201, 100])),
+    getMenuUserOptions: vi.fn((): Observable<number[]> => of([200, 201, 100])),
     getMenuCatalog: vi.fn(() => of(UI_CATALOG)),
     getSistemasPorUsuario: vi.fn(() => of({ asignados: [{ SIST_ID: 1 }, { SIST_ID: 3 }], sinAsignar: [] })),
     uptUserMenu: vi.fn(() => of({}))
@@ -418,7 +425,24 @@ function setupRoles(opts: {
   fixture.detectChanges();
   const el = fixture.nativeElement as HTMLElement;
   openUser(fixture, el);
+  if (opts.permitidosDespues) authService.getMenuUserOptions.mockImplementation(() => of(opts.permitidosDespues!));
   return { fixture, component: fixture.componentInstance, authService, roles, confirmation, el, cambiados };
+}
+
+const AVISO_ROL = 'Manda el rol: este usuario tiene un rol asignado y sus permisos en todos los sistemas los define el rol. '
+  + 'Quitá el rol para editar permisos individuales.';
+
+/** Accepts the last confirmation dialog. */
+function aceptar(fixture: ComponentFixture<PermisosComponent>, confirmation: { confirm: ReturnType<typeof vi.fn> }): Confirmation {
+  const c = confirmation.confirm.mock.calls.at(-1)![0] as Confirmation;
+  c.accept!();
+  fixture.detectChanges();
+  return c;
+}
+
+/** [checked, disabled] of each switch. */
+function estados(el: HTMLElement, labels: string[]): boolean[][] {
+  return labels.map((l) => [sw(el, l).checked, sw(el, l).disabled]);
 }
 
 /** [option label, origin badge] of every option row of a group card ('' when the item has no access). */
@@ -433,7 +457,7 @@ function boton(el: HTMLElement, selector: string, texto: string): HTMLButtonElem
   return Array.from(el.querySelectorAll<HTMLButtonElement>(`${selector} button`)).find((b) => b.textContent!.includes(texto))!;
 }
 
-describe('PermisosComponent roles (T4b: role assignment in the Permisos tab)', () => {
+describe('PermisosComponent roles (T4b assignment; roles-prevalecen: an active role prevails in every system)', () => {
   it('shows the roles of the selected user as chips, an inactive one marked as not granting access', () => {
     const { el, roles } = setupRoles();
     expect(roles.rolesDeUsuario).toHaveBeenCalledWith(7);
@@ -442,7 +466,12 @@ describe('PermisosComponent roles (T4b: role assignment in the Permisos tab)', (
     expect(texts(el, '.roles-seccion .rol-chip small')).toEqual(['3 ítems', 'Inactivo · no otorga acceso']);
     expect(el.querySelector('.roles-seccion .rol-chip.inactivo b')!.textContent).toBe('Histórico');
     expect(texts(el, '.roles-seccion .cnt')).toEqual(['2 asignados · puede tener varios']);
-    expect(texts(el, '.roles-seccion .efectivo-cnt')).toEqual(['4 ítems efectivos']);
+    // VEO-Regulator: only Analista's APS, Empresas, Costos (the individual APS and Inicio add nothing); SUI853: none.
+    expect(texts(el, '.roles-seccion .efectivo-cnt')).toEqual(['3 ítems efectivos']);
+    expect(texts(el, '.roles-seccion .roles-hint')).toEqual(['Cada opción indica su origen: Rol o Directo (permiso individual). Si el usuario '
+      + 'tiene un rol activo, manda el rol en todos los sistemas: puede usar solo las opciones de sus roles (en un sistema donde '
+      + 'sus roles no tienen opciones no tiene ninguna) y sus permisos individuales no se editan. Al asignar un rol se desactivan '
+      + 'todos sus permisos individuales que no son de sus roles, en todos los sistemas; retirar el rol no los devuelve.']);
   });
 
   it('offers only the active roles the user does not hold', () => {
@@ -452,77 +481,113 @@ describe('PermisosComponent roles (T4b: role assignment in the Permisos tab)', (
     expect((select.options as Rol[]).map((r) => r.nombre)).toEqual(['Consulta']);
   });
 
-  it('labels the origin of each item and keeps the switches on the direct permissions only', () => {
-    const { el } = setupRoles();
-    expect(origenes(el, 'Configuración')).toEqual([['APS', 'Ambos'], ['Empresas', 'Rol Analista'], ['Seguridad', ''], ['Roles', '']]);
+  it('with an active role, shows only the role options in every system, with locked switches and the notice', () => {
+    const { fixture, el } = setupRoles();
+    expect(origenes(el, 'Configuración')).toEqual([['APS', 'Rol Analista'], ['Empresas', 'Rol Analista'], ['Seguridad', ''], ['Roles', '']]);
     expect(origenes(el, 'Informes')).toEqual([['Costos', 'Rol Analista']]);
-    expect(origenes(el, 'General')).toEqual([['Inicio', 'Directo']]);
-    expect(grupoCard(el, 'Configuración').querySelector('.origen-label.rol')!.getAttribute('title')).toBe('Otorgado por el rol: Analista');
-    // Empresas and Costos come only from the role: shown as granted by it, not as a direct switch.
-    expect(sw(el, 'Configuración: APS').checked).toBe(true);
-    expect(sw(el, 'Configuración: Empresas').checked).toBe(false);
-    expect(sw(el, 'Informes: Costos').checked).toBe(false);
-    expect(texts(grupoCard(el, 'Configuración'), '.grupo-count')).toEqual(['1 de 3']);
-    expect(texts(el, '.cambios-text')).toEqual(['Sin cambios']);
-  });
-
-  it('saves only the direct items: role items are never sent as direct permissions', () => {
-    const { fixture, el, authService } = setupRoles();
-    click(fixture, sw(el, 'General: Inicio'));
-    expect(texts(el, '.cambios-text')).toEqual(['1 cambio sin guardar']);
-    click(fixture, boton(el, '.permisos-bar', 'Guardar permisos'));
-
-    const calls = authService.uptUserMenu.mock.calls as unknown as [number, number[], number][];
-    expect(calls).toHaveLength(2);
-    expect([...calls.find((c) => c[2] === 1)![1]].sort((a, b) => a - b)).toEqual([200, 201]);
-    expect(calls.find((c) => c[2] === 3)).toEqual([7, [], 3]);
     expect(origenes(el, 'General')).toEqual([['Inicio', '']]);
+    expect(grupoCard(el, 'Configuración').querySelector('.origen-label.rol')!.getAttribute('title')).toBe('Otorgado por el rol: Analista');
+    expect(el.querySelector('.origen-label.directo, .origen-label.ambos')).toBeNull();
+    expect(estados(el, ['Configuración: APS', 'Configuración: Empresas', 'Configuración: Seguridad', 'Configuración: Roles', 'Informes: Costos', 'General: Inicio']))
+      .toEqual([[true, true], [true, true], [false, true], [false, true], [true, true], [false, true]]);
+    expect(grupoCard(el, 'Configuración').querySelector<HTMLInputElement>('input[aria-label="Todo Configuración"]')!.disabled).toBe(true);
+    expect(texts(grupoCard(el, 'Configuración'), '.grupo-count')).toEqual(['2 de 3']);
+    expect(texts(el, '.sistema-chip')).toEqual(['SUI853 0 / 2', 'VEO-Regulator 3 / 5']);
+    expect(texts(el, '.rol-manda')).toEqual([AVISO_ROL]);
+    expect(el.querySelector('.marcar-acciones')).toBeNull();
+    expect(texts(el, '.cambios-text')).toEqual(['Sin cambios']);
+
+    // SUI853: the roles have no options there, so the user has none (S4 "Queda sin nada ahí"): locked and announced too.
+    click(fixture, chip(el, 'SUI853'));
+    expect(origenes(el, 'Sui')).toEqual([['Formatos', ''], ['Dashboard', '']]);
+    expect(estados(el, ['Sui: Formatos', 'Sui: Dashboard'])).toEqual([[false, true], [false, true]]);
+    expect(texts(el, '.rol-manda')).toEqual([AVISO_ROL]);
+    expect(el.querySelector('.marcar-acciones')).toBeNull();
   });
 
-  it('assigns the selected role, refreshes the effective view and reports the new roles', () => {
-    const { fixture, component, el, roles, cambiados } = setupRoles();
+  it('never sends uptUserMenu while the user has an active role, in any system', () => {
+    const { fixture, component, el, authService } = setupRoles();
+    click(fixture, chip(el, 'SUI853'));
+    click(fixture, sw(el, 'Sui: Formatos'));
+    expect(texts(el, '.cambios-text')).toEqual(['Sin cambios']);
+    expect(boton(el, '.permisos-bar', 'Guardar permisos').disabled).toBe(true);
+
+    component.guardar();
+    expect(authService.uptUserMenu).not.toHaveBeenCalled();
+  });
+
+  it('asks before assigning a role, warning that the individual permissions outside it are turned off for good', () => {
+    const { fixture, component, el, authService, roles, confirmation, cambiados } = setupRoles();
     component.rolSeleccionado = 3;
     fixture.detectChanges();
     click(fixture, boton(el, '.roles-seccion .asignar', 'Asignar'));
 
+    const confirmacion = confirmation.confirm.mock.calls[0][0] as Confirmation;
+    expect(confirmacion.header).toBe('Asignar rol');
+    expect(confirmacion.message).toBe('¿Seguro que desea asignar el rol «Consulta» a Ana Pérez? Con un rol activo manda el rol en todos '
+      + 'los sistemas: se desactivarán todos los permisos individuales de Ana Pérez que no sean opciones de sus roles, en todos los sistemas, '
+      + 'y no vuelven aunque después se le retire el rol.');
+    expect(confirmacion.acceptLabel).toBe('Asignar rol');
+    expect(roles.asignar).not.toHaveBeenCalled();
+
+    aceptar(fixture, confirmation);
     expect(roles.asignar).toHaveBeenCalledWith(7, 3);
     expect(roles.rolesDeUsuario).toHaveBeenCalledTimes(2);
+    // The individual permissions are read again: the server may have turned some off.
+    expect(authService.getMenuUserOptions).toHaveBeenCalledTimes(2);
     expect(texts(el, '.roles-seccion .success-message')).toEqual(['Rol asignado al usuario']);
     expect(texts(el, '.roles-seccion .rol-chip b')).toEqual(['Analista', 'Histórico', 'Consulta']);
     expect(component.rolSeleccionado).toBeNull();
     expect(cambiados).toEqual([{ sisuId: 7, roles: [ANALISTA, HISTORICO, CONSULTA_USUARIO] }]);
     click(fixture, chip(el, 'SUI853'));
     expect(origenes(el, 'Sui')).toEqual([['Formatos', ''], ['Dashboard', 'Rol Consulta']]);
+    expect(estados(el, ['Sui: Formatos', 'Sui: Dashboard'])).toEqual([[false, true], [true, true]]);
+    expect(texts(el, '.rol-manda')).toEqual([AVISO_ROL]);
   });
 
-  it('removes a role after a confirmation stating the direct permissions stay, then refreshes the origins', () => {
-    const { fixture, el, roles, confirmation, cambiados } = setupRoles();
+  it('cancelling the assignment dialog assigns nothing', () => {
+    const { fixture, component, el, roles, confirmation } = setupRoles();
+    component.rolSeleccionado = 3;
+    fixture.detectChanges();
+    click(fixture, boton(el, '.roles-seccion .asignar', 'Asignar'));
+    expect(confirmation.confirm).toHaveBeenCalledTimes(1);
+    expect(roles.asignar).not.toHaveBeenCalled();
+    expect(texts(el, '.roles-seccion .rol-chip b')).toEqual(['Analista', 'Histórico']);
+  });
+
+  it('removes a role after a confirmation stating it does not restore the individual permissions turned off', () => {
+    // When Analista was assigned the server turned off the individual Inicio: after the removal only APS is back.
+    const { fixture, el, roles, confirmation, cambiados } = setupRoles({ permitidosDespues: [200, 201] });
     click(fixture, el.querySelector('.roles-seccion button[aria-label="Retirar rol Analista"]'));
 
     const confirmacion = confirmation.confirm.mock.calls[0][0] as Confirmation;
     expect(confirmacion.header).toBe('Retirar rol');
     expect(confirmacion.message).toBe('¿Seguro que desea retirar el rol «Analista» a Ana Pérez? Dejará de ver 2 ítems que solo le daba este rol '
-      + 'desde su próximo inicio de sesión o consulta de menú. Sus permisos directos se mantienen.');
+      + 'desde su próximo inicio de sesión o consulta de menú. Retirar el rol no devuelve los permisos individuales que se '
+      + 'desactivaron al asignarlo.');
     expect(roles.retirar).not.toHaveBeenCalled();
 
-    confirmacion.accept!();
-    fixture.detectChanges();
+    aceptar(fixture, confirmation);
     expect(roles.retirar).toHaveBeenCalledWith(7, 1);
     expect(texts(el, '.roles-seccion .success-message')).toEqual(['Rol retirado del usuario']);
     expect(texts(el, '.roles-seccion .rol-chip b')).toEqual(['Histórico']);
     expect(origenes(el, 'Configuración')).toEqual([['APS', 'Directo'], ['Empresas', ''], ['Seguridad', ''], ['Roles', '']]);
+    expect(origenes(el, 'General')).toEqual([['Inicio', '']]);
+    expect(estados(el, ['Configuración: APS', 'General: Inicio'])).toEqual([[true, false], [false, false]]);
+    expect(el.querySelector('.rol-manda')).toBeNull();
     expect(cambiados).toEqual([{ sisuId: 7, roles: [HISTORICO] }]);
   });
 
   it.each([
     [400, 'El rol está inactivo y no se puede asignar.'],
     [404, 'El rol no existe.'],
-    [403, 'Solo un superadministrador puede modificar, restablecer la contraseña o cambiar las asignaciones de otro superadministrador.']
+    [403, 'No tiene permisos para administrar usuarios']
   ])('shows the server message of a %i inline and keeps the roles', (status, message) => {
-    const { fixture, component, el, cambiados } = setupRoles({ asignar: () => throwError(() => ({ status, error: { message } })) });
+    const { fixture, component, el, confirmation, cambiados } = setupRoles({ asignar: () => throwError(() => ({ status, error: { message } })) });
     component.rolSeleccionado = 3;
     fixture.detectChanges();
     click(fixture, boton(el, '.roles-seccion .asignar', 'Asignar'));
+    aceptar(fixture, confirmation);
 
     expect(texts(el, '.roles-seccion .error-message')).toEqual([message]);
     expect(texts(el, '.roles-seccion .rol-chip b')).toEqual(['Analista', 'Histórico']);
@@ -536,10 +601,196 @@ describe('PermisosComponent roles (T4b: role assignment in the Permisos tab)', (
     expect(sw(el, 'Configuración: APS').checked).toBe(true);
   });
 
+  // L14: GET roles/usuarios/{sisuId} still lists per role the systems of its ACTIVE options (`sistemas`), but the
+  // locking no longer depends on it: an active role prevails in every system, even one listing no system.
+  it('ignores the API `sistemas`: an active role listing no system still locks every system', () => {
+    const { fixture, component, el, authService } = setupRoles({ rolesUsuario: [{ ...ANALISTA, sistemas: [] }] });
+    expect(texts(el, '.rol-manda')).toEqual([AVISO_ROL]);
+    expect(origenes(el, 'Configuración')).toEqual([['APS', 'Rol Analista'], ['Empresas', 'Rol Analista'], ['Seguridad', ''], ['Roles', '']]);
+    expect(estados(el, ['Configuración: APS', 'General: Inicio'])).toEqual([[true, true], [false, true]]);
+    expect(texts(el, '.roles-seccion .efectivo-cnt')).toEqual(['3 ítems efectivos']);
+
+    click(fixture, chip(el, 'SUI853'));
+    expect(texts(el, '.rol-manda')).toEqual([AVISO_ROL]);
+    component.guardar();
+    expect(authService.uptUserMenu).not.toHaveBeenCalled();
+  });
+
+  it('does not count an inactive menu of a role as effective, and the role still locks every system (same as the server)', () => {
+    // 950: an inactive AUGE_MENU row of SUI853 (getMenuCatalog lists active menus only).
+    const mixto: RolDeUsuario = { id: 5, nombre: 'Mixto', descripcion: null, estado: 1, activo: true, items: [200, 201, 950], sistemas: [1] };
+    const { fixture, el } = setupRoles({ rolesUsuario: [mixto] });
+    expect(origenes(el, 'Configuración')).toEqual([['APS', 'Rol Mixto'], ['Empresas', ''], ['Seguridad', ''], ['Roles', '']]);
+    // Server: VEO-Regulator = the role options (APS); SUI853 = nothing. Inicio adds nothing.
+    expect(texts(el, '.roles-seccion .efectivo-cnt')).toEqual(['1 ítem efectivo']);
+    expect(el.querySelector('.roles-seccion .ocultos')).toBeNull();
+    click(fixture, chip(el, 'SUI853'));
+    expect(texts(el, '.rol-manda')).toEqual([AVISO_ROL]);
+    expect(texts(el, '.sistema-chip')).toEqual(['SUI853 0 / 2', 'VEO-Regulator 1 / 5']);
+    expect(estados(el, ['Sui: Formatos', 'Sui: Dashboard'])).toEqual([[false, true], [false, true]]);
+  });
+
+  // S5: the API refuses (409) any system of a user with an active role, e.g. a role assigned by another admin meanwhile.
+  it('shows the server message of a 409 on save and reloads the roles and individual permissions', () => {
+    const mensaje = 'Este usuario tiene un rol asignado: sus permisos los define el rol. Retire el rol para editar los permisos individuales.';
+    let rolesServidor: RolDeUsuario[] = [];
+    const { fixture, el, authService, roles, cambiados } = setupRoles({
+      rolesDeUsuario: () => of(rolesServidor),
+      permitidosDespues: [200, 201]
+    });
+    authService.uptUserMenu.mockImplementation(() => {
+      rolesServidor = [{ ...ANALISTA, sistemas: [1] }];
+      return throwError(() => ({ status: 409, error: { message: mensaje } }));
+    });
+    expect(el.querySelector('.rol-manda')).toBeNull();
+    click(fixture, sw(el, 'Configuración: Empresas'));
+    click(fixture, boton(el, '.permisos-bar', 'Guardar permisos'));
+
+    expect(texts(el, '.panel-body > .error-message')).toEqual([mensaje]);
+    expect(el.querySelector('.panel-body > .success-message')).toBeNull();
+    expect(roles.rolesDeUsuario).toHaveBeenCalledTimes(2);
+    expect(authService.getMenuUserOptions).toHaveBeenCalledTimes(2);
+    expect(texts(el, '.roles-seccion .rol-chip b')).toEqual(['Analista']);
+    expect(cambiados).toEqual([{ sisuId: 7, roles: [{ ...ANALISTA, sistemas: [1] }] }]);
+    expect(texts(el, '.rol-manda')).toEqual([AVISO_ROL]);
+    expect(origenes(el, 'Configuración')).toEqual([['APS', 'Rol Analista'], ['Empresas', 'Rol Analista'], ['Seguridad', ''], ['Roles', '']]);
+    expect(texts(el, '.cambios-text')).toEqual(['Sin cambios']);
+  });
+
+  it('keeps the selection and reloads nothing when the save fails for another reason', () => {
+    const { fixture, el, authService, roles } = setupRoles({ rolesUsuario: [] });
+    authService.uptUserMenu.mockImplementation(() => throwError(() => new Error('Hubo un problema en el servidor.')));
+    click(fixture, sw(el, 'Configuración: Empresas'));
+    click(fixture, boton(el, '.permisos-bar', 'Guardar permisos'));
+
+    expect(texts(el, '.panel-body > .error-message')).toEqual(['Error al guardar los permisos']);
+    expect(roles.rolesDeUsuario).toHaveBeenCalledTimes(1);
+    expect(authService.getMenuUserOptions).toHaveBeenCalledTimes(1);
+    expect(texts(el, '.cambios-text')).toEqual(['1 cambio sin guardar']);
+  });
+
   it('says when the user has no roles and when no role exists yet', () => {
     const { el } = setupRoles({ rolesUsuario: [], roles: [] });
     expect(texts(el, '.roles-seccion .sin-roles')).toEqual(['Sin roles asignados. Sus permisos directos siguen funcionando igual.']);
     expect(texts(el, '.roles-seccion .info-message')).toEqual(['Todavía no hay roles. Se crean en Configuración › Roles; los permisos directos funcionan igual.']);
     expect(el.querySelector('.roles-seccion .asignar')).toBeNull();
+  });
+
+  // S3: a user without roles, or whose roles are all inactive, keeps any individual option, editable and saved everywhere.
+  it.each([
+    ['without roles', [] as RolDeUsuario[]],
+    ['with an inactive role only', [HISTORICO]]
+  ])('keeps the individual permissions of a user %s editable and saved in every system', (_caso, rolesUsuario) => {
+    const { fixture, el, authService } = setupRoles({ rolesUsuario });
+    expect(origenes(el, 'Configuración')).toEqual([['APS', 'Directo'], ['Empresas', ''], ['Seguridad', ''], ['Roles', '']]);
+    expect(origenes(el, 'General')).toEqual([['Inicio', 'Directo']]);
+    expect(estados(el, ['Configuración: APS', 'Configuración: Empresas', 'General: Inicio'])).toEqual([[true, false], [false, false], [true, false]]);
+    expect(el.querySelector('.rol-manda')).toBeNull();
+    expect(el.querySelector('.marcar-acciones')).not.toBeNull();
+    expect(texts(el, '.roles-seccion .efectivo-cnt')).toEqual(['2 ítems efectivos']);
+
+    click(fixture, sw(el, 'Configuración: Empresas'));
+    click(fixture, boton(el, '.permisos-bar', 'Guardar permisos'));
+    const calls = authService.uptUserMenu.mock.calls as unknown as [number, number[], number][];
+    expect(calls).toHaveLength(2);
+    expect([...calls.find((c) => c[2] === 1)![1]].sort((a, b) => a - b)).toEqual([100, 200, 201, 202]);
+    expect(calls.find((c) => c[2] === 3)).toEqual([7, [], 3]);
+  });
+});
+
+// Bug report 2026-11-30 (roles-prevalecen S2, S5): "NG0100 ... Previous value: '-1'. Current value: '20'. Expression
+// location: _PermisosComponent" while assigning a role. The app bootstraps zoneless (main.ts has no
+// provideZoneChangeDetection: the Angular 21 default), so only a listener of this view or an explicit notification
+// re-renders it. The confirmation dialog runs `accept` from its own view and the roles API answers later: the role
+// state changed unrendered, and the next tick's dev-mode check found `@if (rolesExito)` (block 20) shown.
+describe('PermisosComponent role assignment in a zoneless app (bug report 2026-11-30)', () => {
+  // The select's overlay reads matchMedia when it is destroyed: tear the fixture down before restoring it.
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    vi.unstubAllGlobals();
+  });
+
+  it('chooses a role in the select, confirms, assigns it and shows the reloaded roles without NG0100', async () => {
+    const asignar$ = new Subject<RolRespuesta>();
+    const rolesDespues$ = new Subject<RolDeUsuario[]>();
+    const permitidosDespues$ = new Subject<number[]>();
+    const analista: RolDeUsuario = { ...ANALISTA, sistemas: [1] };
+    const consulta: RolDeUsuario = { ...CONSULTA_USUARIO, sistemas: [3] };
+    const roles = {
+      listar: vi.fn(() => of([listado(ANALISTA), CONSULTA, VIEJO])),
+      rolesDeUsuario: vi.fn((): Observable<RolDeUsuario[]> => of([analista])),
+      asignar: vi.fn(() => asignar$),
+      retirar: vi.fn()
+    };
+    // HTTP answers after the constructor, as in the browser.
+    const usuarios$ = new Subject<typeof UI_USERS>();
+    const authService = {
+      getAllUsers: vi.fn(() => usuarios$),
+      getMenuUserOptions: vi.fn((): Observable<number[]> => of([200, 201, 100, 400, 401])),
+      getMenuCatalog: vi.fn(() => of(UI_CATALOG)),
+      getSistemasPorUsuario: vi.fn(() => of({ asignados: [{ SIST_ID: 1 }, { SIST_ID: 3 }], sinAsignar: [] })),
+      uptUserMenu: vi.fn(() => of({}))
+    };
+    const confirmation = { confirm: vi.fn() };
+    TestBed.configureTestingModule({
+      imports: [PermisosComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: AuthService, useValue: authService },
+        { provide: RolesService, useValue: roles },
+        { provide: ConfirmationService, useValue: confirmation }
+      ]
+    });
+    const appRef = TestBed.inject(ApplicationRef);
+    const fixture = TestBed.createComponent(PermisosComponent);
+    fixture.autoDetectChanges();
+    usuarios$.next(UI_USERS);
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    const asignar = () => boton(el, '.roles-seccion .asignar', 'Asignar');
+
+    userButton(el, 'Ana').click();
+    await fixture.whenStable();
+    expect(asignar().disabled).toBe(true);
+
+    // As a user: open "Rol para asignar" and click "Consulta" (jsdom has no matchMedia, which the overlay reads).
+    vi.stubGlobal('matchMedia', (media: string) => ({ matches: false, media, addEventListener: () => {}, removeEventListener: () => {} }));
+    (el.querySelector('.roles-seccion .asignar p-select') as HTMLElement).click();
+    await fixture.whenStable();
+    Array.from(el.querySelectorAll<HTMLElement>('.roles-seccion .asignar li[role="option"]')).find((li) => li.textContent!.includes('Consulta'))!.click();
+    await fixture.whenStable();
+    expect(asignar().disabled).toBe(false);
+
+    asignar().click();
+    await fixture.whenStable();
+    expect(roles.asignar).not.toHaveBeenCalled();
+    // The dialog's accept button: its click is a listener of the dialog's view, which schedules the tick.
+    (confirmation.confirm.mock.calls[0][0] as Confirmation).accept!();
+    appRef.tick();
+    expect(roles.asignar).toHaveBeenCalledWith(7, 3);
+    expect(asignar().disabled).toBe(true);
+
+    roles.rolesDeUsuario.mockImplementation(() => rolesDespues$);
+    authService.getMenuUserOptions.mockImplementation(() => permitidosDespues$);
+    asignar$.next({ message: 'Rol asignado al usuario' });
+    asignar$.complete();
+    appRef.tick();
+    await fixture.whenStable();
+    expect(texts(el, '.roles-seccion .success-message')).toEqual(['Rol asignado al usuario']);
+
+    // The server turned off the individual Formatos (SUI853) outside the new role (T1).
+    rolesDespues$.next([analista, consulta]);
+    rolesDespues$.complete();
+    permitidosDespues$.next([200, 201, 100]);
+    permitidosDespues$.complete();
+    await fixture.whenStable();
+    expect(roles.rolesDeUsuario).toHaveBeenCalledTimes(2);
+    expect(authService.getMenuUserOptions).toHaveBeenCalledTimes(2);
+    expect(texts(el, '.roles-seccion .rol-chip b')).toEqual(['Analista', 'Consulta']);
+    expect(asignar().disabled).toBe(true);
+    chip(el, 'SUI853').click();
+    await fixture.whenStable();
+    expect(origenes(el, 'Sui')).toEqual([['Formatos', ''], ['Dashboard', 'Rol Consulta']]);
+    expect(texts(el, '.rol-manda')).toEqual([AVISO_ROL]);
   });
 });

@@ -6,8 +6,33 @@ using Veolia.Api.Infrastructure.Data;
 
 namespace Veolia.Api.Modules.Auth.Login;
 
-public class LoginRepository(IOracleConnectionFactory connectionFactory, IConfiguration configuration, IVerificadorClave verificador) : ILoginRepository, ILoginMotivoRepository
+public class LoginRepository(IOracleConnectionFactory connectionFactory, IConfiguration configuration, IVerificadorClave verificador) : ILoginRepository, ILoginMotivoRepository, ILoginDobleFactorRepository, ILoginModoSuperAdminRepository
 {
+    // superadmin-multisistema T1 (S4): the checks of LoginAsync without AUGE_USUASISTEMA; the caller decides the mode.
+    public async Task<LoginRepositoryResult> ValidarUsuarioAsync(string correo, string pass, CancellationToken cancellationToken)
+    {
+        using var connection = await OpenConnectionAsync(cancellationToken);
+        var validation = await ValidateUserAsync(connection, correo, pass, cancellationToken);
+        return validation.User is { } user
+            ? new LoginRepositoryResult(LoginOutcomeKind.Success, "OK", Usuario: user,
+                SisuIdIntento: validation.SisuIdIntento, DobleFactorRequerido: validation.DobleFactorRequerido)
+            : new LoginRepositoryResult(LoginOutcomeKind.InvalidCredentials, InvalidCredentialsMessage,
+                Motivo: validation.Motivo, SisuIdIntento: validation.SisuIdIntento);
+    }
+
+    public async Task<bool> CorreoDelUsuarioAsync(long sisuId, string correo, CancellationToken cancellationToken)
+    {
+        const string sql = @"
+SELECT COUNT(1)
+FROM AUGE_SISUSUARIO
+WHERE SISU_ID = :sisuId
+  AND LOWER(SISU_CORREO) = LOWER(:correo)
+  AND SISU_ESTADO = 1";
+
+        using var connection = await OpenConnectionAsync(cancellationToken);
+        return await connection.ExecuteScalarAsync<int>(new CommandDefinition(sql, new { sisuId, correo }, cancellationToken: cancellationToken)) > 0;
+    }
+
     // T3b (L12): bcrypt hash of a random value with the production work factor (10, UsuariosRepository).
     // Unknown and blank e-mails are verified against it so every rejection costs one bcrypt check and
     // "inexistente" cannot be told from an existing or inactive account by response time.
@@ -45,7 +70,8 @@ ORDER BY s.SIST_NOMBRE";
     private const string InvalidCredentialsMessage = "Correo o contraseña inválida";
 
     /// <summary>User after a password check plus, when rejected, why (F4 RF-F4-2, only for the access log).</summary>
-    private sealed record UserValidation(Dictionary<string, object?>? User, LoginMotivoFallo? Motivo, long? SisuIdIntento);
+    /// <param name="DobleFactorRequerido">doble-factor-por-usuario T2 (S6): SISU_DOBLEFACTOR of the user; false only for an exact 0.</param>
+    private sealed record UserValidation(Dictionary<string, object?>? User, LoginMotivoFallo? Motivo, long? SisuIdIntento, bool DobleFactorRequerido = true);
 
     private async Task<UserValidation> ValidateUserAsync(System.Data.IDbConnection connection, string correo, string pass, CancellationToken cancellationToken)
     {
@@ -58,6 +84,7 @@ ORDER BY s.SIST_NOMBRE";
         // F4: inactive users are read too so the access log can tell "usuario inactivo" from
         // "usuario inexistente"; they are still rejected below. The active row wins when an e-mail is
         // duplicated, as with the former SISU_ESTADO = 1 filter.
+        // doble-factor-por-usuario T2 (S6): the per-user second-factor flag is read with the same row.
         const string userSql = @"
 SELECT
     SISU_ID,
@@ -65,7 +92,8 @@ SELECT
     SISU_APELLIDOS AS SISU_APELLIDO,
     SISU_CORREO,
     SISU_PASS,
-    SISU_ESTADO
+    SISU_ESTADO,
+    SISU_DOBLEFACTOR
 FROM AUGE_SISUSUARIO
 WHERE LOWER(SISU_CORREO) = LOWER(:correo)
 ORDER BY CASE WHEN SISU_ESTADO = 1 THEN 0 ELSE 1 END";
@@ -95,16 +123,39 @@ ORDER BY CASE WHEN SISU_ESTADO = 1 THEN 0 ELSE 1 END";
         }
 
         user.Remove("SISU_PASS");
-        return new(user, null, sisuId);
+        // T2 (S6): the flag only drives validate-credentials; it is not part of the login response.
+        user.Remove("SISU_DOBLEFACTOR", out object? dobleFactor);
+        return new(user, null, sisuId, !EsCero(dobleFactor));
+    }
+
+    // T2 (S6): only an integral 0 turns the second factor off; null, missing or any other value keeps it (fail closed).
+    private static bool EsCero(object? value)
+    {
+        if (value is not IConvertible convertible || convertible.GetTypeCode() is < TypeCode.SByte or > TypeCode.Decimal)
+        {
+            return false;
+        }
+
+        try
+        {
+            return convertible.ToDecimal(CultureInfo.InvariantCulture) == 0m;
+        }
+        catch (Exception ex) when (ex is OverflowException or FormatException or InvalidCastException)
+        {
+            return false;
+        }
     }
 
     private void VerificarFicticio(string? pass) => _ = verificador.Verificar(pass ?? string.Empty, HashFicticio);
 
     public async Task<ValidacionCredencialesResult> ValidarCredencialesAsync(string correo, string pass, CancellationToken cancellationToken)
+        => (await ValidarCredencialesDobleFactorAsync(correo, pass, cancellationToken)).Validacion;
+
+    public async Task<ValidacionDobleFactorResult> ValidarCredencialesDobleFactorAsync(string correo, string pass, CancellationToken cancellationToken)
     {
         using var connection = await OpenConnectionAsync(cancellationToken);
         var validation = await ValidateUserAsync(connection, correo, pass, cancellationToken);
-        if (validation.User is null) return new(null, validation.Motivo, validation.SisuIdIntento);
+        if (validation.User is null) return new(new(null, validation.Motivo, validation.SisuIdIntento), DobleFactorRequerido: true);
 
         const string sql = @"
 SELECT DISTINCT s.SIST_ID, s.SIST_NOMBRE
@@ -117,8 +168,9 @@ ORDER BY s.SIST_NOMBRE";
         var rows = await connection.QueryAsync(new CommandDefinition(sql,
             new { sisuId = validation.SisuIdIntento!.Value }, cancellationToken: cancellationToken));
         // T4 (doble-factor): who passed, so the controller binds the second-factor step to that user.
-        return new(rows.Select(ToDictionaryObject).ToList(), null, validation.SisuIdIntento,
-            validation.User.TryGetValue("SISU_CORREO", out var correoGuardado) ? correoGuardado as string : null);
+        return new(new(rows.Select(ToDictionaryObject).ToList(), null, validation.SisuIdIntento,
+            validation.User.TryGetValue("SISU_CORREO", out var correoGuardado) ? correoGuardado as string : null),
+            validation.DobleFactorRequerido);
     }
 
     public async Task<IReadOnlyList<object>?> ValidateCredentialsAsync(string correo, string pass, CancellationToken cancellationToken)
@@ -139,7 +191,7 @@ ORDER BY s.SIST_NOMBRE";
         if (sistemaRow is null)
         {
             return new LoginRepositoryResult(LoginOutcomeKind.InvalidSystem, "Sistema no encontrado para el usuario",
-                Motivo: LoginMotivoFallo.SistemaNoAsignado, SisuIdIntento: sisuId);
+                Motivo: LoginMotivoFallo.SistemaNoAsignado, SisuIdIntento: sisuId, DobleFactorRequerido: validation.DobleFactorRequerido);
         }
 
         var sistema = ToDictionaryObject(sistemaRow);
@@ -150,7 +202,8 @@ ORDER BY s.SIST_NOMBRE";
             "OK",
             Usuario: user,
             Sistema: sistema,
-            AuthToken: authToken);
+            AuthToken: authToken,
+            DobleFactorRequerido: validation.DobleFactorRequerido);
     }
 
     public async Task<SwitchSistemaRepositoryResult> SwitchSistemaAsync(long sisuId, int idSistema, CancellationToken cancellationToken)

@@ -189,9 +189,9 @@ public interface ISegundoFactorTransaccion
 
     /// <summary>
     /// T5, L17 (<see cref="SuperAdminProteccion"/>): locks the user's AUGE_SISUSUARIO row and throws
-    /// <see cref="SuperAdminProtegidoException"/> when it is a superadmin account and the actor is not an active superadmin.
+    /// <see cref="SuperAdminProtegidoException"/> when it is a superadmin account (any caller, superadmin-multisistema T2).
     /// </summary>
-    Task ExigirPermisoSobreObjetivoAsync(long actorSisuId);
+    Task ExigirPermisoSobreObjetivoAsync();
 
     /// <summary>
     /// T5, T8b rule (<see cref="SuperAdminPerfilRepository"/>): locks the active superadmins, then the user's row. Null when

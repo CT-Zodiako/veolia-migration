@@ -209,8 +209,18 @@ export function describirOrigen(origen: OrigenItem, roles: readonly string[]): s
 }
 
 /**
- * RF-F1-8: effective menu = union of the ACTIVE roles' items and the direct permissions; an item granted twice
- * counts once. Only items with access, in the systems assigned to the user (null = every system).
+ * odd/tasks/roles-prevalecen.md S3/S4 as rewritten by L14, as the server's MenuEfectivoSql: with at least one ACTIVE
+ * role the role prevails in every system, whatever its options (the API `sistemas` decides nothing).
+ */
+export function tieneRolActivo(roles: readonly RolConItems[]): boolean {
+  return roles.some((r) => r.activo);
+}
+
+/**
+ * odd/tasks/roles-prevalecen.md S3/S4 as rewritten by L14 (supersedes the RF-F1-8 union), as the server's
+ * MenuEfectivoSql: with an active role (tieneRolActivo), exactly the union of the active roles' items, in every system
+ * (nothing in a system where they have none; the direct permissions add nothing anywhere); without one, the direct
+ * permissions. Only catalog leaves (active menus), each once, in the systems assigned to the user (null = every system).
  */
 export function menuEfectivo(
   catalogo: CatalogoMenu,
@@ -220,6 +230,7 @@ export function menuEfectivo(
 ): MenuEfectivo {
   const itemsPorRol = roles.map((r) => ({ rol: r, items: new Set(r.items) }));
   const directosSet = new Set(directos ?? []);
+  const rolManda = tieneRolActivo(roles);
   const ocultos = new Set<number>();
   const sistemasOcultos: string[] = [];
   let total = 0;
@@ -230,8 +241,8 @@ export function menuEfectivo(
       const filas: FilaEfectiva[] = [];
       for (const hoja of g.hojas) {
         const conItem = itemsPorRol.filter((x) => x.items.has(hoja.id));
-        const rolesActivos = conItem.filter((x) => x.rol.activo).map((x) => x.rol.id);
-        const directo = directosSet.has(hoja.id);
+        const rolesActivos = rolManda ? conItem.filter((x) => x.rol.activo).map((x) => x.rol.id) : [];
+        const directo = !rolManda && directosSet.has(hoja.id);
         const origen = origenItem(rolesActivos.length > 0, directo);
         if (!origen) continue;
         if (!asignado) {

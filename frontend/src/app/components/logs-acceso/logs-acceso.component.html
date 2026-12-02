@@ -33,59 +33,97 @@
       </small>
     </div>
 
-    <div *ngIf="error" class="error-message">{{ error }}</div>
+    <div *ngIf="error && error !== errorCarga" class="error-message">{{ error }}</div>
     <div *ngIf="aviso" class="success-message">{{ aviso }}</div>
 
-    <div class="card-section">
-      <p-table
-        [value]="filas"
-        [lazy]="true"
-        [lazyLoadOnInit]="false"
-        [loading]="cargando"
-        [paginator]="true"
-        [rows]="tamanoPagina"
-        [first]="primero"
-        [totalRecords]="total"
-        [showCurrentPageReport]="true"
-        currentPageReportTemplate="{first} - {last} de {totalRecords}"
-        [tableStyle]="{ 'min-width': '100%' }"
-        (onLazyLoad)="cambiarPagina($event)"
-      >
-        <ng-template pTemplate="header">
-          <tr>
-            <th>Fecha-hora</th>
-            <th>Evento</th>
-            <th>Resultado</th>
-            <th>Motivo</th>
-            <th>Usuario / correo</th>
-            <th>IP</th>
-            <th>User-agent</th>
-          </tr>
-        </ng-template>
-        <ng-template pTemplate="body" let-fila>
-          <tr>
-            <td class="nowrap">{{ fechaHora(fila) }}</td>
-            <td>{{ etiquetaEvento(fila.evento) }}</td>
-            <td>
-              <span class="resultado" [class.resultado-exitoso]="fila.resultado === 'EXITOSO'" [class.resultado-fallido]="fila.resultado === 'FALLIDO'">
-                {{ etiquetaResultado(fila.resultado) }}
-              </span>
-            </td>
-            <td>{{ fila.motivoEtiqueta }}</td>
-            <td>
-              {{ fila.correo }}
-              <span *ngIf="fila.superAdmin" class="badge-superadmin">Superadmin</span>
-            </td>
-            <td>{{ fila.ip }}</td>
-            <td class="user-agent" [title]="fila.userAgent || ''">{{ fila.userAgent }}</td>
-          </tr>
-        </ng-template>
-        <ng-template pTemplate="emptymessage">
-          <tr>
-            <td colspan="7">No hay registros para el filtro seleccionado.</td>
-          </tr>
-        </ng-template>
-      </p-table>
+    <!-- KPI cards: the last searched filters over every matching row (server-side), not only the page. -->
+    <div class="kpi-cards" [class.cargando]="cargandoResumen">
+      <article *ngFor="let kpi of kpis" class="card-section" [attr.aria-labelledby]="'kpi-' + kpi.campo" [attr.aria-busy]="cargandoResumen">
+        <div class="kpi-label">
+          <span class="kpi-icon" [class.danger]="kpi.peligro"><i class="pi" [ngClass]="kpi.icono" aria-hidden="true"></i></span>
+          <span [id]="'kpi-' + kpi.campo">{{ kpi.etiqueta }}</span>
+        </div>
+        <div class="kpi-value">{{ valorKpi(kpi.campo) }}</div>
+        <div *ngIf="kpi.ayuda" class="kpi-foot">{{ kpi.ayuda }}</div>
+      </article>
     </div>
+    <div *ngIf="errorResumen" class="kpi-error">No se pudieron cargar los indicadores del filtro.</div>
+
+    <!-- control-bitacora S2/S3: the page as a log grouped by day (shared bitácora blocks). -->
+    <section class="card-section bitacora" aria-labelledby="logs-bitacora-titulo" [attr.aria-busy]="cargando">
+      <div class="bitacora-barra">
+        <h2 id="logs-bitacora-titulo">Bitácora de accesos</h2>
+        @if (!errorCarga && !cargando) {<span class="count">{{ conteo }}</span>}
+        <ng-container *ngTemplateOutlet="chipsFiltro"></ng-container>
+      </div>
+
+      @if (cargando) {
+        <div class="estado-cargando" role="status"><span class="spin" aria-hidden="true"></span>Cargando logs de acceso…</div>
+        @for (ancho of [75, 60, 70, 55]; track $index) {
+          <div class="esqueleto" aria-hidden="true">
+            <span class="skel"></span><span class="skel nodo"></span>
+            <div><span class="skel" [style.width.%]="ancho"></span><span class="skel" [style.width.%]="ancho / 2"></span></div>
+          </div>
+        }
+      } @else if (errorCarga) {
+        <div class="estado estado-error" role="alert">
+          <span class="estado-icono" aria-hidden="true"><i class="pi pi-exclamation-triangle"></i></span>
+          <b>{{ errorCarga }}</b>
+          <span>El registro es de solo lectura: no se modificó nada. Se conservan sus filtros.</span>
+          <p-button type="button" icon="pi pi-refresh" label="Reintentar" severity="secondary" [outlined]="true" (onClick)="reintentar()"></p-button>
+        </div>
+      } @else if (!dias.length) {
+        <div class="estado estado-vacio">
+          <span class="estado-icono" aria-hidden="true"><i class="pi pi-search"></i></span>
+          <b>No hay registros para el filtro seleccionado.</b>
+          @if (chips.length) {
+            <ng-container *ngTemplateOutlet="chipsFiltro"></ng-container>
+            <p-button type="button" class="limpiar-filtros" icon="pi pi-filter-slash" label="Limpiar filtros" severity="secondary"
+              [outlined]="true" (onClick)="limpiar()"></p-button>
+          }
+        </div>
+      } @else {
+        @for (dia of dias; track dia.titulo) {
+          <app-bitacora-dia [titulo]="dia.titulo" [resumen]="dia.resumen" [destacado]="dia.destacado">
+            @for (grupo of dia.grupos; track grupo[0].id) {
+              <li app-bitacora-evento [fecha]="grupo[0].fecha" [relativo]="relativo(grupo[0])" [icono]="icono(grupo[0].evento)"
+                [etiqueta]="etiquetaEvento(grupo[0].evento)" [tono]="grupo[0].resultado === 'FALLIDO' ? 'peligro' : 'normal'"
+                [lado]="grupo[0].ip || 'Sin IP'">
+                <span bitacora-frase><b>{{ quien(grupo[0]) }}</b>@if (grupo[0].superAdmin) {&ngsp;<span class="badge-superadmin"><i class="pi pi-shield" aria-hidden="true"></i>Superadmin</span>} {{ verbo(grupo[0]) }}@if (grupo.length > 1) {&ngsp;<b>{{ rafaga(grupo) }}</b>}</span>
+                <span bitacora-meta class="resultado" [class.resultado-exitoso]="grupo[0].resultado === 'EXITOSO'" [class.resultado-fallido]="grupo[0].resultado === 'FALLIDO'"><i class="pi" [class.pi-check]="grupo[0].resultado === 'EXITOSO'" [class.pi-times]="grupo[0].resultado !== 'EXITOSO'" aria-hidden="true"></i>{{ etiquetaResultado(grupo[0].resultado) }}</span>
+                @if (grupo[0].motivoEtiqueta) {<span bitacora-meta>{{ grupo[0].motivoEtiqueta }}</span>}
+                <span bitacora-meta>{{ sistema(grupo[0]) }}</span>
+                @if (grupo.length > 1) {
+                  <button bitacora-meta type="button" class="ver-intentos" [attr.aria-expanded]="abiertos.has(grupo[0].id)"
+                    [attr.aria-controls]="'logs-intentos-' + grupo[0].id" (click)="alternarIntentos(grupo[0].id)"><i class="pi pi-chevron-right" aria-hidden="true"></i>Ver los {{ grupo.length }} intentos</button>
+                }
+                @if (grupo.length > 1 && abiertos.has(grupo[0].id)) {
+                  <ul bitacora-detalle class="intentos" [id]="'logs-intentos-' + grupo[0].id">
+                    @for (intento of grupo; track intento.id) {
+                      <li><span class="num">{{ hora(intento) }}</span>&ngsp;<span>{{ intento.motivoEtiqueta }}</span>&ngsp;<span class="num">{{ intento.ip }}</span></li>
+                    }
+                  </ul>
+                }
+              </li>
+            }
+          </app-bitacora-dia>
+        }
+      }
+
+      @if (total > 0) {
+        <p-paginator [rows]="tamanoPagina" [first]="primero" [totalRecords]="total" [showCurrentPageReport]="true"
+          currentPageReportTemplate="{first} - {last} de {totalRecords}" (onPageChange)="cambiarPagina($event)"></p-paginator>
+      }
+    </section>
+
+    <ng-template #chipsFiltro>
+      @if (chips.length) {
+        <span class="chips">
+          @for (chip of chips; track chip.clave) {
+            <span class="chip">{{ chip.texto }}<button type="button" [attr.aria-label]="'Quitar filtro ' + chip.nombre" (click)="quitarFiltro(chip.clave)"><i class="pi pi-times" aria-hidden="true"></i></button></span>
+          }
+        </span>
+      }
+    </ng-template>
   </ng-container>
 </div>

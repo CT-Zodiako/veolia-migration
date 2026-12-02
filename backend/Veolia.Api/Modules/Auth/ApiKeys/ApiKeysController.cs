@@ -7,8 +7,8 @@ namespace Veolia.Api.Modules.Auth.ApiKeys;
 /// <summary>
 /// odd/tasks/apikeys.md T3 (S1-S3, S5, S9): the superadmin section issues, lists and revokes the API keys clients use
 /// with APItarifasOCI (header <c>X-Api-Key</c>). Every endpoint checks the active-superadmin flag server-side first (an
-/// admin or any other user gets 403 and nothing is read or written) and is allowlisted for the exclusive profile
-/// ([PermitirSuperAdmin]). Route values and the body are read by the actions themselves after the guard (no
+/// admin, any other user or a normal-system session gets 403 and nothing is read or written) and is allowlisted for the
+/// superadmin mode ([PermitirSuperAdmin]). Route values and the body are read by the actions themselves after the guard (no
 /// <c>[FromBody]</c>, which <c>[ApiController]</c> would bind and validate before the action, odd/tasks/apikeys.md L13
 /// B1): a non-superadmin gets 403 whatever it sends; a superadmin with a malformed body gets 400 with a Spanish message.
 /// The key is generated here (<see cref="ApiKeyGenerador"/>) and returned only in the POST answer; the repository

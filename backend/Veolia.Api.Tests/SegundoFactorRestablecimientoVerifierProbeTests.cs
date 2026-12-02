@@ -19,7 +19,7 @@ public sealed class SegundoFactorRestablecimientoVerifierProbeTests(AuthApiSmoke
     private const string UrlListaSuperAdmin = "/api/v1/auth/superadmin/usuarios";
     private const string ExclusivoMessage = "El perfil superadministrador solo puede acceder a la sección de superadministración.";
     private const string NotSuperAdminMessage = "Acceso denegado: esta opción es exclusiva del superadministrador";
-    private const string ProtegidoMessage = "Solo un superadministrador puede modificar, restablecer la contraseña o cambiar las asignaciones de otro superadministrador.";
+    private const string ProtegidoMessage = "Esta cuenta es de superadministrador: se gestiona desde Superadministradores, en el modo Control. Desde Usuarios solo se le pueden asignar sistemas, menús y roles.";
     private const string SinSegundoFactorMessage = "El usuario no tiene doble factor activo ni pendiente: no hay nada que restablecer.";
     private const long Normal = 4501;
 
@@ -47,7 +47,7 @@ public sealed class SegundoFactorRestablecimientoVerifierProbeTests(AuthApiSmoke
     {
         Sembrar();
         var antesLog = factory.LogAccesoRepository.Registros.Count;
-        var response = await Send(HttpMethod.Post, UrlSuperAdmin, new { sisuId = TestJwt.AdminSuperAdminSisuId }, TestJwt.Build(TestJwt.InactiveSuperAdminSisuId));
+        var response = await Send(HttpMethod.Post, UrlSuperAdmin, new { sisuId = TestJwt.AdminSuperAdminSisuId }, TestJwt.BuildModoSuperAdmin(TestJwt.InactiveSuperAdminSisuId));
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal(NotSuperAdminMessage, await Message(response));
@@ -55,14 +55,14 @@ public sealed class SegundoFactorRestablecimientoVerifierProbeTests(AuthApiSmoke
         SinCambios(antesLog);
     }
 
-    [Theory] // exclusive profile: a deactivated superadmin holding menu 204 still never reaches Usuarios
+    [Theory] // superadmin-multisistema T2 (S4): the superadmin mode never reaches Usuarios, deactivated account with menu 204 included
     [InlineData("GET", UrlEstados)]
     [InlineData("POST", UrlUsuarios)]
     public async Task InactiveSuperAdmin_WithMenu204_UsuariosRoutes_Are403Exclusivo(string method, string url)
     {
         Sembrar();
         var antesLog = factory.LogAccesoRepository.Registros.Count;
-        var response = await Send(new HttpMethod(method), url, method == "POST" ? new { id = Normal } : null, TestJwt.Build(TestJwt.InactiveSuperAdminSisuId, idSistema: 1));
+        var response = await Send(new HttpMethod(method), url, method == "POST" ? new { id = Normal } : null, TestJwt.BuildModoSuperAdmin(TestJwt.InactiveSuperAdminSisuId));
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal(ExclusivoMessage, await Message(response));
@@ -111,7 +111,7 @@ public sealed class SegundoFactorRestablecimientoVerifierProbeTests(AuthApiSmoke
         Db.Filas.Remove(TestJwt.AdminSuperAdminSisuId);
         var antesLog = factory.LogAccesoRepository.Registros.Count;
 
-        var response = await Send(HttpMethod.Post, UrlSuperAdmin, new { sisuId = TestJwt.AdminSuperAdminSisuId }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await Send(HttpMethod.Post, UrlSuperAdmin, new { sisuId = TestJwt.AdminSuperAdminSisuId }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal(SinSegundoFactorMessage, await Message(response));
@@ -124,7 +124,7 @@ public sealed class SegundoFactorRestablecimientoVerifierProbeTests(AuthApiSmoke
         Sembrar();
         Db.Filas[TestJwt.InactiveSuperAdminSisuId] = new SegundoFactorFila(TestJwt.InactiveSuperAdminSisuId, "v1:x", 1, null, 0, null, null);
 
-        var response = await Send(HttpMethod.Post, UrlSuperAdmin, new { sisuId = TestJwt.InactiveSuperAdminSisuId }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await Send(HttpMethod.Post, UrlSuperAdmin, new { sisuId = TestJwt.InactiveSuperAdminSisuId }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.False(Db.Filas.ContainsKey(TestJwt.InactiveSuperAdminSisuId));
@@ -135,7 +135,7 @@ public sealed class SegundoFactorRestablecimientoVerifierProbeTests(AuthApiSmoke
     {
         Sembrar();
         var estados = await (await Send(HttpMethod.Get, UrlEstados, null, TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1))).Content.ReadAsStringAsync();
-        var lista = await (await Send(HttpMethod.Get, UrlListaSuperAdmin, null, TestJwt.Build(TestJwt.SuperAdminSisuId))).Content.ReadAsStringAsync();
+        var lista = await (await Send(HttpMethod.Get, UrlListaSuperAdmin, null, TestJwt.BuildModoSuperAdmin())).Content.ReadAsStringAsync();
 
         Assert.DoesNotContain("v1:", estados, StringComparison.Ordinal);
         Assert.DoesNotContain("v1:", lista, StringComparison.Ordinal);
@@ -183,7 +183,7 @@ public sealed class SegundoFactorRestablecimientoVerifierProbeTests(AuthApiSmoke
             .Responder("FROM AUGE_SEGUNDOFACTOR", FilaSefa(TestJwt.AdminSuperAdminSisuId, 1m))
             .Responder("SISU_SUPERADMIN = 1 AND SISU_ESTADO = 1 FOR UPDATE", Ids("SISU_ID", TestJwt.AdminSuperAdminSisuId));
 
-        var response = await Send(Real(db), HttpMethod.Post, UrlSuperAdmin, new { sisuId = TestJwt.AdminSuperAdminSisuId }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await Send(Real(db), HttpMethod.Post, UrlSuperAdmin, new { sisuId = TestJwt.AdminSuperAdminSisuId }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal(NotSuperAdminMessage, await Message(response));

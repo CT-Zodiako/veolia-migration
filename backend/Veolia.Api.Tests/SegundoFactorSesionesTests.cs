@@ -89,6 +89,31 @@ public sealed class SegundoFactorSesionesTests(AuthApiSmokeFactory factory) : IC
         Assert.False(sesiones.ComprobanteValido(comprobante, 101));
     }
 
+    // odd/tasks/doble-factor-por-usuario.md T3b (native review R1-001/R3-002 of T3): a proof minted without second factor
+    // is honoured only while the login reads the flag as exactly 0; otherwise it is refused and dropped (fail closed),
+    // with or without spending. A proof from a verified code is unaffected by the flag.
+    [Fact]
+    public void ProofWithoutSecondFactor_IsRefusedAndDropped_WhenTheLoginReadsTheFlagOn_VerifiedProofUnaffected()
+    {
+        var (sesiones, _) = Nuevas();
+        var sinFactor = sesiones.EmitirComprobanteSinSegundoFactor(101);
+        var otroSinFactor = sesiones.EmitirComprobanteSinSegundoFactor(101);
+        var verificado = SegundoFactorPrueba.Comprobante(sesiones, 101);
+
+        Assert.False(sesiones.ComprobanteValido(sinFactor, 101));
+        Assert.False(sesiones.ComprobanteValido(sinFactor, 101, dobleFactorRequerido: false));
+        Assert.False(sesiones.ConsumirComprobante(otroSinFactor, 101, dobleFactorRequerido: true));
+        Assert.False(sesiones.ConsumirComprobante(otroSinFactor, 101, dobleFactorRequerido: false));
+
+        Assert.True(sesiones.ComprobanteValido(verificado, 101, dobleFactorRequerido: false));
+        Assert.True(sesiones.ConsumirComprobante(verificado, 101, dobleFactorRequerido: true));
+
+        var vigente = sesiones.EmitirComprobanteSinSegundoFactor(101);
+        Assert.True(sesiones.ComprobanteValido(vigente, 101, dobleFactorRequerido: false));
+        Assert.True(sesiones.ConsumirComprobante(vigente, 101, dobleFactorRequerido: false));
+        Assert.False(sesiones.ConsumirComprobante(vigente, 101, dobleFactorRequerido: false));
+    }
+
     [Fact]
     public async Task Proof_SpentConcurrently_SucceedsExactlyOnce()
     {

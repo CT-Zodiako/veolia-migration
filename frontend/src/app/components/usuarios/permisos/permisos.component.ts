@@ -1,4 +1,4 @@
-import { Component, ChangeDetectorRef, EventEmitter, Output } from '@angular/core';
+import { Component, ChangeDetectorRef, EventEmitter, Input, OnChanges, Output, SimpleChanges } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { ConfirmationService } from 'primeng/api';
@@ -16,7 +16,8 @@ import {
   etiquetaOrigen,
   menuEfectivo,
   origenItem,
-  seleccionDesdeItems
+  seleccionDesdeItems,
+  tieneRolActivo
 } from '../../roles/roles-matriz';
 
 interface PermisoMenuNode {
@@ -70,7 +71,12 @@ function normalizar(texto: string): string {
   templateUrl: './permisos.component.html',
   styleUrls: ['./permisos.component.css']
 })
-export class PermisosComponent {
+export class PermisosComponent implements OnChanges {
+  /** User selected in the Gestión de Usuarios screen (any tab); this tab selects it too. */
+  @Input() usuarioId: number | null = null;
+  @Output() usuarioIdChange = new EventEmitter<number>();
+  /** False while the tab is hidden: the shared user is applied (and loaded) only once the tab is opened. */
+  @Input() activa = true;
   usuarios: any[] = [];
   selectedUsuarioId: number | null = null;
   sistemasPermisos: SistemaPermisos[] = [];
@@ -81,8 +87,10 @@ export class PermisosComponent {
   busqueda = '';
   sistemaActivoId: number | null = null;
 
-  // T4b (odd/tasks/roles.md L20; S1 RF-F1-7/8, S2): roles of the selected user, assigned and removed here through the
-  // roles API. The switches stay the DIRECT permissions (uptUserMenu); role items only add an origin badge.
+  // T4b (odd/tasks/roles.md L20): roles of the selected user, assigned and removed here through the roles API.
+  // roles-prevalecen.md T2/T3 (S3-S5, S4 as rewritten by L14): while the user has an active role the switches of every
+  // system show the role options, locked, and nothing is saved; without one they are the individual (direct)
+  // permissions, saved by uptUserMenu.
   /** The user's roles after an assignment or removal, so the Usuarios table refreshes its chips. */
   @Output() rolesCambiados = new EventEmitter<{ sisuId: number; roles: RolDeUsuario[] }>();
   rolesUsuario: RolDeUsuario[] = [];
@@ -103,8 +111,10 @@ export class PermisosComponent {
   private gruposPorSistema = new Map<number, GrupoPermisos[]>();
   private catalogoRoles: CatalogoMenu = construirCatalogo([]);
   private sistemasAsignados: Set<number> | null = null;
-  /** Leaf id -> names of the active roles of the user that grant it (every system). */
+  /** Leaf id -> names of the active roles of the user that grant it. */
   private rolesPorItem = new Map<number, string[]>();
+  /** S4/S5: the user has an active role, so the role prevails in every system and no switch is editable. */
+  rolManda = false;
 
   constructor(
     private authService: AuthService,
@@ -115,10 +125,15 @@ export class PermisosComponent {
     this.loadUsuarios();
   }
 
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['usuarioId'] || changes['activa']) this.aplicarUsuarioCompartido();
+  }
+
   loadUsuarios(): void {
     this.authService.getAllUsers().subscribe({
       next: (usuarios: any[]) => {
         this.usuarios = usuarios;
+        this.aplicarUsuarioCompartido();
         this.cdr.detectChanges();
       },
       error: (err: any) => {
@@ -205,7 +220,17 @@ export class PermisosComponent {
   seleccionarUsuario(id: number): void {
     if (this.selectedUsuarioId === id && (this.loading || this.sistemasPermisos.length > 0)) return;
     this.selectedUsuarioId = id;
+    this.usuarioIdChange.emit(id);
     this.cargarPermisos();
+  }
+
+  /** Selects the user chosen in another tab and filters the list to it so it stays in view. */
+  private aplicarUsuarioCompartido(): void {
+    if (!this.activa) return;
+    const usuario = this.usuariosLista.find(u => u.id === this.usuarioId);
+    if (!usuario || usuario.id === this.selectedUsuarioId) return;
+    this.busqueda = usuario.correo || usuario.nombre;
+    this.seleccionarUsuario(usuario.id);
   }
 
   get sistemaActivo(): SistemaPermisos | undefined {
@@ -247,7 +272,7 @@ export class PermisosComponent {
 
   // A row with children is "on" when all its leaves are; toggling it sets the whole subtree.
   isOpcionSeleccionada(nodo: PermisoMenuNode): boolean {
-    return nodo.children.length === 0 ? this.selectedIds.has(nodo.id) : this.isGrupoSeleccionado({ key: '', label: '', opciones: nodo.children });
+    return nodo.children.length === 0 ? this.marcado(nodo.id) : this.isGrupoSeleccionado({ key: '', label: '', opciones: nodo.children });
   }
 
   toggleOpcion(nodo: PermisoMenuNode): void {
@@ -259,7 +284,7 @@ export class PermisosComponent {
   }
 
   get cambiosPendientes(): number {
-    return this.sistemasPermisos
+    return this.sistemasEditables
       .flatMap(sistema => this.collectAllLeafIds(sistema.items))
       .filter(id => this.selectedIds.has(id) !== this.loadedIds.has(id)).length;
   }
@@ -275,7 +300,7 @@ export class PermisosComponent {
   }
 
   contarSeleccionados(items: PermisoMenuNode[]): number {
-    return this.collectAllLeafIds(items).filter(id => this.selectedIds.has(id)).length;
+    return this.collectAllLeafIds(items).filter(id => this.marcado(id)).length;
   }
 
   contarTotal(items: PermisoMenuNode[]): number {
@@ -296,7 +321,7 @@ export class PermisosComponent {
   isPartiallySelected(menuId: number): boolean {
     const ids = this.collectDescendantIds(menuId);
     if (ids.length === 0) return false;
-    const seleccionados = ids.filter(id => this.selectedIds.has(id)).length;
+    const seleccionados = ids.filter(id => this.marcado(id)).length;
     return seleccionados > 0 && seleccionados < ids.length;
   }
 
@@ -321,19 +346,21 @@ export class PermisosComponent {
   isSelected(menuId: number): boolean {
     const ids = this.collectDescendantIds(menuId);
     if (ids.length === 0) {
-      return this.selectedIds.has(menuId);
+      return this.marcado(menuId);
     }
-    return ids.every(id => this.selectedIds.has(id));
+    return ids.every(id => this.marcado(id));
   }
 
+  /** S5: nothing is saved while the user has an active role (the API refuses every system then). */
   guardar(): void {
-    if (!this.selectedUsuarioId || this.sistemasPermisos.length === 0) return;
+    const sistemas = this.sistemasEditables;
+    if (!this.selectedUsuarioId || sistemas.length === 0) return;
 
     this.saving = true;
     this.error = '';
     this.success = '';
 
-    const llamadas = this.sistemasPermisos.map(sistema =>
+    const llamadas = sistemas.map(sistema =>
       this.authService.uptUserMenu(this.selectedUsuarioId!, this.collectIdsParaGuardar(sistema.items), sistema.sistemaId));
 
     forkJoin(llamadas).subscribe({
@@ -348,6 +375,8 @@ export class PermisosComponent {
       error: (err: any) => {
         this.error = err.error?.message || 'Error al guardar los permisos';
         this.saving = false;
+        // S5: 409 = the user has an active role (e.g. assigned meanwhile by another admin): read it again.
+        if (err?.status === 409) this.recargarRolesUsuario(this.selectedUsuarioId!);
         this.cdr.detectChanges();
       }
     });
@@ -380,11 +409,14 @@ export class PermisosComponent {
     return rol.activo ? plural(seleccionDesdeItems(this.catalogoRoles, rol.items).hojas.size, 'ítem') : 'Inactivo · no otorga acceso';
   }
 
-  /** Origin of a leaf: its active roles plus the direct switch as it is now (null when nothing grants it). */
+  /**
+   * Origin of a leaf (S3): with an active role, its active roles only; without one, the individual switch as it is
+   * now. Null when nothing grants it.
+   */
   origenDe(nodo: PermisoMenuNode): OrigenOpcion | null {
     if (nodo.children.length > 0) return null;
     const roles = this.rolesPorItem.get(nodo.id) ?? [];
-    const origen = origenItem(roles.length > 0, this.selectedIds.has(nodo.id));
+    const origen = origenItem(this.rolManda && roles.length > 0, !this.rolManda && this.selectedIds.has(nodo.id));
     return origen ? { origen, etiqueta: etiquetaOrigen(origen, roles), titulo: describirOrigen(origen, roles) } : null;
   }
 
@@ -416,25 +448,43 @@ export class PermisosComponent {
     });
   }
 
+  /** roles-prevalecen S2/S4: the server turns off every individual permission outside the user's roles, in all systems. */
   asignarRol(): void {
     const sisuId = this.selectedUsuarioId;
-    if (!sisuId || this.rolSeleccionado === null) return;
-    this.aplicarCambioRol(sisuId, this.rolesService.asignar(sisuId, this.rolSeleccionado), 'No se pudo asignar el rol');
+    const rolId = this.rolSeleccionado;
+    if (!sisuId || rolId === null) return;
+    const nombre = this.roles.find(r => r.id === rolId)?.nombre ?? '';
+    const usuario = this.usuarioSeleccionadoNombre;
+    this.confirmationService.confirm({
+      header: 'Asignar rol',
+      message: `¿Seguro que desea asignar el rol «${nombre}» a ${usuario}? Con un rol activo manda el rol en todos los sistemas: `
+        + `se desactivarán todos los permisos individuales de ${usuario} que no sean opciones de sus roles, en todos los sistemas, `
+        + 'y no vuelven aunque después se le retire el rol.',
+      icon: 'pi pi-exclamation-triangle',
+      acceptLabel: 'Asignar rol',
+      rejectLabel: 'Cancelar',
+      acceptButtonStyleClass: 'p-button-danger',
+      rejectButtonStyleClass: 'p-button-secondary p-button-text',
+      accept: () => this.aplicarCambioRol(sisuId, this.rolesService.asignar(sisuId, rolId), 'No se pudo asignar el rol')
+    });
   }
 
-  /** S2: removing a role keeps the direct permissions; the dialog says so and counts the items only that role gave. */
+  /**
+   * roles-prevalecen S2/S3: removing a role does not restore the individual permissions turned off when it was
+   * assigned; the dialog says so and counts the effective items the user loses without it.
+   */
   retirarRol(rol: RolDeUsuario): void {
     const sisuId = this.selectedUsuarioId;
     if (!sisuId) return;
-    const exclusivos = rol.activo
-      ? this.filasEfectivas().filter(f => !f.directo && f.rolesActivos.length === 1 && f.rolesActivos[0] === rol.id).length
-      : 0;
+    const despues = new Set(this.filasEfectivas(this.menuEfectivoDe(this.rolesUsuario.filter(r => r.id !== rol.id))).map(f => f.id));
+    const exclusivos = this.filasEfectivas(this.efectivo).filter(f => !despues.has(f.id)).length;
     const perdida = exclusivos
       ? ` Dejará de ver ${plural(exclusivos, 'ítem')} que solo le daba este rol desde su próximo inicio de sesión o consulta de menú.`
       : ' Ningún ítem depende solo de este rol.';
     this.confirmationService.confirm({
       header: 'Retirar rol',
-      message: `¿Seguro que desea retirar el rol «${rol.nombre}» a ${this.usuarioSeleccionadoNombre}?${perdida} Sus permisos directos se mantienen.`,
+      message: `¿Seguro que desea retirar el rol «${rol.nombre}» a ${this.usuarioSeleccionadoNombre}?${perdida} `
+        + 'Retirar el rol no devuelve los permisos individuales que se desactivaron al asignarlo.',
       icon: 'pi pi-exclamation-triangle',
       acceptLabel: 'Retirar rol',
       rejectLabel: 'Cancelar',
@@ -444,15 +494,22 @@ export class PermisosComponent {
     });
   }
 
+  /**
+   * Runs from the confirmation dialog's `accept` (a listener of the dialog's view, not of this one) and from the API
+   * answer. The app is zoneless (main.ts, Angular 21 default), so each state change here is announced with
+   * markForCheck; otherwise this view stays stale and the dev-mode check throws NG0100 (bug report 2026-11-30).
+   */
   private aplicarCambioRol(sisuId: number, cambio: Observable<RolRespuesta>, porDefecto: string): void {
     this.rolesProcesando = true;
     this.rolesError = '';
     this.rolesExito = '';
+    this.cdr.markForCheck();
     cambio.subscribe({
       next: respuesta => {
         this.rolesProcesando = false;
         this.rolesExito = respuesta?.message ?? '';
         this.rolSeleccionado = null;
+        this.cdr.markForCheck();
         this.recargarRolesUsuario(sisuId);
       },
       error: (err: unknown) => {
@@ -463,12 +520,20 @@ export class PermisosComponent {
     });
   }
 
-  /** After an assignment or removal: the user's roles again, the effective view, and the Usuarios chips. */
+  /**
+   * After an assignment or removal: the user's roles and individual permissions again (the server may have turned
+   * some off, roles-prevalecen S2; unsaved switch changes are dropped), the effective view, and the Usuarios chips.
+   */
   private recargarRolesUsuario(sisuId: number): void {
-    this.rolesService.rolesDeUsuario(sisuId).subscribe({
-      next: roles => {
+    forkJoin({
+      roles: this.rolesService.rolesDeUsuario(sisuId),
+      permitidos: this.authService.getMenuUserOptions(sisuId)
+    }).subscribe({
+      next: ({ roles, permitidos }) => {
         if (sisuId !== this.selectedUsuarioId) return;
         this.rolesUsuario = roles ?? [];
+        this.loadedIds = new Set(permitidos ?? []);
+        this.selectedIds = new Set(this.loadedIds);
         this.recalcularRoles();
         this.rolesCambiados.emit({ sisuId, roles: this.rolesUsuario });
         this.cdr.detectChanges();
@@ -480,18 +545,36 @@ export class PermisosComponent {
     });
   }
 
-  /** RF-F1-8: effective menu = active roles + SAVED direct permissions (what the server grants right now). */
   private recalcularRoles(): void {
+    this.rolManda = tieneRolActivo(this.rolesUsuario);
     const porRol = menuEfectivo(this.catalogoRoles, this.rolesUsuario, [], null);
-    this.rolesPorItem = new Map(porRol.sistemas.flatMap(s => s.grupos.flatMap(g => g.filas)).map(f => [
+    this.rolesPorItem = new Map(this.filasEfectivas(porRol).map(f => [
       f.id,
       this.rolesUsuario.filter(r => f.rolesActivos.includes(r.id)).map(r => r.nombre)
     ]));
-    this.efectivo = menuEfectivo(this.catalogoRoles, this.rolesUsuario, [...this.loadedIds], this.sistemasAsignados);
+    this.efectivo = this.menuEfectivoDe(this.rolesUsuario);
   }
 
-  private filasEfectivas(): FilaEfectiva[] {
-    return this.efectivo.sistemas.flatMap(s => s.grupos.flatMap(g => g.filas));
+  /**
+   * roles-prevalecen S3/S4: what the server grants right now with these roles: with an active role, only the active
+   * roles' options (in every system); without one, the SAVED individual permissions.
+   */
+  private menuEfectivoDe(roles: readonly RolDeUsuario[]): MenuEfectivo {
+    return menuEfectivo(this.catalogoRoles, roles, [...this.loadedIds], this.sistemasAsignados);
+  }
+
+  private filasEfectivas(efectivo: MenuEfectivo): FilaEfectiva[] {
+    return efectivo.sistemas.flatMap(s => s.grupos.flatMap(g => g.filas));
+  }
+
+  /** A switch is on: the role options while a role prevails (S3/S4), else the individual permission. */
+  private marcado(id: number): boolean {
+    return this.rolManda ? this.rolesPorItem.has(id) : this.selectedIds.has(id);
+  }
+
+  /** The assigned systems whose individual permissions can be edited and saved (S5): none while a role prevails. */
+  private get sistemasEditables(): SistemaPermisos[] {
+    return this.rolManda ? [] : this.sistemasPermisos;
   }
 
   private toggleNodos(nodos: PermisoMenuNode[]): void {

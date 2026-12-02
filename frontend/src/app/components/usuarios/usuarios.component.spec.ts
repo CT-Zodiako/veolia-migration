@@ -1,7 +1,7 @@
-import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { ApplicationRef, CUSTOM_ELEMENTS_SCHEMA, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { of, throwError } from 'rxjs';
+import { Subject, from, of, throwError } from 'rxjs';
 import { Confirmation, ConfirmationService } from 'primeng/api';
 import { Table } from 'primeng/table';
 import { UsuariosComponent } from './usuarios.component';
@@ -28,14 +28,25 @@ function render(opts: {
   rolesPorUsuario?: () => unknown;
   estadosSegundoFactor?: () => unknown;
   restablecerSegundoFactor?: (sisuId: number) => unknown;
+  getUserbyId?: () => unknown;
   sisuIdSesion?: number;
+  /** Renders the real APS, Sistemas and Permisos tabs instead of stubbing them out. */
+  pestanas?: boolean;
+  /** Bootstraps like main.ts (no provideZoneChangeDetection): only notified views re-render (roles-prevalecen L11). */
+  zoneless?: boolean;
 } = {}) {
   const auth = {
     getAllUsers: vi.fn(opts.getAllUsers ?? (() => of(usuarios.map((u) => ({ ...u }))))),
     updateUsuario: vi.fn(opts.updateUsuario ?? (() => of({ rowsAffected: 1 }))),
     resetPass: vi.fn(opts.resetPass ?? (() => of('Nueva123'))),
     registro: vi.fn(opts.registro ?? (() => of({ rowsAffected: 1 }))),
-    sisuIdSesion: vi.fn(() => opts.sisuIdSesion ?? 99)
+    getUserbyId: vi.fn(opts.getUserbyId ?? (() => of([]))),
+    sisuIdSesion: vi.fn(() => opts.sisuIdSesion ?? 99),
+    // Read by the APS, Sistemas and Permisos tabs when they are rendered (pestanas).
+    getApsAsignadas: vi.fn(() => of({ asignadas: [{ APSA_ID: 1, APSA_NOMAPS: 'Bogotá' }], sinAsignar: [] })),
+    getSistemasPorUsuario: vi.fn(() => of({ asignados: [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }], sinAsignar: [] })),
+    getMenuUserOptions: vi.fn(() => of([])),
+    getMenuCatalog: vi.fn(() => of([]))
   };
   // odd/tasks/doble-factor.md T5/T6: "Doble factor" column; by default nobody is enrolled.
   const segundoFactor = {
@@ -53,6 +64,7 @@ function render(opts: {
   TestBed.configureTestingModule({
     imports: [UsuariosComponent],
     providers: [
+      ...(opts.zoneless ? [provideZonelessChangeDetection()] : []),
       { provide: AuthService, useValue: auth },
       { provide: RolesService, useValue: roles },
       { provide: UsuariosService, useValue: segundoFactor },
@@ -60,10 +72,12 @@ function render(opts: {
       { provide: PoliticaClaveService, useValue: politicaClave }
     ]
   });
-  TestBed.overrideComponent(UsuariosComponent, {
-    remove: { imports: [PermisosComponent, AsignacionSistemaComponent, ApsxUsuarioComponent] },
-    add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] }
-  });
+  if (!opts.pestanas) {
+    TestBed.overrideComponent(UsuariosComponent, {
+      remove: { imports: [PermisosComponent, AsignacionSistemaComponent, ApsxUsuarioComponent] },
+      add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] }
+    });
+  }
   const fixture = TestBed.createComponent(UsuariosComponent);
   fixture.detectChanges();
   return { fixture, component: fixture.componentInstance, auth, confirmation, politicaClave, roles, segundoFactor };
@@ -319,10 +333,11 @@ describe('UsuariosComponent', () => {
     expect(exito.auth.getAllUsers).toHaveBeenCalledTimes(2);
   }, RENDER_TIMEOUT);
 
-  // T4b (L17): only a superadmin edits or resets a superadmin. The server marks those rows (SISU_PROTEGIDO)
-  // for a caller who is not superadmin: no edit/reset, the state button is disabled, and a 403 shows its message.
+  // T4b (L17) as amended by superadmin-multisistema T2/T6 (S5): nobody edits or resets a superadmin from Usuarios.
+  // The server marks those rows (SISU_PROTEGIDO): no edit/reset, the state button is disabled, the lock explains
+  // where the account is managed, and a 403 shows its message.
   it('hides edit/reset and disables the state on protected rows, and shows the server 403 message', () => {
-    const msg = 'Solo un superadministrador puede modificar, restablecer la contraseña o cambiar las asignaciones de otro superadministrador.';
+    const msg = 'Esta cuenta es de superadministrador: se gestiona desde Superadministradores, en el modo Control. Desde Usuarios solo se le pueden asignar sistemas, menús y roles.';
     const { fixture, component } = render({
       getAllUsers: () => of([{ ...usuarios[1], SISU_PROTEGIDO: 1 }, { ...usuarios[0], SISU_PROTEGIDO: 0 }]),
       resetPass: () => throwError(() => ({ status: 403, error: { message: msg } }))
@@ -332,6 +347,7 @@ describe('UsuariosComponent', () => {
 
     expect(filas[0].querySelector('.pi-pencil, .pi-key')).toBeNull();
     expect(filas[0].querySelector('.pi-lock')).not.toBeNull();
+    expect(filas[0].querySelector('.pi-lock')!.getAttribute('ptooltip')).toBe(msg);
     expect(estado(filas[0]).disabled).toBe(true);
     expect(filas[1].querySelectorAll('.pi-pencil, .pi-key')).toHaveLength(2);
     expect(estado(filas[1]).disabled).toBe(false);
@@ -461,7 +477,7 @@ describe('UsuariosComponent', () => {
     const sinFactor = render({ estadosSegundoFactor: () => of([]) });
     expect(botonesSegundoFactor(sinFactor.fixture).every((b) => b?.disabled)).toBe(true);
     expect(sinFactor.component.motivoSinRestablecer(sinFactor.component.usuarios[0]))
-      .toBe('Sin doble factor activo ni pendiente: se le pedirá activarlo en su próximo ingreso.');
+      .toBe('Sin doble factor activo ni pendiente: no hay nada que restablecer. Si un superadministrador le exige el doble factor, se le pedirá activarlo en su próximo ingreso.');
   }, RENDER_TIMEOUT);
 
   it('has no reset action on protected (superadmin) rows', () => {
@@ -508,7 +524,7 @@ describe('UsuariosComponent', () => {
 
   it.each([
     [400, 'No puede restablecer su propio doble factor: pídaselo a otro administrador.'],
-    [403, 'Solo un superadministrador puede modificar, restablecer la contraseña o cambiar las asignaciones de otro superadministrador.'],
+    [403, 'Esta cuenta es de superadministrador: se gestiona desde Superadministradores, en el modo Control. Desde Usuarios solo se le pueden asignar sistemas, menús y roles.'],
     [409, 'El usuario no tiene doble factor activo ni pendiente: no hay nada que restablecer.']
   ])('shows the server %s message when the reset is refused', (status, message) => {
     const { fixture, component, confirmation } = render({
@@ -523,5 +539,367 @@ describe('UsuariosComponent', () => {
     expect(component.error).toBe(message);
     expect(component.success).toBe('');
     expect(fixture.nativeElement.querySelector('.error-message')?.textContent?.trim()).toBe(message);
+  }, RENDER_TIMEOUT);
+});
+
+// odd/tasks/roles-prevalecen.md L11 follow-up: the app is zoneless (main.ts has no provideZoneChangeDetection). A state
+// change made from the confirmation dialog's `accept` (a listener of the dialog's view) or from an API answer re-renders
+// this view only when it is announced; otherwise the view stays stale and the dev-mode check throws NG0100.
+describe('UsuariosComponent in a zoneless app (roles-prevalecen L11)', () => {
+  // The tabs read ResizeObserver (absent in jsdom) after the view is created: tear the fixture down before restoring it.
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  async function renderZoneless(opts: Parameters<typeof render>[0] = {}) {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    const r = render({ ...opts, zoneless: true });
+    const appRef = TestBed.inject(ApplicationRef);
+    r.fixture.autoDetectChanges();
+    await r.fixture.whenStable();
+    const el = r.fixture.nativeElement as HTMLElement;
+    const fila = (apellido: string) => Array.from(el.querySelectorAll<HTMLTableRowElement>('tbody tr')).find((tr) => tr.cells[1]?.textContent?.trim() === apellido)!;
+    const textos = (sel: string) => Array.from(el.querySelectorAll(sel)).map((n) => (n.textContent ?? '').trim());
+    return { ...r, appRef, el, fila, textos };
+  }
+
+  const MENSAJE_2FA = 'Doble factor restablecido: deberá activarlo de nuevo en su próximo ingreso.';
+
+  it('clears the previous message as soon as a second-factor reset is confirmed, then shows the new answer', async () => {
+    const respuestas = [new Subject<{ message: string }>(), new Subject<{ message: string }>()];
+    const { fixture, appRef, confirmation, segundoFactor, fila, textos } = await renderZoneless({
+      estadosSegundoFactor: () => of(ESTADOS),
+      restablecerSegundoFactor: (sisuId: number) => respuestas[sisuId === 1 ? 0 : 1]
+    });
+
+    (fila('Zuluaga').querySelector('.accion-segundo-factor button') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    (confirmation.confirm.mock.calls[0][0] as Confirmation).accept!();
+    appRef.tick();
+    respuestas[0].next({ message: MENSAJE_2FA });
+    respuestas[0].complete();
+    await fixture.whenStable();
+    expect(textos('.success-message')).toEqual([MENSAJE_2FA]);
+
+    (fila('Méndez').querySelector('.accion-segundo-factor button') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    // The dialog's accept button: its click is a listener of the dialog's view, which schedules the tick.
+    (confirmation.confirm.mock.calls[1][0] as Confirmation).accept!();
+    appRef.tick();
+    expect(segundoFactor.restablecerSegundoFactor).toHaveBeenLastCalledWith(3);
+    expect(textos('.success-message')).toEqual([]);
+
+    respuestas[1].next({ message: 'Restablecido' });
+    respuestas[1].complete();
+    await fixture.whenStable();
+    expect(textos('.success-message')).toEqual(['Restablecido']);
+  }, RENDER_TIMEOUT);
+
+  it('resets a password from the row and shows the new password once the API answers', async () => {
+    const respuesta = new Subject<string>();
+    const { fixture, appRef, auth, confirmation, fila } = await renderZoneless({ resetPass: () => respuesta });
+
+    (fila('Zuluaga').querySelector('button[aria-label="Reiniciar contraseña"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    (confirmation.confirm.mock.calls[0][0] as Confirmation).accept!();
+    appRef.tick();
+    expect(auth.resetPass).toHaveBeenCalledWith(1);
+
+    respuesta.next('Nueva123');
+    respuesta.complete();
+    await fixture.whenStable();
+    expect(document.body.querySelector('.nueva-clave')?.textContent?.trim()).toBe('Nueva123');
+  }, RENDER_TIMEOUT);
+
+  it.each([
+    ['the user reloaded by ID arrives', (r: Subject<Usuario[]>) => r.next([{ ...usuarios[0], SISU_NOMBRE: 'Ana María' }]), 'Ana María'],
+    ['reloading the user by ID fails (the listed row is used)', (r: Subject<Usuario[]>) => r.error({ status: 500 }), 'Ana']
+  ])('fills the edit form when %s', async (_caso, responder, nombre) => {
+    const recargado = new Subject<Usuario[]>();
+    const { fixture, appRef, el, fila } = await renderZoneless({ getUserbyId: () => recargado });
+
+    (fila('Zuluaga').querySelector('button[aria-label="Editar usuario"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    responder(recargado);
+    recargado.complete();
+    appRef.tick();
+    await fixture.whenStable();
+    const valor = (campo: string) => (el.querySelector(`.modal-content input[name="${campo}"]`) as HTMLInputElement).value;
+    expect([valor('nombre'), valor('apellido'), valor('correo')]).toEqual([nombre, 'Zuluaga', 'ana@veolia.com']);
+  }, RENDER_TIMEOUT);
+
+  // A slow reload by ID (flaky DB link) must not leave the edit form blank: it opens with the row and refreshes after.
+  function formularioEdicion(el: HTMLElement) {
+    const valor = (campo: string) => (el.querySelector(`.modal-content input[name="${campo}"]`) as HTMLInputElement).value;
+    const guardar = el.querySelector('.modal-content button[type="submit"]') as HTMLButtonElement;
+    return {
+      campos: [valor('nombre'), valor('apellido'), valor('correo')],
+      aviso: (el.querySelector('.modal-content .cargando-usuario')?.textContent ?? '').trim(),
+      guardarDeshabilitado: guardar.disabled
+    };
+  }
+
+  it.each([
+    ['arrives, its values replace the row ones', (r: Subject<Usuario[]>) => r.next([{ ...usuarios[0], SISU_NOMBRE: 'Ana María', SISU_CORREO: 'ana.maria@veolia.com' }]),
+      ['Ana María', 'Zuluaga', 'ana.maria@veolia.com']],
+    ['fails, the row values stay', (r: Subject<Usuario[]>) => r.error({ status: 500 }), ['Ana', 'Zuluaga', 'ana@veolia.com']]
+  ])('opens the edit form with the row values at once, Guardar disabled while the user reloads; when the reload %s', async (_caso, responder, campos) => {
+    const recargado = new Subject<Usuario[]>();
+    const { fixture, appRef, el, fila } = await renderZoneless({ getUserbyId: () => recargado });
+
+    (fila('Zuluaga').querySelector('button[aria-label="Editar usuario"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(formularioEdicion(el)).toEqual({
+      campos: ['Ana', 'Zuluaga', 'ana@veolia.com'], aviso: 'Actualizando datos del usuario…', guardarDeshabilitado: true
+    });
+
+    responder(recargado);
+    appRef.tick();
+    await fixture.whenStable();
+    expect(formularioEdicion(el)).toEqual({ campos, aviso: '', guardarDeshabilitado: false });
+  }, RENDER_TIMEOUT);
+
+  it('keeps what the user typed while the user reloads and refreshes only the untouched fields', async () => {
+    const recargado = new Subject<Usuario[]>();
+    const { fixture, appRef, el, fila } = await renderZoneless({ getUserbyId: () => recargado });
+    (fila('Zuluaga').querySelector('button[aria-label="Editar usuario"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    const nombre = el.querySelector('.modal-content input[name="nombre"]') as HTMLInputElement;
+    nombre.value = 'Anita';
+    nombre.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    recargado.next([{ ...usuarios[0], SISU_NOMBRE: 'Ana María', SISU_APELLIDO: 'Zuluaga Ruiz' }]);
+    appRef.tick();
+    await fixture.whenStable();
+    expect(formularioEdicion(el).campos).toEqual(['Anita', 'Zuluaga Ruiz', 'ana@veolia.com']);
+  }, RENDER_TIMEOUT);
+
+  it('ignores the late reload of a user whose form was closed when another user is opened', async () => {
+    const recargas = new Map([[1, new Subject<Usuario[]>()], [2, new Subject<Usuario[]>()]]);
+    const { fixture, appRef, el, fila } = await renderZoneless({ getUserbyId: ((id: number) => recargas.get(id)) as () => unknown });
+    (fila('Zuluaga').querySelector('button[aria-label="Editar usuario"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    (el.querySelector('.modal-overlay') as HTMLElement).click();
+    await fixture.whenStable();
+    (fila('Arango').querySelector('button[aria-label="Editar usuario"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+
+    recargas.get(1)!.next([{ ...usuarios[0] }]);
+    appRef.tick();
+    await fixture.whenStable();
+    expect(formularioEdicion(el)).toEqual({
+      campos: ['Luis', 'Arango', 'luis@otra.com'], aviso: 'Actualizando datos del usuario…', guardarDeshabilitado: true
+    });
+  }, RENDER_TIMEOUT);
+
+  // Fake test values only: runs of "a" plus "1" and "#".
+  async function enviarNuevoUsuario(ctx: Awaited<ReturnType<typeof renderZoneless>>) {
+    const { fixture, el } = ctx;
+    (Array.from(el.querySelectorAll('button')).find((b) => b.textContent!.trim() === 'Nuevo Usuario') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    const escribir = (campo: string, valor: string) => {
+      const input = el.querySelector(`.modal-content input[name="${campo}"]`) as HTMLInputElement;
+      input.value = valor;
+      input.dispatchEvent(new Event('input'));
+    };
+    escribir('nombre', 'Ada');
+    escribir('apellido', 'Lovelace');
+    escribir('correo', 'ada@veolia.com');
+    escribir('password', 'a'.repeat(8) + '1#');
+    escribir('confirmPassword', 'a'.repeat(8) + '1#');
+    await fixture.whenStable();
+    (el.querySelector('.modal-content button[type="submit"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(ctx.auth.registro).toHaveBeenCalledWith(expect.objectContaining({ correo: 'ada@veolia.com' }));
+  }
+
+  it('shows the server rejection of a new user in the form', async () => {
+    const registro = new Subject<unknown>();
+    const ctx = await renderZoneless({ registro: () => registro });
+    await enviarNuevoUsuario(ctx);
+
+    registro.error({ status: 400, error: { message: 'El correo ya existe' } });
+    ctx.appRef.tick();
+    await ctx.fixture.whenStable();
+    expect(ctx.textos('.modal-content .error-message')).toEqual(['El correo ya existe']);
+    expect(ctx.textos('.modal-content button[type="submit"]')).toEqual(['Guardar']);
+  }, RENDER_TIMEOUT);
+
+  it('closes the form as soon as the new user is created, while the list reloads', async () => {
+    const registro = new Subject<unknown>();
+    const recarga = new Subject<Usuario[]>();
+    const ctx = await renderZoneless({ registro: () => registro });
+    await enviarNuevoUsuario(ctx);
+
+    ctx.auth.getAllUsers.mockImplementation(() => recarga);
+    registro.next({ rowsAffected: 1 });
+    registro.complete();
+    ctx.appRef.tick();
+    await ctx.fixture.whenStable();
+    expect(ctx.el.querySelector('.modal-content')).toBeNull();
+
+    recarga.next([...usuarios, { SISU_ID: 4, SISU_NOMBRE: 'Ada', SISU_APELLIDO: 'Lovelace', SISU_CORREO: 'ada@veolia.com', SISU_ESTADO: 1 }]);
+    recarga.complete();
+    await ctx.fixture.whenStable();
+    expect(ctx.fila('Lovelace').cells[2].textContent?.trim()).toBe('Ada');
+  }, RENDER_TIMEOUT);
+
+  it('shows the server rejection of an edited user in the form', async () => {
+    const actualizar = new Subject<unknown>();
+    const { fixture, appRef, el, fila, textos } = await renderZoneless({
+      getUserbyId: () => of([{ ...usuarios[0] }]),
+      updateUsuario: () => actualizar
+    });
+    (fila('Zuluaga').querySelector('button[aria-label="Editar usuario"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    (el.querySelector('.modal-content button[type="submit"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(textos('.modal-content button[type="submit"]')).toEqual(['Guardando...']);
+
+    actualizar.error({ status: 409, error: { message: 'El correo ya existe' } });
+    appRef.tick();
+    await fixture.whenStable();
+    expect(textos('.modal-content .error-message')).toEqual(['El correo ya existe']);
+    expect(textos('.modal-content button[type="submit"]')).toEqual(['Guardar']);
+  }, RENDER_TIMEOUT);
+
+  // ---------- One selected user shared by the Usuarios, APS, Sistemas and Permisos tabs ----------
+
+  /** Selected user of a tab's list (its email), the panel title, and the tab's user search box. */
+  function seleccionDe(el: HTMLElement, pestana: string) {
+    const host = el.querySelector(pestana) as HTMLElement;
+    return {
+      seleccionado: Array.from(host.querySelectorAll('.usuario-item.selected .usuario-correo')).map((n) => n.textContent?.trim()),
+      panel: host.querySelector('.panel-usuario-nombre')?.textContent?.trim(),
+      busqueda: (host.querySelector('input[aria-label="Buscar usuario"]') as HTMLInputElement).value
+    };
+  }
+
+  // The users arrive asynchronously, like the HTTP answer: Permisos reads them from its constructor, before it has a view.
+  const usuariosAsincronos = () => from(Promise.resolve(usuarios.map((u) => ({ ...u }))));
+
+  async function abrirPestana(ctx: Awaited<ReturnType<typeof renderZoneless>>, nombre: string) {
+    (Array.from(ctx.el.querySelectorAll<HTMLElement>('p-tab')).find((t) => t.textContent?.trim() === nombre)!).click();
+    await ctx.fixture.whenStable();
+  }
+
+  it('shows the user picked in the Usuarios table already selected, with its data, in the APS, Sistemas and Permisos tabs', async () => {
+    const ctx = await renderZoneless({ pestanas: true, getAllUsers: usuariosAsincronos });
+    const { fixture, auth, el, fila } = ctx;
+
+    // Clicking the row selects the user (and highlights it).
+    (fila('Zuluaga').cells[1] as HTMLElement).click();
+    await fixture.whenStable();
+    expect(fila('Zuluaga').classList).toContain('p-datatable-row-selected');
+
+    await abrirPestana(ctx, 'APS');
+    expect(seleccionDe(el, 'app-apsx-usuario')).toEqual({ seleccionado: ['ana@veolia.com'], panel: 'Ana Zuluaga', busqueda: 'ana@veolia.com' });
+    expect(auth.getApsAsignadas).toHaveBeenLastCalledWith(1);
+    expect(el.querySelector('app-apsx-usuario .aps-tile')?.textContent).toContain('Bogotá');
+
+    await abrirPestana(ctx, 'Sistemas');
+    expect(seleccionDe(el, 'app-asignacion-sistema')).toEqual({ seleccionado: ['ana@veolia.com'], panel: 'Ana Zuluaga', busqueda: 'ana@veolia.com' });
+    expect(auth.getSistemasPorUsuario).toHaveBeenLastCalledWith('ana@veolia.com');
+    expect(el.querySelector('app-asignacion-sistema .sistema-nombre')?.textContent?.trim()).toBe('VEO-Regulator');
+
+    await abrirPestana(ctx, 'Permisos');
+    expect(seleccionDe(el, 'app-permisos')).toEqual({ seleccionado: ['ana@veolia.com'], panel: 'Ana Zuluaga', busqueda: 'ana@veolia.com' });
+    expect(auth.getMenuUserOptions).toHaveBeenLastCalledWith(1);
+
+    // Opening another user to edit it selects that user everywhere, once each tab is opened.
+    await abrirPestana(ctx, 'Usuarios');
+    (fila('Arango').querySelector('button[aria-label="Editar usuario"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    (el.querySelector('.modal-overlay') as HTMLElement).click();
+    await fixture.whenStable();
+    await abrirPestana(ctx, 'Permisos');
+    expect(seleccionDe(el, 'app-permisos').seleccionado).toEqual(['luis@otra.com']);
+    await abrirPestana(ctx, 'APS');
+    expect(seleccionDe(el, 'app-apsx-usuario').seleccionado).toEqual(['luis@otra.com']);
+    expect(auth.getApsAsignadas).toHaveBeenLastCalledWith(2);
+  }, RENDER_TIMEOUT);
+
+  it('loads nothing in the hidden APS, Sistemas and Permisos tabs on a selection; each loads that user when opened', async () => {
+    const ctx = await renderZoneless({ pestanas: true, getAllUsers: usuariosAsincronos });
+    const { fixture, auth, roles, el, fila } = ctx;
+    const cargasPestanas = () => ({
+      aps: auth.getApsAsignadas.mock.calls.length,
+      sistemas: auth.getSistemasPorUsuario.mock.calls.length,
+      opciones: auth.getMenuUserOptions.mock.calls.length,
+      catalogo: auth.getMenuCatalog.mock.calls.length,
+      roles: roles.rolesDeUsuario.mock.calls.length
+    });
+    const ninguna = { aps: 0, sistemas: 0, opciones: 0, catalogo: 0, roles: 0 };
+
+    (fila('Zuluaga').cells[1] as HTMLElement).click();
+    await fixture.whenStable();
+    (fila('Arango').querySelector('button[aria-label="Editar usuario"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(auth.getUserbyId).toHaveBeenCalledWith(2);
+    expect(cargasPestanas()).toEqual(ninguna);
+    (el.querySelector('.modal-overlay') as HTMLElement).click();
+    await fixture.whenStable();
+
+    await abrirPestana(ctx, 'APS');
+    expect(cargasPestanas()).toEqual({ ...ninguna, aps: 1 });
+    expect(auth.getApsAsignadas).toHaveBeenCalledWith(2);
+    expect(seleccionDe(el, 'app-apsx-usuario').seleccionado).toEqual(['luis@otra.com']);
+
+    await abrirPestana(ctx, 'Usuarios');
+    (fila('Méndez').cells[1] as HTMLElement).click();
+    await fixture.whenStable();
+    expect(cargasPestanas()).toEqual({ ...ninguna, aps: 1 });
+
+    await abrirPestana(ctx, 'Sistemas');
+    expect(auth.getSistemasPorUsuario.mock.calls).toEqual([['marta@veolia.com']]);
+    expect(cargasPestanas()).toEqual({ ...ninguna, aps: 1, sistemas: 1, opciones: 1, catalogo: 1 });
+    expect(seleccionDe(el, 'app-asignacion-sistema').seleccionado).toEqual(['marta@veolia.com']);
+  }, RENDER_TIMEOUT);
+
+  it('shows the user picked in the Permisos list already selected in the Sistemas tab and the Usuarios table', async () => {
+    const ctx = await renderZoneless({ pestanas: true, getAllUsers: usuariosAsincronos });
+    const { fixture, auth, el, fila } = ctx;
+
+    await abrirPestana(ctx, 'Permisos');
+    (Array.from(el.querySelectorAll<HTMLButtonElement>('app-permisos .usuario-item')).find((b) => b.textContent?.includes('marta@veolia.com'))!).click();
+    await fixture.whenStable();
+    expect(seleccionDe(el, 'app-permisos')).toEqual({ seleccionado: ['marta@veolia.com'], panel: 'Marta Méndez', busqueda: '' });
+
+    await abrirPestana(ctx, 'Sistemas');
+    expect(seleccionDe(el, 'app-asignacion-sistema')).toEqual({ seleccionado: ['marta@veolia.com'], panel: 'Marta Méndez', busqueda: 'marta@veolia.com' });
+    expect(auth.getSistemasPorUsuario).toHaveBeenLastCalledWith('marta@veolia.com');
+
+    await abrirPestana(ctx, 'Usuarios');
+    expect(fila('Méndez').classList).toContain('p-datatable-row-selected');
+    expect(fila('Zuluaga').classList).not.toContain('p-datatable-row-selected');
+  }, RENDER_TIMEOUT);
+
+  it('closes the form as soon as the edited user is saved, while the list reloads', async () => {
+    const actualizar = new Subject<unknown>();
+    const recarga = new Subject<Usuario[]>();
+    const { fixture, appRef, auth, el, fila } = await renderZoneless({
+      getUserbyId: () => of([{ ...usuarios[0] }]),
+      updateUsuario: () => actualizar
+    });
+    (fila('Zuluaga').querySelector('button[aria-label="Editar usuario"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    (el.querySelector('.modal-content button[type="submit"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+
+    auth.getAllUsers.mockImplementation(() => recarga);
+    actualizar.next({ rowsAffected: 1 });
+    actualizar.complete();
+    appRef.tick();
+    await fixture.whenStable();
+    expect(el.querySelector('.modal-content')).toBeNull();
+
+    recarga.next(usuarios.map((u) => ({ ...u, SISU_NOMBRE: `${u.SISU_NOMBRE}.` })));
+    recarga.complete();
+    await fixture.whenStable();
+    expect(auth.getAllUsers).toHaveBeenCalledTimes(2);
+    expect(fila('Zuluaga').cells[2].textContent?.trim()).toBe('Ana.');
   }, RENDER_TIMEOUT);
 });

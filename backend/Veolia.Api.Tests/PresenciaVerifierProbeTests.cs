@@ -170,7 +170,7 @@ public sealed class PresenciaVerifierProbeTests(AuthApiSmokeFactory factory) : I
         await PostAsync(client, "{\"activo\":true}", TestJwt.Build(TestJwt.InactiveSuperAdminSisuId), chunked: false);
 
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/panel/conectados");
-        request.Headers.Add("x-access-token", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        request.Headers.Add("x-access-token", TestJwt.BuildModoSuperAdmin());
         var response = await client.SendAsync(request);
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var root = doc.RootElement;

@@ -5,7 +5,7 @@ import { Observable, finalize } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { CommonPrimeNgModules } from '../../../shared/primeng-imports';
-import { AuthService, Sistema, ValidacionCredenciales } from '../../../services/auth.service';
+import { AuthService, Sistema, ValidacionCredenciales, esOpcionSuperAdmin } from '../../../services/auth.service';
 import {
   PasoSegundoFactor, SegundoFactorActivado, SegundoFactorComprobante, SegundoFactorError, SegundoFactorService
 } from '../../../services/segundo-factor.service';
@@ -35,6 +35,8 @@ export class LoginComponent implements OnDestroy {
   password = '';
   idSistema: number | null = null;
   sistemas: Sistema[] = [];
+  /** superadmin-multisistema S4: the "Control" option is shown apart from the normal systems. */
+  readonly esOpcionSuperAdmin = esOpcionSuperAdmin;
   error = '';
   loading = false;
   validating = false;
@@ -49,6 +51,8 @@ export class LoginComponent implements OnDestroy {
   private comprobante: string | null = null;
   private pantallaSf: PantallaSegundoFactor | null = null;
   enrolFlow = false;
+  /** doble-factor-por-usuario S6: the user has the second factor off: the code step disappears and the system step is 3 of 3. */
+  private sinSegundoFactor = false;
   enPaso: PasoEnrolamiento = 1;
   claveManual = '';
   qrPath = '';
@@ -67,6 +71,8 @@ export class LoginComponent implements OnDestroy {
   readonly diezCodigos = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
   private bloqueoHasta = 0;
   private bloqueoTimer: ReturnType<typeof setInterval> | null = null;
+  /** Password eye: shown only while the mouse is over it, it is pressed, or Space/Enter is held on it. */
+  private readonly revelado = { encima: false, presion: false, tecla: false };
 
   @ViewChild('emailInput') private emailInput?: ElementRef<HTMLInputElement>;
   @ViewChild('passwordInput') private passwordInput?: ElementRef<HTMLInputElement>;
@@ -104,8 +110,15 @@ export class LoginComponent implements OnDestroy {
     }
   }
 
+  /** Enrolment: email, password, QR, recovery codes, system. Second factor off: email, password, system. Otherwise 4. */
   get totalPasos(): number {
-    return this.enrolFlow ? 5 : 4;
+    if (this.enrolFlow) {
+      return 5;
+    }
+    if (this.sinSegundoFactor) {
+      return 3;
+    }
+    return 4;
   }
 
   get bloqueado(): boolean {
@@ -146,7 +159,56 @@ export class LoginComponent implements OnDestroy {
     this.focusStep();
   }
 
+  get claveVisible(): boolean {
+    return this.revelado.encima || this.revelado.presion || this.revelado.tecla;
+  }
+
+  /** Touch has no hover: a finger only reveals while pressing (pointerdown). */
+  ojoEntra(event: PointerEvent): void {
+    if (event.pointerType !== 'touch') this.cambiarRevelado({ encima: true });
+  }
+
+  ojoSale(): void {
+    this.cambiarRevelado({ encima: false, presion: false });
+  }
+
+  ojoPresion(presionado: boolean): void {
+    this.cambiarRevelado({ presion: presionado });
+  }
+
+  /** Space/Enter held on the eye reveals; preventDefault keeps them from activating anything. */
+  ojoTecla(event: KeyboardEvent, abajo: boolean): void {
+    if (event.key !== ' ' && event.key !== 'Enter') return;
+    event.preventDefault();
+    this.cambiarRevelado({ tecla: abajo });
+  }
+
+  ojoBlur(): void {
+    this.cambiarRevelado({ tecla: false, presion: false });
+  }
+
+  private ocultarClave(): void {
+    this.cambiarRevelado({ encima: false, presion: false, tecla: false });
+  }
+
+  /** Switches the field type right away, keeping the caret/selection where the user left it. */
+  private cambiarRevelado(cambio: Partial<LoginComponent['revelado']>): void {
+    Object.assign(this.revelado, cambio);
+    const input = this.passwordInput?.nativeElement;
+    const tipo = this.claveVisible ? 'text' : 'password';
+    if (input && input.type !== tipo) {
+      const enfocado = document.activeElement === input;
+      const { selectionStart, selectionEnd, selectionDirection } = input;
+      input.type = tipo;
+      if (enfocado && selectionStart !== null && selectionEnd !== null) {
+        input.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
+      }
+    }
+    this.changeDetectorRef.markForCheck();
+  }
+
   backToEmail(): void {
+    this.ocultarClave();
     this.onCredentialsChange();
     this.password = '';
     this.notaClave = '';
@@ -192,6 +254,7 @@ export class LoginComponent implements OnDestroy {
   }
 
   validateCredentials(): void {
+    this.ocultarClave();
     if (this.loading || this.validating) return;
     if (this.credentialsValidated) {
       this.showSistemasStep();
@@ -233,6 +296,10 @@ export class LoginComponent implements OnDestroy {
           } else if (!segundoFactor) {
             this.credentialsValidated = false;
             this.error = 'No se pudo iniciar la verificación en dos pasos. Intentá de nuevo.';
+          } else if (segundoFactor.requerido === false) {
+            // doble-factor-por-usuario T4a (S6): second factor off; the server proof goes straight to login.
+            this.sinSegundoFactor = true;
+            this.irSistemas(segundoFactor.segundoFactorToken, null);
           } else {
             this.iniciarSegundoFactor(segundoFactor);
           }
@@ -602,6 +669,7 @@ export class LoginComponent implements OnDestroy {
     this.comprobante = null;
     this.pantallaSf = null;
     this.enrolFlow = false;
+    this.sinSegundoFactor = false;
     this.enPaso = 1;
     this.claveManual = '';
     this.qrPath = '';
@@ -663,8 +731,10 @@ export class LoginComponent implements OnDestroy {
           localStorage.setItem('jwtOken', response.auth_token);
           localStorage.setItem('usuario', JSON.stringify(response.usuario));
           localStorage.setItem('sistema', JSON.stringify(response.sistema));
-          // T8 (S6): the superadmin profile is exclusive, so it lands on its Panel instead of Inicio.
-          this.router.navigate([response.usuario?.esSuperAdmin === true ? RUTA_INICIO_SUPERADMIN : '/']);
+          // T8 (S6) by mode (superadmin-multisistema S4): the "Control" option lands on its Panel; a
+          // normal system lands on Inicio, a superadmin's included.
+          const modoSuperAdmin = response.usuario?.esSuperAdmin === true && esOpcionSuperAdmin(response.sistema);
+          this.router.navigate([modoSuperAdmin ? RUTA_INICIO_SUPERADMIN : '/']);
         } else {
           this.error = response.message || 'Error en login';
         }

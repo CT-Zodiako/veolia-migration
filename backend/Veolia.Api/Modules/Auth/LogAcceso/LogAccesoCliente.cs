@@ -2,8 +2,10 @@ namespace Veolia.Api.Modules.Auth.LogAcceso;
 
 /// <summary>
 /// RF-F4-5: IP and user agent of the request that produced an access event. The IP is the
-/// connection's remote address (IPv4-mapped IPv6 shown as IPv4). X-Forwarded-For is not read: it is
-/// client-controlled unless the host configures trusted proxies (forwarded headers middleware).
+/// connection's remote address (IPv4-mapped IPv6 shown as IPv4). X-Forwarded-For is not read here:
+/// it is client-controlled. Behind the IIS ARR / nginx reverse proxy, the forwarded headers middleware
+/// (<see cref="Veolia.Api.Infrastructure.Http.ProxiesConfiables"/>, first in Program.cs) has already
+/// replaced the remote address with the client IP, but only when the request came from a trusted proxy.
 /// </summary>
 public static class LogAccesoCliente
 {

@@ -254,11 +254,12 @@ export interface PanelConectados {
 }
 
 /**
- * Every failure of the live "Conectados ahora" reading (API down = status 0, any 4xx/5xx) is a state the card shows
- * itself ("Sin conexión", Reintentar, polled every 30 s): declared as expected so httpErrorInterceptor never shows
- * the global toast for it. A 401 still ends the session as for any other request.
+ * Every failure of the live "Conectados ahora" reading and of the automatic "Actividad reciente" refresh (API down =
+ * status 0, any 4xx/5xx) is a state the screen shows itself (card "Sin conexión" / panel banner, Reintentar; both
+ * polled every 30 s): declared as expected so httpErrorInterceptor never shows the global toast for it. A 401 still
+ * ends the session as for any other request.
  */
-const ERRORES_CONECTADOS: number[] = [0, ...Array.from({ length: 200 }, (_, i) => 400 + i)];
+const ERRORES_SIN_TOAST: number[] = [0, ...Array.from({ length: 200 }, (_, i) => 400 + i)];
 
 @Injectable({ providedIn: 'root' })
 export class SuperadminPanelService {
@@ -292,8 +293,11 @@ export class SuperadminPanelService {
     return this.get<PanelMotivos>(`${this.panel}/motivos`, this.periodo(consulta));
   }
 
-  actividad(consulta: PanelConsulta, fuente: FuenteActividad, limite: number): Observable<PanelActividad> {
-    return this.get<PanelActividad>(`${this.panel}/actividad`, this.periodo(consulta).set('limite', String(limite)).set('fuente', fuente));
+  /** `automatico`: the 30 s refresh; its errors never toast (the panel banner shows them). */
+  actividad(consulta: PanelConsulta, fuente: FuenteActividad, limite: number, automatico = false): Observable<PanelActividad> {
+    const params = this.periodo(consulta).set('limite', String(limite)).set('fuente', fuente);
+    const context = automatico ? this.contexto().set(EXPECTED_ERROR_STATUSES, ERRORES_SIN_TOAST) : this.contexto();
+    return this.http.get<PanelActividad>(`${this.panel}/actividad`, { params, context });
   }
 
   /** Access list page (GET logsAcceso) with the panel filters. */
@@ -324,7 +328,7 @@ export class SuperadminPanelService {
   /** Who is connected right now (odd/tasks/conectados.md T4, S7); independent of the panel query. Errors never toast. */
   conectados(): Observable<PanelConectados> {
     return this.http.get<PanelConectados>(`${this.panel}/conectados`, {
-      context: new HttpContext().set(EXPECTED_ERROR_STATUSES, ERRORES_CONECTADOS)
+      context: new HttpContext().set(EXPECTED_ERROR_STATUSES, ERRORES_SIN_TOAST)
     });
   }
 

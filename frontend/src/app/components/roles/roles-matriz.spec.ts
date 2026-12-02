@@ -11,7 +11,8 @@ import {
   itemsParaGuardar,
   menuEfectivo,
   origenItem,
-  seleccionDesdeItems
+  seleccionDesdeItems,
+  tieneRolActivo
 } from './roles-matriz';
 
 // odd/tasks/roles.md T4 (S1 RF-F1-3/8, S5): the AUGE_MENU catalog (getMenuCatalog, same as the Permisos tab)
@@ -106,38 +107,60 @@ describe('roles-matriz', () => {
     expect(describirOrigen('Ambos', ['Analista'])).toBe('Otorgado por Analista y también como permiso directo');
   });
 
-  it('builds the effective menu as the union of active roles and direct permissions, with the origin of each item', () => {
+  // odd/tasks/roles-prevalecen.md S3/S4 as rewritten by L14 (supersedes the RF-F1-8 union and the per-system rule): a
+  // user with an active role gets only the active roles' options, in every system; the direct permissions add nothing
+  // anywhere, also in a system where the roles have no options (nothing there).
+  it('builds the effective menu of a user with an active role from the active roles only, in every system', () => {
     const catalogo = construirCatalogo(CATALOGO);
     const roles = [
-      { id: 1, nombre: 'Analista', activo: true, items: [200, 201, 202, 800, 801] },
+      { id: 1, nombre: 'Analista', activo: true, items: [200, 201] },
       { id: 2, nombre: 'Histórico', activo: false, items: [500, 501] }
     ];
     // Direct permissions come with their parents (Permisos tab); only leaves are shown.
-    const efectivo = menuEfectivo(catalogo, roles, [200, 202, 204, 100], new Set([1]));
+    const efectivo = menuEfectivo(catalogo, roles, [200, 202, 204, 100, 500, 501, 800, 801], null);
 
-    const filas = efectivo.sistemas.flatMap((s) => s.grupos.flatMap((g) => g.filas.map((f) => [g.label, f.label, f.origen, f.rolesActivos])));
-    expect(filas).toEqual([
-      ['Configuración', 'APS', 'Rol', [1]],
-      ['Configuración', 'Empresas', 'Ambos', [1]],
-      ['Configuración', 'Usuarios', 'Directo', []],
-      ['General', 'Inicio', 'Directo', []]
-    ]);
-    expect(efectivo.total).toBe(4);
-    // 801 comes from an active role but SUI 853 is not assigned to the user; the inactive role grants nothing.
-    expect(efectivo.ocultos).toEqual({ cantidad: 1, sistemas: ['SUI 853'] });
-    expect(efectivo.sistemas[0].grupos[0].filas[1].roles).toEqual([1]);
+    const filas = efectivo.sistemas.flatMap((s) => s.grupos.flatMap((g) => g.filas.map((f) => [g.label, f.label, f.origen, f.rolesActivos, f.directo])));
+    expect(filas).toEqual([['Configuración', 'APS', 'Rol', [1], false]]);
+    expect(efectivo.total).toBe(1);
+    expect(efectivo.ocultos).toEqual({ cantidad: 0, sistemas: [] });
   });
 
-  it('marks the items of an inactive role without counting them, and shows every system when the assignment is unknown', () => {
+  it('hides the active roles\' items of systems the user does not have assigned', () => {
+    const catalogo = construirCatalogo(CATALOGO);
+    const roles = [{ id: 1, nombre: 'Analista', activo: true, items: [200, 201, 800, 801] }];
+    const efectivo = menuEfectivo(catalogo, roles, [202, 801], new Set([1]));
+
+    expect(efectivo.sistemas.flatMap((s) => s.grupos.flatMap((g) => g.filas.map((f) => [f.label, f.origen])))).toEqual([['APS', 'Rol']]);
+    expect(efectivo.ocultos).toEqual({ cantidad: 1, sistemas: ['SUI 853'] });
+  });
+
+  // L14: the API `sistemas` no longer decides anything; only whether an active role exists.
+  it('tells whether the user has an active role, whatever its options or `sistemas`', () => {
+    expect(tieneRolActivo([{ id: 3, nombre: 'Sin opciones', activo: true, items: [] }])).toBe(true);
+    expect(tieneRolActivo([{ id: 1, nombre: 'Inactivo', activo: false, items: [200] }])).toBe(false);
+    expect(tieneRolActivo([])).toBe(false);
+  });
+
+  // S3: an inactive role is no role: without an active one the direct permissions apply, everywhere.
+  it('uses the direct permissions when every role is inactive, marking no role item', () => {
+    const catalogo = construirCatalogo(CATALOGO);
+    const roles = [{ id: 2, nombre: 'Histórico', activo: false, items: [501, 801] }];
+    const efectivo = menuEfectivo(catalogo, roles, [501, 801], null);
+
+    const filas = efectivo.sistemas.flatMap((s) => s.grupos.flatMap((g) => g.filas.map((f) => [f.label, f.origen, f.roles, f.rolesActivos])));
+    expect(filas).toEqual([
+      ['Detallado Tarifas', 'Directo', [2], []],
+      ['Formatos y Formularios', 'Directo', [2], []]
+    ]);
+  });
+
+  it('counts nothing from an inactive role next to an active one, and shows every system when the assignment is unknown', () => {
     const catalogo = construirCatalogo(CATALOGO);
     const roles = [{ id: 2, nombre: 'Histórico', activo: false, items: [501] }, { id: 3, nombre: 'SUI', activo: true, items: [801] }];
     const efectivo = menuEfectivo(catalogo, roles, [501], null);
 
     const filas = efectivo.sistemas.flatMap((s) => s.grupos.flatMap((g) => g.filas.map((f) => [f.label, f.origen, f.roles, f.rolesActivos])));
-    expect(filas).toEqual([
-      ['Detallado Tarifas', 'Directo', [2], []],
-      ['Formatos y Formularios', 'Rol', [3], [3]]
-    ]);
+    expect(filas).toEqual([['Formatos y Formularios', 'Rol', [3], [3]]]);
     expect(efectivo.ocultos).toEqual({ cantidad: 0, sistemas: [] });
   });
 });

@@ -1,17 +1,17 @@
 import { ArticuloDocumentacion } from './documentacion.model';
 
 /** Documentación de seguridad y accesos (odd/tasks/seguridad.md RT-5): verificación en dos pasos y contraseñas
- *  para todos, roles y doble factor para administradores, y la sección Superadministrador.
- *  Audiencia (seguridad.md S6, perfil exclusivo): Seguridad y la pregunta del doble factor son para 'todos';
- *  Superadministrador solo para 'superadmin', con enlace a sus pantallas; Configuración, para los usuarios del
- *  sistema normal (valor por defecto). */
+ *  para todos, roles y doble factor para administradores, y la sección Control.
+ *  Audiencia por modo (superadmin-multisistema S4, reemplaza a seguridad.md S6): Seguridad y la pregunta del doble
+ *  factor son para 'todos'; Control solo para el modo 'superadmin', con enlace a sus pantallas;
+ *  Configuración, para las sesiones en un sistema normal (valor por defecto). */
 export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
   // ---------------------------------------------------------- Seguridad (todos los usuarios)
   {
     categoria: 'Seguridad',
     audiencia: 'todos',
     titulo: 'Activar la verificación en dos pasos',
-    contenido: 'La verificación en dos pasos (doble factor) es obligatoria para todas las cuentas. La primera vez que ingresás después de validar tu contraseña, la aplicación te guía para vincular tu celular con una app autenticadora. Tarda unos 2 minutos.',
+    contenido: 'La verificación en dos pasos (doble factor) se pide solo a las cuentas que un superadministrador eligió desde Superadministradores: por defecto está desactivada. Si te la activan, en tu próximo ingreso, después de validar tu contraseña, la aplicación te guía para vincular tu celular con una app autenticadora. Tarda unos 2 minutos.',
     secciones: [
       {
         titulo: 'Para qué sirve',
@@ -39,7 +39,8 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       'El doble factor se activa recién cuando el primer código es válido. Hasta ese momento no se inicia ninguna sesión.',
       'Si tocás "Salir sin ingresar", en tu próximo ingreso la aplicación te vuelve a pedir que lo actives.',
       'El paso de verificación dura pocos minutos. Si pasa demasiado tiempo, vas a ver "Pasó demasiado tiempo" y tenés que volver a escribir tu contraseña.',
-      'No hay opción de "recordar este equipo": el código se pide en cada ingreso.'
+      'No hay opción de "recordar este equipo": el código se pide en cada ingreso.',
+      'Si no tenés el doble factor activado, ingresás solo con tu contraseña y elegís el sistema. Si un superadministrador te lo desactiva, se borra tu vinculación: si después te lo vuelve a activar, vas a tener que escanear un nuevo código QR.'
     ]
   },
   {
@@ -183,27 +184,30 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
   {
     categoria: 'Configuración',
     titulo: 'Asignar roles a un usuario',
-    contenido: 'En Configuración > Usuarios, pestaña Permisos, asignás y retirás roles al usuario elegido. Lo que puede usar es la unión de sus roles activos y sus permisos directos.',
+    contenido: 'En Configuración > Usuarios, pestaña Permisos, asignás y retirás roles al usuario elegido. Si el usuario tiene un rol activo, manda el rol en todos los sistemas: puede usar solo las opciones de sus roles.',
     sistema: 'VEO-Regulator',
     ruta: '/usuarios',
     secciones: [
       {
-        titulo: 'Cómo se combinan roles y permisos directos',
+        titulo: 'Manda el rol: roles y permisos individuales',
         parrafos: [
-          'Cada opción muestra su origen: "Rol" con el nombre del rol si la otorga un rol, "Directo" si es un permiso directo y "Ambos" si viene de los dos. Una opción otorgada dos veces cuenta una sola vez.',
-          'Los interruptores son solo los permisos directos: lo que otorga un rol no se guarda como permiso directo.'
+          'Sin roles, el usuario puede tener cualquier opción con sus permisos individuales (directos). Con un rol activo, manda el rol en todos los sistemas: el usuario puede usar solo las opciones de sus roles y sus permisos individuales no suman nada; en un sistema donde sus roles no tienen opciones no tiene ninguna. Si tiene varios roles, se juntan las opciones de todos. Un rol inactivo no cuenta.',
+          'Al asignar un rol se desactivan todos sus permisos individuales que no son de sus roles, en todos los sistemas. Retirar el rol no devuelve los permisos individuales que se desactivaron al asignarlo.',
+          'Cada opción muestra su origen: "Rol" con el nombre del rol, o "Directo" si es un permiso individual. Mientras tenga un rol activo, los interruptores de todos los sistemas quedan bloqueados y muestran las opciones de sus roles; para editar permisos individuales, primero quitá el rol.',
+          'También vale para las opciones de administración (Usuarios, Roles): si sus roles no las tienen, el usuario las pierde.'
         ]
       }
     ],
     pasos: [
       'Entrá a Configuración > Usuarios y abrí la pestaña "Permisos".',
       'Elegí el usuario en la lista de la izquierda.',
-      'En la sección "Roles", elegí un rol activo en la lista y tocá "Asignar".',
+      'En la sección "Roles", elegí un rol activo en la lista, tocá "Asignar" y confirmá.',
       'Para quitar un rol, tocá "Retirar" junto a ese rol y confirmá.',
-      'Revisá el origen de cada opción y, si hace falta, ajustá los permisos directos con los interruptores y "Guardar permisos".'
+      'Revisá el origen de cada opción. Si el usuario no tiene un rol activo, ajustá sus permisos individuales con los interruptores y "Guardar permisos".'
     ],
     notas: [
-      'Retirar un rol nunca quita los permisos directos del usuario.',
+      'Antes de asignar un rol, revisá qué opciones tiene: los permisos individuales que queden afuera, de cualquier sistema, se desactivan y no vuelven aunque después retires el rol.',
+      'También podés asignar roles a una cuenta de superadministrador: los usa cuando trabaja en ese sistema, no en la sección Control.',
       'Un usuario puede tener varios roles. También los ves, como etiquetas, en la columna "Roles" de la pestaña Usuarios.',
       'El usuario ve el cambio la próxima vez que ingresa, recarga la página o cambia de sistema.',
       'Los roles se crean en Configuración > Roles (ver "Crear y administrar roles").'
@@ -219,7 +223,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       {
         titulo: 'Qué indica la columna "Doble factor"',
         parrafos: [
-          '"Activo desde" y una fecha: el usuario lo tiene activo. "Pendiente": empezó a activarlo y no terminó. "Sin activar": todavía no lo activó y se le va a pedir en su próximo ingreso.'
+          '"Activo desde" y una fecha: el usuario lo tiene activo. "Pendiente": empezó a activarlo y no terminó. "Sin activar": todavía no lo activó; se le va a pedir en su próximo ingreso solo si un superadministrador le activó el doble factor.'
         ]
       }
     ],
@@ -234,17 +238,18 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       'La app autenticadora y los códigos de recuperación del usuario dejan de servir. La acción queda registrada en la auditoría.',
       'No podés restablecer el doble factor de tu propia cuenta: pedíselo a otro administrador.',
       'En las cuentas de superadministrador no podés hacerlo: lo hace otro superadministrador desde su sección.',
-      'Si el usuario no tiene el doble factor activo ni pendiente, el botón queda deshabilitado: se le va a pedir que lo active en su próximo ingreso.',
-      'Si el usuario olvidó la contraseña, usá la llave (reinicio de clave), no este botón.'
+      'Si el usuario no tiene el doble factor activo ni pendiente, el botón queda deshabilitado: no hay nada que restablecer.',
+      'Si el usuario olvidó la contraseña, usá la llave (reinicio de clave), no este botón.',
+      'Exigir o no el doble factor a un usuario lo decide un superadministrador desde Superadministradores: desde Usuarios no se puede activar ni desactivar.'
     ]
   },
 
-  // ---------------------------------------------------------- Superadministrador
+  // ---------------------------------------------------------- Control
   {
-    categoria: 'Superadministrador',
+    categoria: 'Control',
     audiencia: 'superadmin',
     titulo: 'Qué ve y qué hace un superadministrador',
-    contenido: 'El superadministrador es un perfil exclusivo de supervisión: con él solo ves la sección Superadministrador, tu ayuda en este Centro de documentación y el cambio de tu contraseña; no usás el resto del sistema.',
+    contenido: 'Al ingresar elegís "Control" o uno de los sistemas que tenés asignados. Con "Control" solo ves la sección Control, tu ayuda en este Centro de documentación y el cambio de tu contraseña; en un sistema asignado trabajás con tus propios menús y roles de ese sistema, como cualquier usuario. Pasás de uno a otro con el selector de sistema.',
     ruta: '/panel',
     secciones: [
       {
@@ -256,23 +261,31 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       {
         titulo: 'Qué no incluye',
         parrafos: [
-          'No da funciones de administración: no gestiona usuarios, roles ni permisos, ni ve las pantallas de operación. Ser administrador tampoco da acceso a esta sección.'
+          'La sección no da funciones de administración: con "Control" no gestionás usuarios, roles ni permisos, ni ves las pantallas de operación. Ser administrador tampoco da acceso a esta sección.'
+        ]
+      },
+      {
+        titulo: 'Tus sistemas asignados',
+        parrafos: [
+          'Tus sistemas, menús y roles se asignan en Configuración > Usuarios del sistema normal (pestañas Sistemas y Permisos, con su sección Roles), igual que a cualquier usuario: lo hace quien tenga acceso de administrador en ese sistema, también vos si trabajás en él con ese acceso. Con "Control" no hay pantallas de asignación. Dentro de un sistema normal ser superadministrador no te da nada extra y no ves la sección Control.',
+          'Si no tenés ningún sistema asignado, igual podés entrar como "Control".'
         ]
       }
     ],
     pasos: [
-      'Ingresá con tu correo, tu contraseña y el código de tu app autenticadora.',
-      'La aplicación te lleva directo al Panel.',
-      'Usá el menú lateral para moverte entre las pantallas de la sección Superadministrador.'
+      'Ingresá con tu correo, tu contraseña y, si tenés el doble factor activado, el código de tu app autenticadora.',
+      'En la lista de sistemas elegí "Control": la aplicación te lleva directo al Panel.',
+      'Usá el menú lateral para moverte entre las pantallas de la sección Control.',
+      'Para trabajar en uno de tus sistemas, elegilo en el selector de sistema de la barra superior; para volver, elegí "Control" en el mismo selector.'
     ],
     notas: [
-      'Si abrís la dirección de otra pantalla, la aplicación te devuelve al Panel.',
-      'Para operar el sistema hace falta una cuenta de usuario sin este perfil.',
+      'Con "Control", si abrís la dirección de otra pantalla, la aplicación te devuelve al Panel.',
+      'Cada opción es separada: las pantallas de la sección Control solo funcionan con "Control", y las de un sistema solo dentro de ese sistema.',
       'Recomendamos tener al menos dos superadministradores activos, para que uno pueda ayudar al otro (por ejemplo, restablecer su contraseña o su doble factor).'
     ]
   },
   {
-    categoria: 'Superadministrador',
+    categoria: 'Control',
     audiencia: 'superadmin',
     titulo: 'Consultar el Panel de uso',
     contenido: 'El Panel resume el uso del sistema en un período: quién está conectado ahora, tarjetas con indicadores, la actividad reciente, un mapa de calor del último año y pestañas con el detalle.',
@@ -312,7 +325,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
     ]
   },
   {
-    categoria: 'Superadministrador',
+    categoria: 'Control',
     audiencia: 'superadmin',
     titulo: 'Consultar los logs de acceso',
     contenido: 'Logs de Acceso es un registro de solo lectura de los ingresos exitosos y fallidos, los cierres de sesión y los eventos de la verificación en dos pasos. Se puede filtrar y exportar a CSV.',
@@ -321,13 +334,17 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       {
         titulo: 'Qué muestra',
         parrafos: [
-          'Fecha y hora, evento, resultado, motivo (por ejemplo, contraseña incorrecta), usuario o correo, navegador y si la cuenta es de superadministrador.'
+          'La "Bitácora de accesos" muestra los registros agrupados por día: cada día tiene un encabezado ("Hoy", "Ayer" o la fecha) con cuántos eventos hay en esa página y cuántos fallaron.',
+          'Hay una frase por evento: quién (el correo, con la marca "Superadmin" si la cuenta lo es) y qué pasó, por ejemplo "inició sesión" o "no pudo iniciar sesión". Junto a la frase ves la hora, el resultado (Exitoso o Fallido), el motivo si falló (por ejemplo, contraseña incorrecta), el sistema y la IP; en los eventos de hoy, también hace cuánto pasaron.',
+          'Los intentos fallidos seguidos de una misma cuenta, con el mismo motivo y a menos de 5 minutos uno de otro, se juntan en una sola frase con cuántas veces pasó y en cuánto tiempo, por ejemplo "3 veces en 41 s". Tocá "Ver los 3 intentos" para ver la hora, el motivo y la IP de cada uno.',
+          'Los filtros aplicados aparecen como etiquetas junto al título: tocá la cruz de una para quitar ese filtro y volver a buscar.'
         ]
       }
     ],
     pasos: [
       'Elegí Desde y Hasta y, si querés, filtrá por Usuario (correo) y Resultado.',
       'Tocá "Buscar". "Limpiar" vuelve a los filtros iniciales.',
+      'Recorré la bitácora día por día. Si no hay registros, tocá "Limpiar filtros"; si no se pudo cargar, tocá "Reintentar".',
       'Tocá "Exportar CSV" para descargar todos los registros del último filtro buscado.'
     ],
     notas: [
@@ -337,15 +354,26 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
     ]
   },
   {
-    categoria: 'Superadministrador',
+    categoria: 'Control',
     audiencia: 'superadmin',
     titulo: 'Consultar la auditoría de cambios',
     contenido: 'Auditoría es un registro de solo lectura de los cambios de usuarios, asignaciones, roles, doble factor, política de contraseñas y perfil de superadministrador: quién hizo cada cambio, sobre quién y qué valor cambió.',
     ruta: '/auditoria',
+    secciones: [
+      {
+        titulo: 'Qué muestra',
+        parrafos: [
+          'La "Bitácora de cambios" muestra los cambios agrupados por día: cada día tiene un encabezado ("Hoy", "Ayer" o la fecha) con cuántos cambios hay en esa página y cuántos son de seguridad.',
+          'Hay una frase por cambio: quién lo hizo, qué hizo y sobre quién o qué, con la hora y el tipo de cambio. Los cambios de seguridad llevan la marca "Cambio de seguridad".',
+          'Debajo de cada frase se ve qué cambió, sin abrir nada: el valor anterior y el nuevo separados por una flecha (antes → después). En las listas, como los roles o los menús, cada elemento agregado se marca con + y cada quitado con −.',
+          'Los filtros aplicados aparecen como etiquetas junto al título: tocá la cruz de una para quitar ese filtro y volver a buscar.'
+        ]
+      }
+    ],
     pasos: [
       'Elegí Desde y Hasta y, si querés, filtrá por "Realizado por (correo)" y "Tipo de cambio".',
       'Tocá "Buscar". "Limpiar" vuelve a los filtros iniciales.',
-      'Revisá Realizado por, Usuario afectado, Qué cambió, Valor anterior y Valor nuevo.',
+      'Recorré la bitácora día por día: leé quién hizo cada cambio, sobre quién y el valor antes → después. Si no hay registros, tocá "Limpiar filtros"; si no se pudo cargar, tocá "Reintentar".',
       'Tocá "Exportar CSV" para descargar todos los registros del último filtro buscado.'
     ],
     notas: [
@@ -354,16 +382,18 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
     ]
   },
   {
-    categoria: 'Superadministrador',
+    categoria: 'Control',
     audiencia: 'superadmin',
     titulo: 'Gestionar los superadministradores',
-    contenido: 'En Superadministradores otorgás o retirás el perfil y, en las cuentas de otros superadministradores, restablecés la contraseña o el doble factor y las desactivás o reactivás. Recomendamos tener al menos dos superadministradores activos.',
+    contenido: 'En Superadministradores otorgás o retirás el perfil, decidís a qué usuarios se les pide el doble factor al ingresar y, en las cuentas de otros superadministradores, restablecés la contraseña o el doble factor y las desactivás o reactivás. Recomendamos tener al menos dos superadministradores activos.',
     ruta: '/superadministradores',
     secciones: [
       {
         titulo: 'Qué muestra la pantalla',
         parrafos: [
-          'La lista de usuarios con Nombre, Correo, Estado, Superadministrador (Sí o No), Doble factor y Acciones, con buscadores por nombre y por correo.'
+          'La lista "Usuarios y perfil", en dos grupos: "Superadministradores" (siempre debe quedar al menos uno activo) y "Otros usuarios", cada uno con su cantidad. Arriba podés buscar por nombre y por correo; si la lista es larga, se pagina de a 10.',
+          'Cada usuario muestra sus iniciales, su nombre y su correo (tu cuenta lleva la marca "Tú"), su estado (Activo o Inactivo), su doble factor y, a la derecha, los botones de acción.',
+          'La línea "Doble factor" indica si se le pide al ingresar ("Exigido" o "No exigido") y el estado de su vinculación: "Activo desde" y una fecha, "Pendiente" o "Sin activar".'
         ]
       }
     ],
@@ -371,27 +401,32 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       'Buscá al usuario por nombre o correo.',
       'Para dar el perfil, tocá "Otorgar perfil" y confirmá con "Otorgar". Solo se otorga a usuarios activos.',
       'Para quitarlo, tocá "Retirar perfil" y confirmá con "Retirar".',
-      'En la fila de otro superadministrador, tocá "Restablecer contraseña", escribí la nueva contraseña dos veces (cumpliendo la política) y confirmá con "Restablecer".',
+      'Junto a otro superadministrador, tocá "Restablecer contraseña", escribí la nueva contraseña dos veces (cumpliendo la política) y confirmá con "Restablecer".',
       'Para su doble factor, tocá el botón del celular ("Restablecer doble factor") y confirmá.',
-      'Para bloquear o habilitar su cuenta, tocá "Desactivar" o "Reactivar".'
+      'Para bloquear o habilitar su cuenta, tocá "Desactivar" o "Reactivar".',
+      'Para pedirle o dejar de pedirle el doble factor a cualquier usuario, tocá el botón del candado ("Activar doble factor" o "Desactivar doble factor") y confirmá.'
     ],
     notas: [
+      'Por defecto el doble factor está desactivado. Al activarlo, si el usuario no lo tiene vinculado, en su próximo ingreso va a tener que escanear el código QR.',
+      'Al desactivarlo se borra su enrolamiento (app autenticadora y códigos de recuperación): si se vuelve a activar, va a tener que escanear un nuevo código QR.',
+      'No podés cambiar tu propio doble factor: pedíselo a otro superadministrador. Solo se decide en esta pantalla, no en Usuarios.',
       'Siempre tiene que quedar al menos un superadministrador activo: el último no se puede retirar ni desactivar.',
       'Con un solo superadministrador, si pierde la contraseña o el celular nadie puede ayudarlo desde la aplicación.',
       'Sobre tu propia cuenta no podés restablecer la contraseña (usá "Cambiar Clave") ni el doble factor (pedíselo a otro superadministrador).',
-      'Al otorgar el perfil, esa cuenta deja de ver el sistema normal y solo ve la sección Superadministrador.',
+      'Al otorgar el perfil, esa cuenta suma la opción "Control" al elegir el sistema y conserva sus sistemas, menús y roles asignados.',
+      'Los sistemas, menús y roles de una cuenta de superadministrador se asignan en Configuración > Usuarios del sistema normal (pestañas Sistemas y Permisos, con su sección Roles), como a cualquier usuario: lo hace quien tenga acceso de administrador en ese sistema, también un superadministrador que trabaje en él con ese acceso. Con "Control" no hay pantallas de asignación.',
       'El doble factor de las cuentas que no son de superadministrador lo restablece un administrador desde Configuración > Usuarios.',
       'Cada cambio queda registrado en la auditoría.'
     ]
   },
   {
-    categoria: 'Superadministrador',
+    categoria: 'Control',
     audiencia: 'superadmin',
     titulo: 'Configurar la política de contraseñas',
     contenido: 'En Módulo de Seguridad el superadministrador define la política de las contraseñas nuevas: la longitud mínima y si se exige al menos un número y un carácter especial.',
     ruta: '/seguridad',
     pasos: [
-      'Abrí Módulo de Seguridad en la sección Superadministrador.',
+      'Abrí Módulo de Seguridad en la sección Control.',
       'Fijá la "Longitud mínima": no puede ser menor que el mínimo del sistema (10 caracteres).',
       'Marcá o desmarcá "Exigir al menos un número" y "Exigir al menos un carácter especial".',
       'Tocá "Guardar".'
@@ -405,7 +440,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
   },
   // odd/tasks/apikeys.md T4 (S1, S3, S5, S8): llaves de API de APItarifasOCI.
   {
-    categoria: 'Superadministrador',
+    categoria: 'Control',
     audiencia: 'superadmin',
     titulo: 'Emitir y administrar las llaves de API',
     contenido: 'En Llaves de API emitís, reemplazás y revocás las llaves con las que los clientes externos (portal web, app móvil, consultoras) consultan APItarifasOCI. La llave completa se muestra una sola vez, al emitirla.',

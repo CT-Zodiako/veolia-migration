@@ -42,6 +42,20 @@ export interface LogsAccesoPagina {
   tamanoPagina: number;
 }
 
+/**
+ * KPI cards (GET logsAcceso/resumen): counted on the server over every row the filters match, not only the page.
+ * fallidos = every failed event (login, second-factor and recovery codes, lockouts); bloqueos = second-factor
+ * lockouts; usuarios = distinct accounts (an unknown e-mail is not one); ips = distinct client IPs.
+ */
+export interface LogsAccesoResumen {
+  total: number;
+  ingresosExitosos: number;
+  fallidos: number;
+  bloqueos: number;
+  usuarios: number;
+  ips: number;
+}
+
 export interface LogsAccesoExportacion {
   archivo: Blob;
   /** The server capped the export (more rows matched than it sends). */
@@ -56,6 +70,10 @@ export class LogsAccesoService {
   consultar(filtro: LogsAccesoFiltro, pagina: number, tamanoPagina: number): Observable<LogsAccesoPagina> {
     const params = this.params(filtro).set('pagina', String(pagina)).set('tamanoPagina', String(tamanoPagina));
     return this.http.get<LogsAccesoPagina>(this.url, { params });
+  }
+
+  resumir(filtro: LogsAccesoFiltro): Observable<LogsAccesoResumen> {
+    return this.http.get<LogsAccesoResumen>(`${this.url}/resumen`, { params: this.params(filtro) });
   }
 
   exportar(filtro: LogsAccesoFiltro): Observable<LogsAccesoExportacion> {

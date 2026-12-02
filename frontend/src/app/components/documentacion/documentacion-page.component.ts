@@ -17,11 +17,11 @@ const ICONOS_CATEGORIA: Record<string, string> = {
   'Reliquidaciones': 'pi-sync',
   'SUI 853': 'pi-upload',
   'PGIRS': 'pi-sitemap',
-  'Superadministrador': 'pi-lock'
+  'Control': 'pi-lock'
 };
 
 const BUSQUEDAS_POPULARES = ['Cargue', 'Comparar costo', 'Modo oscuro', 'Formatos SUI'];
-/** Un superadministrador solo ve Seguridad y Superadministrador (seguridad.md S6, RT-5). */
+/** Un superadministrador solo ve Seguridad y Control (seguridad.md S6, RT-5). */
 export const BUSQUEDAS_POPULARES_SUPERADMIN: readonly string[] = ['Doble factor', 'Logs de acceso', 'Auditoría', 'Contraseña'];
 
 const normalizar = (texto: string) =>

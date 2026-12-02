@@ -59,6 +59,24 @@ describe('SuperAdminPerfilService', () => {
     expect(message).toBe('Doble factor restablecido: deberá activarlo de nuevo en su próximo ingreso.');
   });
 
+  // odd/tasks/doble-factor-por-usuario.md T4b (S4, S5; T3 contract L10): turn a user's second factor on or off.
+  it('turns the second factor of a user on and off, treating 400/404/409 as screen messages', () => {
+    const { service, http } = setup();
+    const mensajes: string[] = [];
+    service.activarDobleFactor(44).subscribe((r) => mensajes.push(r.message));
+    service.desactivarDobleFactor(45).subscribe((r) => mensajes.push(r.message));
+
+    const activar = http.expectOne(`${URL}/activarDobleFactor`);
+    const desactivar = http.expectOne(`${URL}/desactivarDobleFactor`);
+    expect([activar.request.method, activar.request.body]).toEqual(['POST', { sisuId: 44 }]);
+    expect([desactivar.request.method, desactivar.request.body]).toEqual(['POST', { sisuId: 45 }]);
+    expect(activar.request.context.get(EXPECTED_ERROR_STATUSES)).toEqual([400, 404, 409]);
+    expect(desactivar.request.context.get(EXPECTED_ERROR_STATUSES)).toEqual([400, 404, 409]);
+    activar.flush({ message: 'Doble factor activado' });
+    desactivar.flush({ message: 'Doble factor desactivado' });
+    expect(mensajes).toEqual(['Doble factor activado', 'Doble factor desactivado']);
+  });
+
   it('deactivates and reactivates a superadmin account, treating 400/404/409 as screen messages', () => {
     const { service, http } = setup();
     service.desactivar(304).subscribe();

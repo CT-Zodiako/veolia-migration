@@ -107,6 +107,32 @@ public class LogAccesoController(
         return File(BuildCsv(filas), "text/csv; charset=utf-8", "logs-acceso.csv");
     }
 
+    // KPI cards of the screen: the same filters as the list (same parsing and errors), counted over every
+    // matching row, not only the page, in one aggregate query. Sort and paging parameters do not apply.
+    [HttpGet("resumen")]
+    public async Task<IActionResult> Resumir(
+        [FromQuery] string? desde,
+        [FromQuery] string? hasta,
+        [FromQuery] string? usuario,
+        [FromQuery] string? resultado,
+        [FromQuery] LogAccesoFiltroPanelQuery panel,
+        CancellationToken cancellationToken)
+    {
+        if (await superAdminAuthorization.RequireSuperAdminAsync(Request, cancellationToken) is { } denied)
+        {
+            return denied;
+        }
+
+        if (!TryBuildFiltro(desde, hasta, usuario, resultado, panel, out var filtro, out var error))
+        {
+            return BadRequest(new { message = error });
+        }
+
+        var resumen = await logAccesoRepository.ResumirAsync(filtro, cancellationToken);
+        return Ok(new LogAccesoResumenResponse(resumen.Total, resumen.IngresosExitosos, resumen.Fallidos, resumen.Bloqueos,
+            resumen.Usuarios, resumen.Ips));
+    }
+
     private static bool TryBuildFiltro(string? desde, string? hasta, string? usuario, string? resultado, LogAccesoFiltroPanelQuery panel,
         out LogAccesoFiltro filtro, out string error)
     {
@@ -221,11 +247,11 @@ public class LogAccesoController(
         fila.Ip,
         fila.UserAgent);
 
-    // The typed e-mail and the user agent come from whoever tried to log in: ConsultaSuperAdmin.Csv
-    // neutralizes values that Excel would run as a formula.
+    // The typed e-mail comes from whoever tried to log in: ConsultaSuperAdmin.Csv neutralizes values that
+    // Excel would run as a formula. The user agent is still recorded (LOAC_USERAGENT) but not exported.
     private static byte[] BuildCsv(IReadOnlyList<LogAccesoFila> filas)
         => ConsultaSuperAdmin.Csv(
-            new[] { new string?[] { "Fecha-hora", "Evento", "Resultado", "Motivo", "Usuario / correo", "SISU_ID", "Superadministrador", "Sistema", "IP", "User-agent" } }
+            new[] { new string?[] { "Fecha-hora", "Evento", "Resultado", "Motivo", "Usuario / correo", "SISU_ID", "Superadministrador", "Sistema", "IP" } }
                 .Concat(filas.Select(fila => new string?[]
                 {
                     ConsultaSuperAdmin.FechaCsv(fila.Fecha),
@@ -236,8 +262,7 @@ public class LogAccesoController(
                     fila.SisuId?.ToString(CultureInfo.InvariantCulture),
                     fila.SuperAdmin ? "Sí" : "No",
                     fila.IdSistema?.ToString(CultureInfo.InvariantCulture),
-                    fila.Ip,
-                    fila.UserAgent
+                    fila.Ip
                 })));
 }
 
@@ -260,6 +285,14 @@ public sealed record LogAccesoPaginaResponse(
     long total,
     int pagina,
     int tamanoPagina);
+
+public sealed record LogAccesoResumenResponse(
+    long total,
+    long ingresosExitosos,
+    long fallidos,
+    long bloqueos,
+    long usuarios,
+    long ips);
 
 /// <summary>
 /// Optional filters of the access list added for the superadmin panel (superadmin-panel T2, S5), read as

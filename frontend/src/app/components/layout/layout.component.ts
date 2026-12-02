@@ -1,10 +1,10 @@
-import { Component, OnDestroy, OnInit, ChangeDetectorRef, inject } from '@angular/core';
+import { Component, ElementRef, HostListener, OnDestroy, OnInit, ChangeDetectorRef, ViewChild, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterModule } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { forkJoin } from 'rxjs';
 import { CommonPrimeNgModules } from '../../shared/primeng-imports';
-import { AuthService, MenuPermission, Sistema } from '../../services/auth.service';
+import { AuthService, MenuPermission, Sistema, esOpcionSuperAdmin } from '../../services/auth.service';
 import { AuthState } from '../../state/auth.state';
 import { SidebarMenuService, MenuGroup, MenuSection } from '../../services/sidebar-menu.service';
 import { ThemeService } from '../../services/theme.service';
@@ -42,7 +42,10 @@ export class LayoutComponent implements OnInit, OnDestroy {
   sistemasDisponibles: Sistema[] = [];
   sistemaSeleccionadoId: number | null = null;
   cambiandoSistema = false;
-  showSistemaDropdown = false;
+  // A signal, so closing the selector from a document listener or code re-renders under zoneless change detection.
+  readonly showSistemaDropdown = signal(false);
+  @ViewChild('sistemaSwitch') private sistemaSwitch?: ElementRef<HTMLElement>;
+  @ViewChild('sistemaTrigger') private sistemaTrigger?: ElementRef<HTMLButtonElement>;
 
   constructor(
     private authService: AuthService,
@@ -81,9 +84,16 @@ export class LayoutComponent implements OnInit, OnDestroy {
     this.presencia.detener();
   }
 
-  /** T8 (S6): Inicio of a superadmin is its Panel (exclusive profile); everyone else keeps "/". */
+  /** T8 (S6) by mode (superadmin-multisistema S4): Inicio of superadmin mode is its Panel; any normal system keeps "/". */
   get rutaInicio(): string {
-    return this.authService.isSuperAdmin() ? RUTA_INICIO_SUPERADMIN : '/';
+    return this.authService.isModoSuperAdmin() ? RUTA_INICIO_SUPERADMIN : '/';
+  }
+
+  /** superadmin-multisistema S4: the selector marks the "Control" option apart from the normal systems. */
+  readonly esOpcionSuperAdmin = esOpcionSuperAdmin;
+
+  get enModoSuperAdmin(): boolean {
+    return this.authService.isModoSuperAdmin();
   }
 
   get usuarioNombre(): string {
@@ -138,6 +148,21 @@ export class LayoutComponent implements OnInit, OnDestroy {
     });
   }
 
+  // A click anywhere outside the system selector closes it; clicks on its button or panel keep their own handling.
+  @HostListener('document:click', ['$event'])
+  cerrarSelectorAlHacerClicFuera(event: MouseEvent): void {
+    if (this.showSistemaDropdown() && !this.sistemaSwitch?.nativeElement.contains(event.target as Node)) {
+      this.showSistemaDropdown.set(false);
+    }
+  }
+
+  @HostListener('document:keydown.escape')
+  cerrarSelectorConEscape(): void {
+    if (!this.showSistemaDropdown()) return;
+    this.showSistemaDropdown.set(false);
+    this.sistemaTrigger?.nativeElement.focus();
+  }
+
   toggleSidebar(): void {
     this.sidebarCollapsed = !this.sidebarCollapsed;
     localStorage.setItem('sidebarCollapsed', String(this.sidebarCollapsed));
@@ -170,10 +195,11 @@ export class LayoutComponent implements OnInit, OnDestroy {
   // Sections are computed once per menu load (not per change detection) and share the group objects.
   // F6: the superadmin group comes from the session flag, not from AUGE_MENU, so it is shown even when
   // the menu request fails; the route guard and the server check the flag again.
-  // T8 (S6): a superadmin sees only that group, never AUGE_MENU groups.
+  // T8 (S6) by mode (superadmin-multisistema S4): superadmin mode sees only that group, never AUGE_MENU groups; a
+  // normal system shows only its AUGE_MENU groups, also to a superadmin.
   private setMenuGroups(groups: MenuGroup[]): void {
     this.gruposMenu = groups;
-    this.menuGroups = this.sidebarMenuService.gruposVisibles(groups, this.authService.isSuperAdmin());
+    this.menuGroups = this.sidebarMenuService.gruposVisibles(groups, this.authService.isModoSuperAdmin());
     this.menuSections = this.sidebarMenuService.groupIntoSections(this.menuGroups);
   }
 

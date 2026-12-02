@@ -2,7 +2,11 @@ using System.Text.Json;
 
 namespace Veolia.Api.Infrastructure.Auth;
 
-public sealed record AuthTokenContext(long SisuId, int IdSistema);
+/// <param name="ModoSuperAdmin">odd/tasks/superadmin-multisistema.md T1 (S4, S6): the session was opened in the
+/// "Superadministrador" mode (claim <see cref="AuthJwt.ModoClaim"/>; <see cref="IdSistema"/> is then
+/// <see cref="AuthJwt.IdSistemaSuperAdmin"/>). Taken from the token payload only, never from the request body; like the
+/// other fields it is trustworthy only on requests the token middleware verified (<see cref="AuthTokenValidado"/>).</param>
+public sealed record AuthTokenContext(long SisuId, int IdSistema, bool ModoSuperAdmin = false);
 
 public static class AuthTokenContextAccessor
 {
@@ -39,7 +43,15 @@ public static class AuthTokenContextAccessor
                 return false;
             }
 
-            context = new AuthTokenContext(sisuId, idSistema);
+            // T1 (S6): the reserved id and the mode claim only go together; any other combination is unreadable.
+            var modoSuperAdmin = root.TryGetProperty(AuthJwt.ModoClaim, out var modo);
+            if ((modoSuperAdmin && (modo.ValueKind != JsonValueKind.String || modo.GetString() != AuthJwt.ModoSuperAdmin))
+                || modoSuperAdmin != (idSistema == AuthJwt.IdSistemaSuperAdmin))
+            {
+                return false;
+            }
+
+            context = new AuthTokenContext(sisuId, idSistema, modoSuperAdmin);
             return true;
         }
         catch

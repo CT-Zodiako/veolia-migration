@@ -11,12 +11,11 @@ using Veolia.Api.Modules.Auth.SuperAdmin;
 namespace Veolia.Api.Tests;
 
 /// <summary>
-/// odd/tasks/seguridad.md T8, S6 (supersedes the S5/D14 default): the superadmin profile is exclusive.
-/// A caller whose AUGE_SISUSUARIO row carries SISU_SUPERADMIN = 1 only reaches the endpoints marked
-/// [PermitirSuperAdmin] (session, own password, policy read, own menu, the superadmin section); every other
-/// endpoint answers 403 before the controller runs, even when the user also holds menus or roles. Callers
-/// that are not superadmin are unaffected, and the superadmin endpoints keep their own guard. A failed
-/// superadmin lookup never lets the request through (503, logged).
+/// odd/tasks/superadmin-multisistema.md T2 (S3, S4, S6; supersedes the exclusive profile of seguridad.md S6/T8): the
+/// session token's mode decides. Superadmin mode (claim modo=superadmin) reaches only the endpoints marked
+/// [PermitirSuperAdmin] and is re-checked on every request (still an active superadmin, else 403; only logout stays
+/// open); normal mode has no superadmin exclusivity at all — a superadmin is any user of that system with their own
+/// menus and roles — and the superadmin section refuses it (403). A failed lookup never grants the mode (503).
 /// </summary>
 public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory) : IClassFixture<AuthApiSmokeFactory>
 {
@@ -54,6 +53,10 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
             "GET api/v1/auth/getSistemasByCorreo",
             "GET api/v1/auth/logsAcceso",
             "GET api/v1/auth/logsAcceso/exportar",
+            // KPI cards of Logs de acceso: the list's filters over the whole filtered set, superadmin section.
+            "GET api/v1/auth/logsAcceso/resumen",
+            // KPI cards of Auditoría: the list's filters over the whole filtered set, superadmin section.
+            "GET api/v1/auth/auditoria/resumen",
             "GET api/v1/auth/panel/actividad",
             "GET api/v1/auth/panel/calendario",
             // odd/tasks/conectados.md T2 (S7): connected users right now, superadmin section.
@@ -80,7 +83,10 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
             // odd/tasks/conectados.md T2 (S7): presence heartbeat of any session, superadmins included.
             "POST api/v1/auth/presencia",
             "POST api/v1/auth/setChangePass",
+            // odd/tasks/doble-factor-por-usuario.md T3 (S4, S5): per-user second factor, superadmin section only.
+            "POST api/v1/auth/superadmin/activarDobleFactor",
             "POST api/v1/auth/superadmin/desactivar",
+            "POST api/v1/auth/superadmin/desactivarDobleFactor",
             "POST api/v1/auth/superadmin/otorgar",
             "POST api/v1/auth/superadmin/reactivar",
             "POST api/v1/auth/superadmin/restablecerClave",
@@ -95,13 +101,30 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
         Assert.Equal(esperadas.OrderBy(route => route, StringComparer.Ordinal).ToArray(), permitidas);
     }
 
-    // ---------- Superadmin denied on normal endpoints ----------
+    // T2 (T4 contract): the allowlisted routes a superadmin-mode token may still call once the account is no longer an
+    // active superadmin: leave the mode (logout, switchSistema, the system list) and the layout's empty menus.
+    [Fact]
+    public void SinPerfilVigente_IsOnlyTheRoutesToLeaveTheMode()
+    {
+        var exentas = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Where(endpoint => endpoint.Metadata.OfType<PermitirSuperAdminAttribute>().Any(a => a.SinPerfilVigente))
+            .Select(endpoint => endpoint.RoutePattern.RawText ?? string.Empty)
+            .OrderBy(route => route, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Equal(["api/v1/auth/getGeneralMenuTree", "api/v1/auth/getSistemasByCorreo", "api/v1/auth/getUserMenu",
+            "api/v1/auth/logout", "api/v1/auth/switchSistema"], exentas);
+    }
+
+    // ---------- Superadmin mode: only the allowlist ----------
 
     public static TheoryData<string, string> EndpointsNormales => new()
     {
         { "GET", "/api/v1/auth/getAllUsers" },
         { "POST", "/api/v1/auth/getUserbyId" },
         { "POST", "/api/v1/auth/resetPass" },
+        { "POST", "/api/v1/auth/updateUsuario" },
         { "POST", "/api/v1/auth/getMenuCatalog" },
         { "POST", "/api/v1/auth/getMenuByUser" },
         { "POST", "/api/v1/auth/getApsAsignadas" },
@@ -110,94 +133,119 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
         { "GET", "/api/v1/aps" }
     };
 
+    // S4 "cada uno separado": in the Superadministrador mode nothing outside the superadmin section and the session
+    // routes runs, even for a superadmin who also holds menus or roles (515 holds 204 of system 1).
     [Theory]
     [MemberData(nameof(EndpointsNormales))]
-    public async Task SuperAdmin_NormalEndpoint_Returns403WithMessage_AndNothingRuns(string method, string url)
+    public async Task ModoSuperAdmin_NormalEndpoint_Returns403Exclusive_AndNothingRuns(string method, string url)
     {
-        var antes = RepositoryCalls();
+        foreach (var sisuId in new[] { TestJwt.SuperAdminSisuId, TestJwt.AdminSuperAdminSisuId })
+        {
+            var antes = RepositoryCalls();
 
-        var response = await SendAsync(method, url, new { id = TestJwt.SuperAdminSisuId, sisuId = TestJwt.SuperAdminSisuId, idSistema = 1 },
-            TestJwt.Build(TestJwt.SuperAdminSisuId, idSistema: 1));
+            var response = await SendAsync(method, url, new { id = 44, sisuId = 44, idSistema = 1, nombre = "Ada", apellido = "Lovelace", correo = "ada@veolia.com", estado = 1 },
+                TestJwt.BuildModoSuperAdmin(sisuId));
 
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.Equal(ExclusivoMessage, (await ReadJsonAsync(response)).GetProperty("message").GetString());
-        Assert.Equal(antes, RepositoryCalls());
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal(ExclusivoMessage, (await ReadJsonAsync(response)).GetProperty("message").GetString());
+            Assert.Equal(antes, RepositoryCalls());
+        }
     }
 
-    // S6: "aunque tenga menús o roles" — a superadmin who also holds menu 204 (user admin) is denied too.
+    [Theory]
+    [InlineData("GET", "/api/v1/auth/logsAcceso")]
+    [InlineData("GET", "/api/v1/auth/auditoria/tipos")]
+    [InlineData("GET", "/api/v1/auth/seguridad/politicaClave")]
+    public async Task ModoSuperAdmin_SuperAdminSection_Returns200(string method, string url)
+    {
+        var response = await SendAsync(method, url, null, TestJwt.BuildModoSuperAdmin());
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    // ---------- Normal mode: a superadmin is any user of that system (S3) ----------
+
+    // Own menus and roles decide: 515 holds menu 204 of system 1 (users admin), 303 holds no 204.
     [Theory]
     [InlineData("GET", "/api/v1/auth/getAllUsers")]
     [InlineData("GET", "/api/v1/auth/roles")]
-    [InlineData("POST", "/api/v1/auth/updateUsuario")]
-    public async Task SuperAdminWhoIsAlsoAdmin_NormalEndpoint_Returns403(string method, string url)
-    {
-        var antes = RepositoryCalls();
-
-        var response = await SendAsync(method, url, new { id = 44, nombre = "Ada", apellido = "Lovelace", correo = "ada@veolia.com", estado = 1 },
-            TestJwt.Build(TestJwt.AdminSuperAdminSisuId, idSistema: 1));
-
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.Equal(ExclusivoMessage, (await ReadJsonAsync(response)).GetProperty("message").GetString());
-        Assert.Equal(antes, RepositoryCalls());
-    }
-
-    // ---------- Deactivated superadmin with a live token (T8d, T8b verifier blocker) ----------
-
-    // After superadmin/desactivar the account is still SISU_SUPERADMIN = 1 but SISU_ESTADO = 0, and its token stays
-    // valid for up to 12 h. The exclusive profile follows the account, not its estado: normal endpoints stay closed
-    // (exclusive 403) even though the account also holds menu 204, so it cannot reach the users admin.
-    [Theory]
-    [InlineData("POST", "/api/v1/auth/resetPass")]
-    [InlineData("POST", "/api/v1/auth/updateUsuario")]
-    [InlineData("GET", "/api/v1/auth/getAllUsers")]
     [InlineData("GET", "/api/v1/empresas")]
-    public async Task InactiveSuperAdmin_NormalEndpoint_Returns403Exclusive_AndNothingRuns(string method, string url)
+    public async Task ModoNormal_SuperAdminWithTheMenu_ReachesNormalEndpoints(string method, string url)
     {
-        var antes = RepositoryCalls();
+        var response = await SendAsync(method, url, null, TestJwt.Build(TestJwt.AdminSuperAdminSisuId, idSistema: 1));
 
-        var response = await SendAsync(method, url, new { id = 44, nombre = "Ada", apellido = "Lovelace", correo = "ada@veolia.com", estado = 1 },
-            TestJwt.Build(TestJwt.InactiveSuperAdminSisuId, idSistema: 1));
-
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.Equal(ExclusivoMessage, (await ReadJsonAsync(response)).GetProperty("message").GetString());
-        Assert.Equal(antes, RepositoryCalls());
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    // The superadmin section still requires an ACTIVE superadmin: the deactivated account gets the guard's
-    // NotSuperAdmin 403 there (the exclusive filter does not run on allowlisted routes), so it reaches nothing.
+    [Fact]
+    public async Task ModoNormal_SuperAdminWithoutTheMenu_GetsTheSameAnswerAsAnyUser()
+    {
+        var empresas = await SendAsync("GET", "/api/v1/empresas", null, TestJwt.Build(TestJwt.SuperAdminSisuId, idSistema: 1));
+        var usuarios = await SendAsync("GET", "/api/v1/auth/getAllUsers", null, TestJwt.Build(TestJwt.SuperAdminSisuId, idSistema: 1));
+
+        Assert.Equal(HttpStatusCode.OK, empresas.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, usuarios.StatusCode);
+        Assert.Equal("No tiene permisos para administrar usuarios", (await ReadJsonAsync(usuarios)).GetProperty("message").GetString());
+    }
+
+    // S4: the superadmin screens are refused in a normal system, superadmin or not, before anything is read.
     [Theory]
     [InlineData("GET", "/api/v1/auth/logsAcceso")]
+    [InlineData("GET", "/api/v1/auth/auditoria")]
     [InlineData("GET", "/api/v1/auth/superadmin/usuarios")]
+    [InlineData("POST", "/api/v1/auth/superadmin/restablecerClave")]
     [InlineData("GET", "/api/v1/auth/seguridad/politicaClave")]
-    public async Task InactiveSuperAdmin_SuperAdminSection_Returns403NotSuperAdmin(string method, string url)
+    [InlineData("GET", "/api/v1/auth/panel/resumen")]
+    [InlineData("GET", "/api/v1/auth/panel/conectados")]
+    [InlineData("GET", "/api/v1/auth/apikeys")]
+    public async Task ModoNormal_SuperAdminSection_Returns403NotSuperAdmin(string method, string url)
     {
-        var response = await SendAsync(method, url, null, TestJwt.Build(TestJwt.InactiveSuperAdminSisuId, idSistema: 1));
+        foreach (var sisuId in new[] { TestJwt.SuperAdminSisuId, TestJwt.AdminSuperAdminSisuId, TestJwt.AdminSisuId })
+        {
+            var logsAntes = factory.LogAccesoRepository.Calls.Count;
 
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.Equal(NotSuperAdminMessage, (await ReadJsonAsync(response)).GetProperty("message").GetString());
+            var response = await SendAsync(method, url, new { sisuId = 44 }, TestJwt.Build(sisuId, idSistema: 1));
+
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal(NotSuperAdminMessage, (await ReadJsonAsync(response)).GetProperty("message").GetString());
+            Assert.Equal(logsAntes, factory.LogAccesoRepository.Calls.Count);
+        }
     }
 
-    // Unchanged around it: an active superadmin keeps the exclusive 403 and reaches its section; an admin keeps
-    // the users admin and stays out of the superadmin section.
+    // ---------- Session routes: reachable in both modes ----------
+
+    [Theory]
+    [InlineData("POST", "/api/v1/auth/switchSistema")]
+    [InlineData("GET", "/api/v1/auth/allSistemas")]
+    [InlineData("GET", "/api/v1/auth/getSistemasByCorreo?correo=superadmin%40veolia.com")]
+    [InlineData("GET", "/api/v1/auth/politicaClave")]
+    [InlineData("POST", "/api/v1/auth/getUserMenu")]
+    [InlineData("POST", "/api/v1/auth/getGeneralMenuTree")]
+    [InlineData("POST", "/api/v1/auth/presencia")]
+    [InlineData("POST", "/api/v1/auth/logout")]
+    public async Task SuperAdmin_SessionRoutes_WorkInBothModes(string method, string url)
+    {
+        var normal = await SendAsync(method, url, new { idSistema = 10, activo = true }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var modo = await SendAsync(method, url, new { idSistema = 10, activo = true }, TestJwt.BuildModoSuperAdmin());
+
+        Assert.True(normal.IsSuccessStatusCode, $"normal: {(int)normal.StatusCode}");
+        Assert.True(modo.IsSuccessStatusCode, $"modo: {(int)modo.StatusCode}");
+    }
+
     [Fact]
-    public async Task ActiveSuperAdminAndAdmin_ResetPassAndLogs_Unchanged()
+    public async Task SuperAdmin_ChangesOwnPassword_InBothModes()
     {
-        var body = new { id = 44 };
+        var nueva = TestPasswords.Compliant();
+        var antes = factory.UsuariosRepository.Calls.Count(c => c == $"SetChangePass:{TestJwt.SuperAdminSisuId}");
 
-        var superReset = await SendAsync("POST", "/api/v1/auth/resetPass", body, TestJwt.Build(TestJwt.SuperAdminSisuId, idSistema: 1));
-        var superLogs = await SendAsync("GET", "/api/v1/auth/logsAcceso", null, TestJwt.Build(TestJwt.SuperAdminSisuId, idSistema: 1));
-        var adminReset = await SendAsync("POST", "/api/v1/auth/resetPass", body, TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1));
-        var adminLogs = await SendAsync("GET", "/api/v1/auth/logsAcceso", null, TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1));
+        foreach (var token in new[] { TestJwt.Build(TestJwt.SuperAdminSisuId), TestJwt.BuildModoSuperAdmin() })
+        {
+            var response = await SendAsync("POST", "/api/v1/auth/setChangePass", new { oldPass = "anterior", newPass = nueva, confirmPass = nueva }, token);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
 
-        Assert.Equal(HttpStatusCode.Forbidden, superReset.StatusCode);
-        Assert.Equal(ExclusivoMessage, (await ReadJsonAsync(superReset)).GetProperty("message").GetString());
-        Assert.Equal(HttpStatusCode.OK, superLogs.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, adminReset.StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, adminLogs.StatusCode);
-        Assert.Equal(NotSuperAdminMessage, (await ReadJsonAsync(adminLogs)).GetProperty("message").GetString());
+        Assert.Equal(antes + 2, factory.UsuariosRepository.Calls.Count(c => c == $"SetChangePass:{TestJwt.SuperAdminSisuId}"));
     }
-
-    // ---------- Superadmin allowed on the allowlist ----------
 
     [Fact]
     public async Task SuperAdmin_LoginFlow_Works()
@@ -215,54 +263,94 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
         Assert.True((await ReadJsonAsync(login)).GetProperty("usuario").GetProperty("esSuperAdmin").GetBoolean());
     }
 
-    [Theory]
-    [InlineData("POST", "/api/v1/auth/switchSistema")]
-    [InlineData("GET", "/api/v1/auth/allSistemas")]
-    [InlineData("GET", "/api/v1/auth/getSistemasByCorreo?correo=superadmin%40veolia.com")]
-    [InlineData("GET", "/api/v1/auth/politicaClave")]
-    [InlineData("GET", "/api/v1/auth/logsAcceso")]
-    [InlineData("GET", "/api/v1/auth/auditoria/tipos")]
-    [InlineData("GET", "/api/v1/auth/seguridad/politicaClave")]
-    [InlineData("POST", "/api/v1/auth/logout")]
-    public async Task SuperAdmin_AllowlistedSessionAndSuperAdminRoutes_Return200(string method, string url)
-    {
-        var response = await SendAsync(method, url, new { idSistema = 10 }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+    // ---------- Menus by mode ----------
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
+    // Normal mode: the user's real menu of that system (515 holds 100 and 204 of system 1), read without any superadmin lookup.
     [Fact]
-    public async Task SuperAdmin_ChangesOwnPassword()
+    public async Task ModoNormal_SuperAdmin_GetsItsRealMenuAndTree()
     {
-        var nueva = TestPasswords.Compliant();
+        var lookups = factory.SuperAdminRepository.Calls.Count;
 
-        var response = await SendAsync("POST", "/api/v1/auth/setChangePass",
-            new { oldPass = "anterior", newPass = nueva, confirmPass = nueva }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var menu = await ReadJsonAsync(await SendAsync("POST", "/api/v1/auth/getUserMenu", new { }, TestJwt.Build(TestJwt.AdminSuperAdminSisuId, idSistema: 1)));
+        var arbol = await ReadJsonAsync(await SendAsync("POST", "/api/v1/auth/getGeneralMenuTree", new { idSistema = 1 }, TestJwt.Build(TestJwt.AdminSuperAdminSisuId, idSistema: 1)));
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains($"SetChangePass:{TestJwt.SuperAdminSisuId}", factory.UsuariosRepository.Calls);
+        Assert.Equal([100L, 204L], menu.EnumerateArray().Select(item => item.GetProperty("MENU_ID").GetInt64()).ToArray());
+        Assert.Equal(100, Assert.Single(arbol.EnumerateArray()).GetProperty("id").GetInt32());
+        Assert.Equal(lookups, factory.SuperAdminRepository.Calls.Count);
     }
 
-    // The frontend shows only its static superadmin section: no normal menu items, no normal menu tree,
-    // even for a superadmin who also holds menus (515 holds 100 and 204 of system 1).
-    // T9 (L67): a deactivated superadmin account (616, also holds 100 and 204) gets the empty menu too, like the
-    // exclusive filter, instead of a normal menu whose every endpoint answers 403.
+    // Superadmin mode: the frontend shows only its static superadmin section; no normal menu is read.
     [Theory]
     [InlineData(TestJwt.SuperAdminSisuId)]
     [InlineData(TestJwt.AdminSuperAdminSisuId)]
-    [InlineData(TestJwt.InactiveSuperAdminSisuId)]
-    public async Task SuperAdmin_UserMenuAndMenuTree_AreEmpty_WithoutReadingMenus(long sisuId)
+    public async Task ModoSuperAdmin_UserMenuAndMenuTree_AreEmpty_WithoutReadingMenus(long sisuId)
     {
         var antes = factory.MenuRepository.Calls.Count;
 
-        var menu = await SendAsync("POST", "/api/v1/auth/getUserMenu", new { }, TestJwt.Build(sisuId, idSistema: 1));
-        var arbol = await SendAsync("POST", "/api/v1/auth/getGeneralMenuTree", new { idSistema = 1 }, TestJwt.Build(sisuId, idSistema: 1));
+        var menu = await SendAsync("POST", "/api/v1/auth/getUserMenu", new { }, TestJwt.BuildModoSuperAdmin(sisuId));
+        var arbol = await SendAsync("POST", "/api/v1/auth/getGeneralMenuTree", new { idSistema = 1 }, TestJwt.BuildModoSuperAdmin(sisuId));
 
         Assert.Equal(HttpStatusCode.OK, menu.StatusCode);
         Assert.Equal(HttpStatusCode.OK, arbol.StatusCode);
         Assert.Equal(0, (await ReadJsonAsync(menu)).GetArrayLength());
         Assert.Equal(0, (await ReadJsonAsync(arbol)).GetArrayLength());
         Assert.Equal(antes, factory.MenuRepository.Calls.Count);
+    }
+
+    // ---------- A superadmin-mode token after the profile is lost (revoked or deactivated) ----------
+
+    // Re-checked on every request: 616 is a deactivated superadmin account, 101 never was one (token forged with the
+    // test secret). The superadmin section and the other allowlisted routes answer 403; normal routes keep the exclusive
+    // 403; only the routes to leave the mode keep working (see ModoSuperAdmin_ProfileLost_CanLeaveTheMode).
+    [Theory]
+    [InlineData(TestJwt.InactiveSuperAdminSisuId)]
+    [InlineData(TestJwt.AdminSisuId)]
+    public async Task ModoSuperAdmin_ProfileLost_SectionAndOtherRoutesAre403(long sisuId)
+    {
+        var token = TestJwt.BuildModoSuperAdmin(sisuId);
+        (string Method, string Url)[] permitidas =
+        [
+            ("GET", "/api/v1/auth/logsAcceso"), ("GET", "/api/v1/auth/seguridad/politicaClave"), ("GET", "/api/v1/auth/superadmin/usuarios"),
+            ("POST", "/api/v1/auth/presencia"), ("POST", "/api/v1/auth/setChangePass"), ("GET", "/api/v1/auth/politicaClave")
+        ];
+        var antes = RepositoryCalls();
+
+        foreach (var (method, url) in permitidas)
+        {
+            var response = await SendAsync(method, url, new { idSistema = 1, activo = true }, token);
+            Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{url}: {(int)response.StatusCode}");
+            Assert.Equal(NotSuperAdminMessage, (await ReadJsonAsync(response)).GetProperty("message").GetString());
+        }
+
+        var normal = await SendAsync("GET", "/api/v1/empresas", null, token);
+        var logout = await SendAsync("POST", "/api/v1/auth/logout", null, token);
+
+        Assert.Equal(HttpStatusCode.Forbidden, normal.StatusCode);
+        Assert.Equal(ExclusivoMessage, (await ReadJsonAsync(normal)).GetProperty("message").GetString());
+        Assert.Equal(HttpStatusCode.OK, logout.StatusCode);
+        Assert.Equal(antes, RepositoryCalls());
+    }
+
+    // T4 contract: a superadmin who revoked their own flag while in the mode can still load the layout (empty menus),
+    // list their systems (no "Control" entry any more) and switch to an assigned normal system; switching
+    // back into the mode is refused (404, flag re-checked).
+    [Fact]
+    public async Task ModoSuperAdmin_ProfileLost_CanLeaveTheMode()
+    {
+        var token = TestJwt.BuildModoSuperAdmin(TestJwt.InactiveSuperAdminSisuId);
+
+        var menu = await SendAsync("POST", "/api/v1/auth/getUserMenu", new { }, token);
+        var arbol = await SendAsync("POST", "/api/v1/auth/getGeneralMenuTree", new { idSistema = -1 }, token);
+        var sistemas = await SendAsync("GET", "/api/v1/auth/getSistemasByCorreo?correo=x%40veolia.com", null, token);
+        var aNormal = await SendAsync("POST", "/api/v1/auth/switchSistema", new { idSistema = 10 }, token);
+        var aModo = await SendAsync("POST", "/api/v1/auth/switchSistema", new { idSistema = -1 }, token);
+
+        Assert.Equal((HttpStatusCode.OK, 0), (menu.StatusCode, (await ReadJsonAsync(menu)).GetArrayLength()));
+        Assert.Equal((HttpStatusCode.OK, 0), (arbol.StatusCode, (await ReadJsonAsync(arbol)).GetArrayLength()));
+        Assert.Equal(HttpStatusCode.OK, sistemas.StatusCode);
+        Assert.DoesNotContain("esModoSuperAdmin", await sistemas.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, aNormal.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, aModo.StatusCode);
     }
 
     // ---------- Normal users unaffected ----------
@@ -297,18 +385,6 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
         Assert.Equal(HttpStatusCode.OK, empresas.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, usuarios.StatusCode);
         Assert.Equal("No tiene permisos para administrar usuarios", (await ReadJsonAsync(usuarios)).GetProperty("message").GetString());
-    }
-
-    // The superadmin section keeps its own guard: an admin is still denied there (T9: Módulo de Seguridad included).
-    [Theory]
-    [InlineData("/api/v1/auth/logsAcceso")]
-    [InlineData("/api/v1/auth/seguridad/politicaClave")]
-    public async Task Admin_SuperAdminEndpoint_StillReturns403NotSuperAdmin(string url)
-    {
-        var response = await SendAsync("GET", url, null, TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1));
-
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.Equal(NotSuperAdminMessage, (await ReadJsonAsync(response)).GetProperty("message").GetString());
     }
 
     // Requests without a token are still answered by the token middleware, not by this check.
@@ -378,27 +454,29 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
         return $"{header}.{payload}.{B64(hmac.ComputeHash(System.Text.Encoding.UTF8.GetBytes($"{header}.{payload}")))}";
     }
 
-    // ---------- Cost: one superadmin lookup per request ----------
+    // ---------- Cost ----------
 
-    // getAllUsers also needs the caller's flag (T4b SISU_PROTEGIDO): the per-request result is reused.
-    [Fact]
-    public async Task Admin_NormalEndpoint_ReadsTheFlagOncePerRequest()
+    // T2: a normal-mode request never reads the superadmin flag in the filter (the mode is in the token).
+    [Theory]
+    [InlineData(TestJwt.AdminSisuId)]
+    [InlineData(TestJwt.SuperAdminSisuId)]
+    public async Task ModoNormal_NormalEndpoint_NoSuperAdminLookup(long sisuId)
     {
-        var token = TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1);
-        var antes = LookupsOf(TestJwt.AdminSisuId);
+        var antes = factory.SuperAdminRepository.Calls.Count;
 
-        var response = await SendAsync("GET", "/api/v1/auth/getAllUsers", null, token);
+        var response = await SendAsync("GET", "/api/v1/empresas", null, TestJwt.Build(sisuId, idSistema: 1));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(antes + 1, LookupsOf(TestJwt.AdminSisuId));
+        Assert.Equal(antes, factory.SuperAdminRepository.Calls.Count);
     }
 
+    // Superadmin mode: the filter's re-check and the section guard share one read per request.
     [Fact]
-    public async Task SuperAdmin_SuperAdminEndpoint_ReadsTheFlagOncePerRequest()
+    public async Task ModoSuperAdmin_SuperAdminEndpoint_ReadsTheFlagOncePerRequest()
     {
         var antes = LookupsOf(TestJwt.SuperAdminSisuId);
 
-        var response = await SendAsync("GET", "/api/v1/auth/logsAcceso", null, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await SendAsync("GET", "/api/v1/auth/logsAcceso", null, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(antes + 1, LookupsOf(TestJwt.SuperAdminSisuId));
@@ -406,44 +484,36 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
 
     // ---------- Fail closed ----------
 
-    // If the flag cannot be read, nobody gets a normal endpoint (the caller might be a superadmin):
-    // 503 with a clear message, logged, and the controller never runs.
+    // Superadmin mode: if the flag cannot be read the mode is not granted: 503 with a clear message, logged, nothing runs.
     [Theory]
-    [InlineData(TestJwt.AdminSisuId)]
-    [InlineData(TestJwt.SuperAdminSisuId)]
-    public async Task LookupFails_NormalEndpoint_Returns503_AndNothingRuns(long sisuId)
+    [InlineData("POST", "/api/v1/auth/presencia")]
+    [InlineData("POST", "/api/v1/auth/setChangePass")]
+    [InlineData("GET", "/api/v1/auth/logsAcceso")]
+    public async Task LookupFails_ModoSuperAdmin_Returns503_AndNothingRuns(string method, string url)
     {
         var (fallando, usuarios) = BuildWithFailingLookup();
         var antes = usuarios.Calls.Count;
 
-        var response = await SendAsync(fallando, "GET", "/api/v1/auth/getAllUsers", null, TestJwt.Build(sisuId, idSistema: 1));
+        var response = await SendAsync(fallando, method, url, new { }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.Equal(VerificacionMessage, (await ReadJsonAsync(response)).GetProperty("message").GetString());
         Assert.Equal(antes, usuarios.Calls.Count);
     }
 
-    // The allowlisted session routes do not depend on the lookup (login already degrades the UI flag).
-    [Fact]
-    public async Task LookupFails_AllowlistedPolicyRead_StillWorks()
+    // Normal mode does not depend on the lookup at all (menus included).
+    [Theory]
+    [InlineData(TestJwt.AdminSisuId)]
+    [InlineData(TestJwt.SuperAdminSisuId)]
+    public async Task LookupFails_ModoNormal_NormalEndpointsAndMenu_StillWork(long sisuId)
     {
         var (fallando, _) = BuildWithFailingLookup();
 
-        var response = await SendAsync(fallando, "GET", "/api/v1/auth/politicaClave", null, TestJwt.Build(TestJwt.AdminSisuId));
+        var empresas = await SendAsync(fallando, "GET", "/api/v1/empresas", null, TestJwt.Build(sisuId, idSistema: 1));
+        var menu = await SendAsync(fallando, "POST", "/api/v1/auth/getUserMenu", new { }, TestJwt.Build(sisuId, idSistema: 1));
+        var politica = await SendAsync(fallando, "GET", "/api/v1/auth/politicaClave", null, TestJwt.Build(sisuId));
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    // getUserMenu needs the flag to decide between the empty menu and the normal menu: fail closed too.
-    [Fact]
-    public async Task LookupFails_GetUserMenu_Returns503()
-    {
-        var (fallando, _) = BuildWithFailingLookup();
-
-        var response = await SendAsync(fallando, "POST", "/api/v1/auth/getUserMenu", new { }, TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1));
-
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-        Assert.Equal(VerificacionMessage, (await ReadJsonAsync(response)).GetProperty("message").GetString());
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.OK), (empresas.StatusCode, menu.StatusCode, politica.StatusCode));
     }
 
     private (HttpClient Client, StubUsuariosRepository Usuarios) BuildWithFailingLookup()
@@ -459,9 +529,8 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
         return (fallando, usuarios);
     }
 
-    // T8d: the filter reads the flag regardless of estado, the controllers the active flag; both count as a lookup.
     private int LookupsOf(long sisuId)
-        => factory.SuperAdminRepository.Calls.Count(call => call == $"IsSuperAdmin:{sisuId}" || call == $"EsCuentaSuperAdmin:{sisuId}");
+        => factory.SuperAdminRepository.Calls.Count(call => call == $"IsSuperAdmin:{sisuId}");
 
     private int RepositoryCalls()
         => factory.UsuariosRepository.Calls.Count + factory.MenuRepository.Calls.Count + factory.AsignacionesRepository.Calls.Count
@@ -498,6 +567,6 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
             throw new InvalidOperationException("ORA-03113: end-of-file on communication channel (simulated)");
         }
 
-        public Task<bool> EsCuentaSuperAdminAsync(long sisuId, CancellationToken cancellationToken) => IsSuperAdminAsync(sisuId, cancellationToken);
+
     }
 }

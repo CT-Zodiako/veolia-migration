@@ -44,8 +44,12 @@ export function etiquetaSegundoFactor(estado: EstadoSegundoFactor, activoDesde?:
   return estado === 'PENDIENTE' ? { texto: 'Pendiente', clase: 'pendiente' } : { texto: 'Sin activar', clase: 'sin-activar' };
 }
 
-/** A reset only makes sense on an active or pending second factor. */
-export const MOTIVO_SIN_SEGUNDO_FACTOR = 'Sin doble factor activo ni pendiente: se le pedirá activarlo en su próximo ingreso.';
+/**
+ * A reset only makes sense on an active or pending second factor. doble-factor-por-usuario T6 (R2-006): enrolment at the next
+ * login happens only when a superadmin requires the second factor (same rule as the help in seguridad.docs.ts).
+ */
+export const MOTIVO_SIN_SEGUNDO_FACTOR = 'Sin doble factor activo ni pendiente: no hay nada que restablecer. '
+  + 'Si un superadministrador le exige el doble factor, se le pedirá activarlo en su próximo ingreso.';
 
 @Injectable({ providedIn: 'root' })
 export class UsuariosService {

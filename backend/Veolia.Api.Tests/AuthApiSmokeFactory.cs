@@ -242,12 +242,12 @@ internal sealed class StubUsuariosRepository(ConcurrentQueue<string>? actores = 
     internal bool? UltimoMarcarProtegidos { get; private set; }
 
     /// <summary>
-    /// T4b (L17): emulates the repositories' in-transaction rule — a superadmin target only accepts writes
-    /// from a superadmin caller.
+    /// T4b (L17) as amended by superadmin-multisistema T2 (S3): emulates the repositories' in-transaction rule — the
+    /// users-screen writes refuse a superadmin target whoever the caller is.
     /// </summary>
-    internal static void ExigirPermiso(long objetivo, long actor)
+    internal static void ExigirPermiso(long objetivo)
     {
-        if (StubSuperAdminRepository.EsSuperAdmin(objetivo) && !StubSuperAdminRepository.EsSuperAdmin(actor))
+        if (StubSuperAdminRepository.EsSuperAdmin(objetivo))
         {
             throw new SuperAdminProtegidoException();
         }
@@ -303,7 +303,7 @@ internal sealed class StubUsuariosRepository(ConcurrentQueue<string>? actores = 
 
     public Task<Veolia.Api.Modules.Auth.UserMutationRepositoryResult> UpdateUsuarioAsync(long id, string nombre, string apellido, string correo, int estado, long actorSisuId, CancellationToken cancellationToken)
     {
-        ExigirPermiso(id, actorSisuId);
+        ExigirPermiso(id);
         Calls.Enqueue($"UpdateUsuario:{id}");
         actores.Enqueue($"UpdateUsuario:actor={actorSisuId}");
         // F6 RF-F6-5: the superadmin test user is the only active superadmin.
@@ -327,7 +327,7 @@ internal sealed class StubUsuariosRepository(ConcurrentQueue<string>? actores = 
 
     public Task ResetPassAsync(long id, string newPass, long actorSisuId, CancellationToken cancellationToken)
     {
-        ExigirPermiso(id, actorSisuId);
+        ExigirPermiso(id);
         Calls.Enqueue($"ResetPass:{id}");
         actores.Enqueue($"ResetPass:actor={actorSisuId}");
         ResetPasswords[id] = newPass;
@@ -392,6 +392,10 @@ internal sealed class StubLogAccesoRepository : ILogAccesoRepository
 
     internal long Total { get; set; } = 42;
 
+    internal ConcurrentQueue<LogAccesoFiltro> Resumenes { get; } = new();
+
+    internal LogAccesoResumen Resumen { get; set; } = new(42, 30, 9, 1, 12, 7);
+
     public Task InsertarAsync(RegistroAcceso registro, CancellationToken cancellationToken)
     {
         Registros.Enqueue(registro);
@@ -410,6 +414,13 @@ internal sealed class StubLogAccesoRepository : ILogAccesoRepository
         Calls.Enqueue("Exportar");
         Exportaciones.Enqueue((filtro, maxFilas));
         return Task.FromResult(Filas);
+    }
+
+    public Task<LogAccesoResumen> ResumirAsync(LogAccesoFiltro filtro, CancellationToken cancellationToken)
+    {
+        Calls.Enqueue("Resumir");
+        Resumenes.Enqueue(filtro);
+        return Task.FromResult(Resumen);
     }
 }
 
@@ -449,12 +460,15 @@ internal sealed class StubMenuRepository(ConcurrentQueue<string>? actores = null
         return Task.FromResult<IReadOnlyList<long>>([11, 22]);
     }
 
-    public Task<object?> UptUserMenuAsync(long id, IReadOnlyList<long> options, int sistema, long actorSisuId, CancellationToken cancellationToken)
+    // roles-prevalecen S5: stands for a target user with an active role (the repository refuses every system then).
+    internal const int SistemaConRol = 9;
+
+    // superadmin-multisistema S5: menu assignment on a superadmin target is allowed (no L17 emulation).
+    public Task<UptUserMenuResultado> UptUserMenuAsync(long id, IReadOnlyList<long> options, int sistema, long actorSisuId, CancellationToken cancellationToken)
     {
-        StubUsuariosRepository.ExigirPermiso(id, actorSisuId);
         Calls.Enqueue($"UptUserMenu:{id}");
         actores.Enqueue($"UptUserMenu:actor={actorSisuId}");
-        return Task.FromResult<object?>(new { rowsAffected = 2 });
+        return Task.FromResult(sistema == SistemaConRol ? new UptUserMenuResultado(0, RolPrevalece: true) : new UptUserMenuResultado(2, RolPrevalece: false));
     }
 
     public Task<IReadOnlyList<object>> GetMenuCatalogAsync(CancellationToken cancellationToken)
@@ -478,13 +492,6 @@ internal sealed class StubSuperAdminRepository : ISuperAdminRepository
     {
         Calls.Enqueue($"IsSuperAdmin:{sisuId}");
         return Task.FromResult(EsSuperAdmin(sisuId));
-    }
-
-    // T8d: the flag regardless of estado also covers the deactivated superadmin account.
-    public Task<bool> EsCuentaSuperAdminAsync(long sisuId, CancellationToken cancellationToken)
-    {
-        Calls.Enqueue($"EsCuentaSuperAdmin:{sisuId}");
-        return Task.FromResult(EsSuperAdmin(sisuId) || sisuId == TestJwt.InactiveSuperAdminSisuId);
     }
 
     /// <summary>Active superadmin (SISU_SUPERADMIN = 1 and SISU_ESTADO = 1).</summary>
@@ -580,7 +587,7 @@ internal sealed class StubRolesRepository : IRolesRepository
         Calls.Enqueue($"RolesDeUsuario:{sisuId}");
         return Task.FromResult<IReadOnlyList<RolDeUsuario>?>(sisuId == NoExiste
             ? null
-            : [new RolDeUsuario(1, "Analistas", "Consulta SUI", true, [100, 201]), new RolDeUsuario(Inactivo, "Rol 9", null, false, [])]);
+            : [new RolDeUsuario(1, "Analistas", "Consulta SUI", true, [100, 201], [1]), new RolDeUsuario(Inactivo, "Rol 9", null, false, [], [])]);
     }
 
     // T3b: the chips of the Usuarios screen in one call; users without roles are omitted.
@@ -599,9 +606,9 @@ internal sealed class StubRolesRepository : IRolesRepository
     public Task<RolCambio> RetirarAsync(long sisuId, long rolId, long actorSisuId, CancellationToken cancellationToken)
         => CambiarAsignacion("Retirar", sisuId, rolId, actorSisuId, asignar: false);
 
+    // superadmin-multisistema S5: role assignment on a superadmin target is allowed (no L17 emulation).
     private Task<RolCambio> CambiarAsignacion(string operacion, long sisuId, long rolId, long actorSisuId, bool asignar)
     {
-        StubUsuariosRepository.ExigirPermiso(sisuId, actorSisuId);
         Calls.Enqueue($"{operacion}:{sisuId}:{rolId}:{actorSisuId}");
         return Task.FromResult(new RolCambio((sisuId, rolId) switch
         {
@@ -636,7 +643,7 @@ internal sealed class StubAsignacionesRepository(ConcurrentQueue<string>? actore
 
     public Task<object?> SetApsxUsuarioAsync(long id, IReadOnlyList<long> outAps, IReadOnlyList<long> inAps, long actorSisuId, CancellationToken cancellationToken)
     {
-        StubUsuariosRepository.ExigirPermiso(id, actorSisuId);
+        StubUsuariosRepository.ExigirPermiso(id);
         Calls.Enqueue($"SetApsxUsuario:{id}");
         actores.Enqueue($"SetApsxUsuario:actor={actorSisuId}");
         if (id == 500)
@@ -657,9 +664,9 @@ internal sealed class StubAsignacionesRepository(ConcurrentQueue<string>? actore
         ));
     }
 
+    // superadmin-multisistema S5: system assignment on a superadmin target is allowed (no L17 emulation).
     public Task<string> AsignarSistemaAsync(long sisuId, IReadOnlyList<long> asignados, IReadOnlyList<long> noAsignados, long actorSisuId, CancellationToken cancellationToken)
     {
-        StubUsuariosRepository.ExigirPermiso(sisuId, actorSisuId);
         Calls.Enqueue($"AsignarSistema:{sisuId}");
         actores.Enqueue($"AsignarSistema:actor={actorSisuId}");
         return Task.FromResult("Sistemas actualizados");

@@ -92,8 +92,9 @@ public sealed class LegacyT5AuthSqlContractTests
     }
 
     // Legacy controller.js:127-139: a.MENU_ID of AUGE_USUAMENU joined to AUGE_MENU of the system, user's active options of active menus.
-    // Recorded deviation F1 roles T3 (odd/tasks/roles.md S1/S2, RF-F1-8): the user's active options are now UNIONed with the
-    // items of the user's active roles (AUGE_USUAROL/AUGE_ROL/AUGE_ROLMENU); the legacy filters stay (RolesMenuEfectivoTests).
+    // Recorded deviation (odd/tasks/roles-prevalecen.md S3/S4, superseding the F1 union): in a system where the user's
+    // active roles (AUGE_USUAROL/AUGE_ROL/AUGE_ROLMENU) have options, those options; otherwise the user's active
+    // options; the legacy filters stay (RolesMenuEfectivoTests).
     [Fact]
     public async Task GetUserMenuSql_FiltersUserSystemAndActiveStates()
     {
@@ -102,8 +103,8 @@ public sealed class LegacyT5AuthSqlContractTests
         await new MenuRepository(new T5AuthRecFactory(db)).GetUserMenuAsync(101, 1, default);
 
         var (sql, binds) = Assert.Single(db.Commands);
-        Assert.StartsWith("SELECT m.MENU_ID FROM AUGE_MENU m INNER JOIN (", sql);
-        Assert.Matches(@"SELECT um\.MENU_ID FROM AUGE_USUAMENU um WHERE um\.SISU_ID = :sisuId AND um\.USME_ESTADO = 1 UNION SELECT rm\.MENU_ID FROM AUGE_USUAROL ur", sql);
+        Assert.StartsWith("SELECT m.MENU_ID FROM AUGE_MENU m WHERE m.MENU_ESTADO = 1 AND m.MENU_SISTEMA = :idSistema", sql);
+        Assert.Contains("SELECT um.MENU_ID FROM AUGE_USUAMENU um WHERE um.SISU_ID = :sisuId AND um.USME_ESTADO = 1", sql);
         foreach (var filter in new[] { "ur.SISU_ID = :sisuId", "r.ROL_ESTADO = 1", "m.MENU_ESTADO = 1", "m.MENU_SISTEMA = :idSistema" })
             Assert.Contains(filter, sql);
         Assert.EndsWith("ORDER BY m.MENU_ID", sql);

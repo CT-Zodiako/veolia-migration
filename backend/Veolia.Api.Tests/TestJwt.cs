@@ -34,6 +34,13 @@ internal static class TestJwt
     internal static string Build(long sisuId = AdminSisuId, int idSistema = 10)
         => Sign(BuildPayload(sisuId, idSistema, DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds()));
 
+    /// <summary>
+    /// odd/tasks/superadmin-multisistema.md T1/T2: session in the "Superadministrador" mode (idSistema -1 plus
+    /// modo=superadmin), the only token the superadmin section accepts. Signed for any SISU_ID: the API re-checks the flag.
+    /// </summary>
+    internal static string BuildModoSuperAdmin(long sisuId = SuperAdminSisuId)
+        => Sign($"{{\"SISU_ID\":{sisuId},\"idSistema\":-1,\"modo\":\"superadmin\",\"jti\":\"{Guid.NewGuid():N}\",\"exp\":{DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds()}}}");
+
     /// <summary>Correctly signed token whose <c>exp</c> is in the past.</summary>
     internal static string BuildExpired(long sisuId = AdminSisuId, int idSistema = 10)
         => Sign(BuildPayload(sisuId, idSistema, DateTimeOffset.UtcNow.AddMinutes(-1).ToUnixTimeSeconds()));

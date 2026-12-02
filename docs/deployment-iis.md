@@ -21,6 +21,18 @@ Only a **push to `main`** can enter the protected `production` environment and e
 
    Use distinct dedicated pools, Integrated mode, No Managed Code, and 64-bit workers. Ensure the bindings reach these sites rather than the default IIS site. Grant the pool identities read/execute access to their site files; grant write access only to application directories that actually require it.
 4. Provision the frontend `web.config` on the server **before deployment**: configure SPA fallback to `index.html` for non-file/non-directory routes. Configure an `/api` reverse proxy before that fallback if the frontend uses a same-origin API. IIS ARR and proxy enablement are required for that option. Alternatively configure the production frontend API URL and backend CORS before building. Validate the browser-facing URL: browser `localhost` refers to the user's machine, not the IIS server.
+   - **Client IP in Logs de acceso.** Behind the `/api` reverse proxy the API sees ARR's own address (`::1` / `127.0.0.1`), not the user. ARR passes the user's IP in `X-Forwarded-For`: keep **Server Proxy Settings › Preserve client IP in the following header** checked with `X-Forwarded-For` (the ARR default). The API (`backend/Veolia.Api/Shared/Http/ProxiesConfiables.cs`, `UseForwardedHeaders` first in `Program.cs`) replaces the remote address with the client from `X-Forwarded-For` only when the request comes from a trusted proxy, by default loopback only (`127.0.0.1`, `::1`), which covers ARR on the same server. From any other address the header is ignored, because a client can write it. The header is read from the right through every trusted proxy, and the first untrusted address is the client, so entries a client adds to the left never win. Only `X-Forwarded-For` is read; `X-Forwarded-Proto` is ignored. To check: log in through the public URL and open Logs de acceso; the IP must be the user's, not `::1`.
+   - **Another proxy in front of the API** (a load balancer, or ARR on another server): add its address to the trusted proxies on the API server, as machine environment variables visible to the `veolia-api` pool (or in the server-only `appsettings.Production.json`), then recycle the pool. Loopback stays trusted. Add only addresses you control: any trusted address can set the logged IP.
+
+     | Setting (environment variable) | Default | Meaning |
+     | --- | --- | --- |
+     | `ForwardedHeaders__KnownProxies__0`, `__1`, ... | none (loopback always trusted) | Proxy IP addresses, for example `10.20.0.5` |
+     | `ForwardedHeaders__KnownNetworks__0`, `__1`, ... | none | Proxy networks in CIDR, for example `10.20.0.0/24` |
+
+     Each setting is a list: use `__0`, `__1`, ... even for a single address. An invalid value, or a setting without an index (`ForwardedHeaders__KnownProxies=10.20.0.5`), stops the API at startup with `ForwardedHeaders:KnownProxies contains an invalid IP address: '<value>'.`, `ForwardedHeaders:KnownNetworks contains an invalid network (expected CIDR such as 10.0.0.0/8): '<value>'.` or `ForwardedHeaders:KnownProxies must be a list: set ForwardedHeaders__KnownProxies__0, __1, ... (one value each), not ForwardedHeaders__KnownProxies.` (same for `KnownNetworks`).
+
+     Example, load balancer `10.20.0.5` → ARR on the API server → API: ARR forwards `X-Forwarded-For: <user>, 10.20.0.5`. With `ForwardedHeaders__KnownProxies__0=10.20.0.5` the log shows the user; without it, every event shows `10.20.0.5`. The balancer must append the user's IP to `X-Forwarded-For`.
+   - **Docker Compose** (not this deployment path): `frontend/nginx.conf` sends `X-Forwarded-For` from the nginx container, whose address is not loopback. Set `ForwardedHeaders__KnownNetworks__0` on the backend service to the compose network (for example `172.16.0.0/12`, or the exact subnet from `docker network inspect`); otherwise the log shows the nginx container IP.
 5. Provision any required backend `appsettings*.json` on the server. Published copies are deliberately excluded, including on the first deployment. The API `web.config` comes from `dotnet publish` and is replaced on deployment; do not store server-only settings there.
 6. Configure `ConnectionStrings__Oracle` securely **on the server**, outside deployed files (for example in the machine environment). Restart the relevant services/workers after changing environment variables. Provision Oracle wallet/client prerequisites if applicable, and grant the API identity access to them. Never put Oracle credentials or wallets in repository artifacts, workflow YAML, runner labels, or script arguments.
 7. Configure `Auth__JwtSecret` **on the server** the same way as the connection string (machine environment variable visible to the `veolia-api` pool, or `Auth:JwtSecret` in the server-only `appsettings.Production.json`). It is the HMAC key that signs and verifies session tokens. Requirements:
@@ -43,7 +55,7 @@ Smoke tests use local HTTP, not the public load balancer or Oracle database. Pro
 
 ## Release seguridad: prerequisites before merging to main
 
-Merging the `seguridad` branch into `main` deploys, in one workflow run, the security release: superadmin profile, password policy, access logs, audit, roles, mandatory two-factor authentication (TOTP), API keys for APItarifasOCI, and "Conectados ahora" (specs: `odd/tasks/seguridad.md`, `odd/tasks/doble-factor.md`, `odd/tasks/roles.md`, `odd/tasks/apikeys.md`, `odd/tasks/conectados.md`). Complete steps 1–3 **before** merging and step 4 when you merge. Without step 1 the new API does not start. Without step 3 the new API cannot complete logins or save user changes. Values in `<angle brackets>` are server facts that this repository does not record; fill them in before the release.
+Merging the `seguridad` branch into `main` deploys, in one workflow run, the security release: superadmin profile, password policy, access logs, audit, roles, two-factor authentication (TOTP) decided per user by a superadmin, API keys for APItarifasOCI, and "Conectados ahora" (specs: `odd/tasks/seguridad.md`, `odd/tasks/doble-factor.md`, `odd/tasks/doble-factor-por-usuario.md`, `odd/tasks/roles.md`, `odd/tasks/apikeys.md`, `odd/tasks/conectados.md`). Complete steps 1–3 **before** merging and step 4 when you merge. Without step 1 the new API does not start. Without step 3 the new API cannot complete logins or save user changes. Values in `<angle brackets>` are server facts that this repository does not record; fill them in before the release.
 
 ### 1. Server configuration
 
@@ -81,7 +93,7 @@ Merging the `seguridad` branch into `main` deploys, in one workflow run, the sec
 | `SegundoFactor__VentanaIntentosMinutos` | 10 | Window in which failures count |
 | `SegundoFactor__BloqueoMinutos` | 5 | Lock duration |
 
-**Unchanged settings.** `ConnectionStrings__Oracle` and `Auth__JwtSecret` are still required. `Auth__JwtSecret` now also derives the keys of the 5-minute two-factor step tokens, so changing it also cancels logins in progress. The branch adds no other startup-validated setting: the only startup checks in `backend/Veolia.Api/Program.cs` are `AuthJwtSecret.EnsureConfigured` and `SegundoFactorClave.EnsureConfigured`, plus the `SegundoFactor` options validation in `Modules/Auth/AuthModule.cs`.
+**Unchanged settings.** `ConnectionStrings__Oracle` and `Auth__JwtSecret` are still required. `Auth__JwtSecret` now also derives the keys of the 5-minute two-factor step tokens, so changing it also cancels logins in progress. The branch adds no other required setting: the only startup checks in `backend/Veolia.Api/Program.cs` are `AuthJwtSecret.EnsureConfigured` and `SegundoFactorClave.EnsureConfigured`, the `SegundoFactor` options validation in `Modules/Auth/AuthModule.cs`, and the optional trusted-proxy lists `ForwardedHeaders:KnownProxies` / `KnownNetworks` (rejected only when a value is invalid; see [One-time server prerequisites](#one-time-server-prerequisites) step 4).
 
 **Oracle user of the API in production:** `<ORACLE_USER_OF_THE_API>`. The least-privilege grants of the scripts protect logs and audit only when the API connects as `TARIFICADOR`. If it connects as `TARIFICADOR_ADMIN`, read "Si la aplicación se conecta como TARIFICADOR_ADMIN" in the scripts README.
 
@@ -113,7 +125,8 @@ Import-Module WebAdministration
 The scripts and their full instructions are in [`backend/Veolia.Api/Database/SeguridadAccesos/README.md`](../backend/Veolia.Api/Database/SeguridadAccesos/README.md) (in Spanish), with expected errors and verification queries. Run them on `<PRODUCTION_DB_SERVICE>` before the merge: the new code reads these tables at login and on every user change.
 
 - Without `SISU_SUPERADMIN` readable, the superadmin check fails closed and the normal API answers 503.
-- Without the F3 tables, nobody can pass the mandatory two-factor step.
+- Without the F3 tables, no user with two-factor on can pass the two-factor step, and F8 stops before any change.
+- Without the F8 column `SISU_DOBLEFACTOR`, every login fails (ORA-00904): the API reads it on every login.
 - Without the F5 scripts, every user, assignment or policy change fails without being applied.
 
 Rules:
@@ -137,6 +150,7 @@ Rules:
 | 10 | `F3-T2-SEGUNDO_FACTOR.sql` | Two-factor tables. |
 | 11 | `F7-T2-APIKEYS.sql` | API keys table `VEOLIA_SEG.AUGE_APIKEY`. **Case A** (APItarifasOCI connects as `TARIFICADOR`, as in the test installation): in the main script replace `<USUARIO_APITARIFAS>` in `c_usuario_apitarifas` with `TARIFICADOR`; in DBeaver run only the case A statement `GRANT UPDATE (APIK_ULTIMOUSO) ON VEOLIA_SEG.AUGE_APIKEY TO TARIFICADOR` and skip case B. Verification 4b then shows 5 rows. APItarifasOCI production Oracle user: `<APITARIFAS_ORACLE_USER>`. If it is another user, follow case B in the README. |
 | 12 | `F6-T1-SEED_SUPERADMIN.sql` | First superadmin: `DEFINE SUPERADMIN_SISU_ID = <SISU_ID>`. SQL Developer/SQL*Plus only (no DBeaver version). It works only while no superadmin exists, and the user must be active. |
+| 13 | `F8-T1-SISU_DOBLEFACTOR.sql` | Per-user two-factor flag `SISU_DOBLEFACTOR` in `AUGE_SISUSUARIO` (README step 13): 0 by default, 1 for users whose two-factor is already active. Explicit `COMMIT` after its `UPDATE`. **Order: this script, then the API and frontend together.** The API reads the column on every login, so without it every login fails (ORA-00904); for flag-0 users validate-credentials returns a new response (`segundoFactor.requerido: false`) that only the new frontend understands. Run it right before the merge (rerun it if time passed): while the current API is live, a user can enroll with the flag at 0. |
 
 Not before the merge:
 
@@ -149,13 +163,15 @@ Not before the merge:
 - The seed script loads only the first one. After the deployment, that superadmin signs in, enrolls the two-factor and grants the second one in Superadministradores.
 - Why two: the last active superadmin cannot be revoked or deactivated, and only another superadmin can reset a superadmin's password or two-factor. A lone superadmin who loses the password or the phone needs database recovery.
 - The superadmin profile is exclusive. These accounts see only the Superadministrador section (Panel, Logs de Acceso, Auditoría, Superadministradores, Módulo de Seguridad, Llaves de API) and get 403 on every normal screen. Use dedicated accounts with real e-mail addresses, not someone's everyday account.
+  - **Note (2026-11-30):** this exclusive profile is superseded by [`odd/tasks/superadmin-multisistema.md`](../odd/tasks/superadmin-multisistema.md) S2-S5. At login and in the system selector, a superadmin chooses **Superadministrador** (the section above only, landing on Panel) or one of their assigned normal systems, where they get only their own menus and roles of that system, like any user. Admins and superadmins can assign systems, menus and roles to superadmin accounts. Password reset, deactivation, APS and two-factor reset of superadmin accounts stay restricted.
 
 Run the scripts close to the merge. From script 4 (menu 205) and script 9 (menu 206) on, the current production frontend may already list the new menu items for admins until the new frontend is deployed.
 
-### 4. Merge: backend and frontend together, mandatory two-factor
+### 4. Merge: backend and frontend together, two-factor per user
 
 - Merge only after steps 1–3. The workflow deploys the API and the frontend in the same run. Never deploy only one of them: the current frontend cannot log in against the new two-factor login API. For a manual deployment, deploy the whole artifact (`api/` and `frontend/`).
-- **Every user** (normal users, admins and superadmins) must enroll in two-factor authentication at their **next login**: after a correct password, and before getting a session. No device is remembered, so every login asks for a code. **Tell users before the release** (`<release date/time and channel>`):
+- Two-factor is decided **per user** by a superadmin in **Superadministradores** ("Doble factor" column), and it is off by default. After F8, only the users whose two-factor was already active keep it on; everyone else signs in with the password only, with no enrolment. Nobody can change their own two-factor: another superadmin does it.
+- A user with two-factor on who is not enrolled must enroll at the **next login**: after a correct password, and before getting a session. No device is remembered, so every login asks for a code. Turning it off deletes the user's enrolment and recovery codes; turning it on again means scanning a new QR code. **Tell those users before turning it on** (`<release date/time and channel>`):
   - Install an authenticator app on the phone: Google Authenticator, Microsoft Authenticator or any TOTP app.
   - At login, scan the QR code (or type the key), then enter the first code.
   - Store the **10 recovery codes** shown once. Each one works only once.
@@ -178,19 +194,21 @@ Run the scripts close to the merge. From script 4 (menu 205) and script 9 (menu 
 
 The `/api/health` smoke check only proves that the API process started. `/api/health/db` checks Oracle connectivity from the server. With real accounts in the browser, also check:
 
-1. **Normal user:** sign in with the password, then two-factor enrolment (QR code, manual key, recovery codes), then the session. Sign out and in again with a code. The menu shows the same items as before (roles do not change direct permissions).
-2. **First superadmin:** signs in with two-factor and lands on **Panel**. The sidebar shows only the Superadministrador section. **Conectados ahora** lists the signed-in users (refreshes every 30 s). Grant the second superadmin in **Superadministradores**, and check that the second one can sign in and enroll.
-3. **Llaves de API:** the screen loads. If you issue a test key, revoke it. Keys are revoked, never deleted, and both actions are audited.
-4. **Roles:** an admin (holder of menu 204) sees Configuración › **Roles** (`/roles`), and Usuarios shows the "Doble factor" column.
-5. **Logs de Acceso** and **Auditoría** show the logins, two-factor events and the superadmin grant.
-6. Optionally run `F2-T9-MENU_205_DESACTIVAR.sql`. When everything works, drop the `BK_` backup tables (scripts README).
+1. **Normal user (two-factor off, the default):** sign in with the password only: no code or enrolment step, then the session. The menu shows the same items as before (roles do not change direct permissions).
+2. **Two-factor on:** in **Superadministradores**, turn on the two-factor of a test user. At its next login: password, then enrolment (QR code, manual key, recovery codes), then the session. Sign out and in again with a code. Turn it off again: the user signs in with the password only, and turning it on later asks for a new QR code.
+3. **First superadmin:** signs in (with a code only if its two-factor was already active when F8 ran) and lands on **Panel**. The sidebar shows only the Superadministrador section. **Conectados ahora** lists the signed-in users (refreshes every 30 s). Grant the second superadmin in **Superadministradores**, and check that the second one can sign in.
+4. **Llaves de API:** the screen loads. If you issue a test key, revoke it. Keys are revoked, never deleted, and both actions are audited.
+5. **Roles:** an admin (holder of menu 204) sees Configuración › **Roles** (`/roles`), and Usuarios shows the "Doble factor" column.
+6. **Logs de Acceso** and **Auditoría** show the logins, two-factor events (including the on/off changes) and the superadmin grant.
+7. Optionally run `F2-T9-MENU_205_DESACTIVAR.sql`. When everything works, drop the `BK_` backup tables (scripts README).
 
 Rollback:
 
 - `.\deploy\deploy.ps1 -Rollback` restores the API and frontend files and their configuration from the latest snapshot. It **does not undo the Oracle scripts**, machine environment variables (`SegundoFactor__ClaveCifrado` stays) or IIS settings.
 - The previous release has no two-factor step, so users sign in with the password only until the release is deployed again. Enrolments stay in Oracle and remain valid on redeployment as long as the same `SegundoFactor__ClaveCifrado` is kept.
-- Leave the Oracle objects in place after an application rollback. Each script ends with a **commented rollback section**. Run it only as a deliberate decision, in reverse order (`F7` … `F0`; `F0` drops `VEOLIA_SEG` with everything in it, so it goes last). Back up any table that has rows first. Reverting F3, F7, F4 or F5 deletes enrolments, keys, access logs or audit history. The menu 205 deactivation is reverted with `MENU_ESTADO = 1`.
+- Leave the Oracle objects in place after an application rollback. Each script ends with a **commented rollback section**. Run it only as a deliberate decision, in reverse order (`F8` … `F0`; `F0` drops `VEOLIA_SEG` with everything in it, so it goes last). Back up any table that has rows first. Reverting F3, F7, F4 or F5 deletes enrolments, keys, access logs or audit history. The menu 205 deactivation is reverted with `MENU_ESTADO = 1`.
 - If APItarifasOCI is already reading database keys, set `ApiKeys:BaseDeDatos:Habilitada=false` there before reverting F7.
+- Never revert F8 (drop `SISU_DOBLEFACTOR`) while the API of this release is live: every login would fail (ORA-00904). Roll back the API and frontend first.
 
 ## First deployment
 

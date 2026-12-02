@@ -112,11 +112,12 @@ describe('Contenido del Centro de documentación: seguridad', () => {
   const articulo = (titulo: string) => DOCUMENTACION.find(a => a.titulo === titulo);
   const articulos = () => TODOS.map(articulo).filter((a): a is ArticuloDocumentacion => !!a);
 
-  it('publishes the Seguridad and Superadministrador sections with their articles', () => {
+  it('publishes the Seguridad and Control sections with their articles', () => {
     expect(CATEGORIAS_DOCUMENTACION).toContain('Seguridad');
-    expect(CATEGORIAS_DOCUMENTACION).toContain('Superadministrador');
+    expect(CATEGORIAS_DOCUMENTACION).toContain('Control');
+    expect(CATEGORIAS_DOCUMENTACION).not.toContain('Superadministrador');
     expect(PARA_TODOS.filter(t => articulo(t)?.categoria !== 'Seguridad')).toEqual([]);
-    expect(PARA_SUPERADMINISTRADORES.filter(t => articulo(t)?.categoria !== 'Superadministrador')).toEqual([]);
+    expect(PARA_SUPERADMINISTRADORES.filter(t => articulo(t)?.categoria !== 'Control')).toEqual([]);
   });
 
   it('puts the administrator articles in Configuración, next to Usuarios', () => {
@@ -156,7 +157,6 @@ describe('Contenido del Centro de documentación: seguridad', () => {
     expect(texto('Activar la verificación en dos pasos')).toMatch(/Microsoft Authenticator/);
     expect(texto('Ingresar con el código de tu app autenticadora')).toMatch(/5 códigos incorrectos.*5 minutos/);
     expect(texto('Si perdiste o cambiaste el celular')).toMatch(/administrador.*restablezca/);
-    expect(texto('Asignar roles a un usuario')).toMatch(/Retirar un rol nunca quita los permisos directos/);
     expect(texto('Restablecer el doble factor de un usuario')).toMatch(/tu propia cuenta/);
     expect(texto('Gestionar los superadministradores')).toMatch(/al menos dos superadministradores/);
     // odd/tasks/apikeys.md T4 (S3, S5, S8): shown once, expiry options, revocation delay, last use.
@@ -173,33 +173,178 @@ describe('Contenido del Centro de documentación: seguridad', () => {
     expect(texto('Consultar el Panel de uso')).toMatch(/reinicia.*1 minuto/);
   });
 
+  // odd/tasks/doble-factor-por-usuario.md T4b (S2, S4, S5, S7): the second factor is no longer mandatory for every account;
+  // off by default, decided per user by a superadmin in Superadministradores, and turning it off deletes the enrolment.
+  it('states the per-user second-factor rule instead of a mandatory one', () => {
+    const texto = (titulo: string) => (articulo(titulo) ? textoDe(articulo(titulo)!) : '');
+    expect(articulos().filter(a => /obligatori[oa] para todas las cuentas/i.test(textoDe(a))).map(a => a.titulo)).toEqual([]);
+    expect(texto('Activar la verificación en dos pasos')).toMatch(/por defecto está desactivad[oa]/);
+    expect(texto('Activar la verificación en dos pasos')).toMatch(/superadministrador.*Superadministradores/);
+    expect(texto('Activar la verificación en dos pasos')).toMatch(/próximo ingreso/);
+    expect(texto('Restablecer el doble factor de un usuario')).toMatch(/desde Usuarios no se puede activar ni desactivar/);
+    expect(texto('Gestionar los superadministradores')).toMatch(/Activar doble factor.*Desactivar doble factor/);
+    expect(texto('Gestionar los superadministradores')).toMatch(/Por defecto el doble factor está desactivado/);
+    expect(texto('Gestionar los superadministradores')).toMatch(/Al desactivarlo se borra su enrolamiento.*nuevo código QR/);
+    expect(texto('Gestionar los superadministradores')).toMatch(/No podés cambiar tu propio doble factor/);
+  });
+
+  // odd/tasks/roles-prevalecen.md T2/T3 (S7, rule S2-S5 with S4 as rewritten by L14; supersedes the union of roles.md
+  // S1/S2): a user with an active role has only the options of their roles, in every system (none where the roles have
+  // none); assigning it turns off every individual permission outside the roles, in all systems, and removing it does
+  // not restore them; the switches of every system are locked.
+  it('states that the role prevails over the individual permissions instead of the union', () => {
+    const texto = (titulo: string) => (articulo(titulo) ? textoDe(articulo(titulo)!) : '');
+    const asignar = texto('Asignar roles a un usuario');
+    expect(asignar).toMatch(/manda el rol en todos los sistemas/);
+    expect(asignar).toMatch(/solo las opciones de sus roles/);
+    expect(asignar).toMatch(/donde sus roles no tienen opciones no tiene ninguna/);
+    expect(asignar).toMatch(/se desactivan todos sus permisos individuales que no son de sus roles, en todos los sistemas/);
+    expect(asignar).toMatch(/Retirar el rol no devuelve los permisos individuales/);
+    expect(asignar).toMatch(/interruptores de todos los sistemas quedan bloqueados/);
+    expect(asignar).toMatch(/Sin roles.*cualquier opción/);
+    expect(asignar).not.toMatch(/unión|Ambos|nunca quita los permisos directos|siguen valiendo sus permisos individuales|en los sistemas del rol/);
+    const permisos = texto('Configurar los permisos de menú de un usuario');
+    expect(permisos).toMatch(/manda el rol en todos los sistemas/);
+    expect(permisos).not.toMatch(/Ambos|rol activo con opciones/);
+    const faqTexto = texto('¿Por qué no veo una pantalla en el menú o un APS en la lista?');
+    expect(faqTexto).toMatch(/manda el rol en todos los sistemas/);
+    expect(faqTexto).not.toMatch(/En un sistema donde tenés un rol con opciones/);
+    expect(texto('¿Por qué no veo una pantalla en el menú o un APS en la lista?')).not.toMatch(/salvo que también las tengas como permiso directo/);
+    // Verifier follow-up A1: removing or deactivating the role keeps the options also held as individual permissions
+    // (they were role options, so S2 left them on); the ones turned off at assignment do not come back.
+    const faq = texto('¿Por qué no veo una pantalla en el menú o un APS en la lista?');
+    expect(faq).toMatch(/Si el rol se desactiva o te lo retiran, seguís viendo las opciones que también tenías como permiso individual \(porque eran del rol\)/);
+    expect(faq).toMatch(/los permisos individuales que se desactivaron al asignarte el rol no vuelven/);
+    expect(faq).not.toMatch(/dejás de verlas/);
+  });
+
+  // odd/tasks/control-bitacora.md (S2, L2-L4): Logs de acceso and Auditoría are logs grouped by day with one sentence per
+  // event or change, and Superadministradores is a list grouped by profile; the help no longer describes table columns.
+  it('describes the Control logs grouped by day and Superadministradores grouped by profile', () => {
+    const texto = (titulo: string) => (articulo(titulo) ? textoDe(articulo(titulo)!) : '');
+    const logs = texto('Consultar los logs de acceso');
+    expect(logs).toMatch(/"Bitácora de accesos"/);
+    expect(logs).toMatch(/agrupados por día/);
+    expect(logs).toMatch(/una frase por evento/);
+    expect(logs).toMatch(/"3 veces en 41 s"/);
+    expect(logs).toMatch(/"Ver los 3 intentos"/);
+    expect(logs).toMatch(/filtros aplicados.*cruz/);
+    expect(logs).not.toMatch(/Fecha y hora, evento, resultado, motivo/);
+
+    const auditoria = texto('Consultar la auditoría de cambios');
+    expect(auditoria).toMatch(/"Bitácora de cambios"/);
+    expect(auditoria).toMatch(/agrupados por día/);
+    expect(auditoria).toMatch(/una frase por cambio/);
+    expect(auditoria).toMatch(/antes → después/);
+    expect(auditoria).toMatch(/filtros aplicados.*cruz/);
+    expect(auditoria).not.toMatch(/Realizado por, Usuario afectado, Qué cambió, Valor anterior y Valor nuevo/);
+
+    const superadmins = texto('Gestionar los superadministradores');
+    expect(superadmins).toMatch(/dos grupos: "Superadministradores".*"Otros usuarios"/);
+    expect(superadmins).not.toMatch(/Superadministrador \(Sí o No\)/);
+
+    const conColumnas = ['Consultar los logs de acceso', 'Consultar la auditoría de cambios', 'Gestionar los superadministradores'].filter(t =>
+      /columna|\bfila\b/i.test(texto(t))
+    );
+    expect(conColumnas).toEqual([]);
+  });
+
   it('contains no e-mail addresses', () => {
     const conCorreo = articulos().filter(a => /[\w.+-]+@[\w-]+\.[\w.]+/.test(textoDe(a)));
     expect(conCorreo.map(a => a.titulo)).toEqual([]);
   });
 });
 
-// Visibilidad por perfil (seguridad.md S6, perfil exclusivo): un superadministrador solo ve Seguridad, su sección y
-// la pregunta del doble factor; los demás usuarios nunca ven la sección Superadministrador.
+// odd/tasks/superadmin-multisistema.md T5 (S7, rule S2-S5; supersedes seguridad.md S6): a superadmin chooses
+// "Control" (superadmin screens only) or one of their assigned systems (own menus and roles, like any user),
+// switching with the system selector; admins and superadmins assign systems, menus and roles to superadmin accounts,
+// while edit, password reset, deactivation, APS and second-factor reset stay restricted.
+describe('Contenido del Centro de documentación: superadministrador en varios sistemas', () => {
+  const articulo = (titulo: string) => DOCUMENTACION.find(a => a.titulo === titulo);
+  const texto = (titulo: string) => (articulo(titulo) ? textoDe(articulo(titulo)!) : '');
+
+  it('no longer describes the superadmin profile as exclusive', () => {
+    const exclusivos = DOCUMENTACION.filter(a =>
+      /perfil exclusivo|deja de ver el sistema normal|sin este perfil|no usás el resto del sistema/i.test(textoDe(a))
+    );
+    expect(exclusivos.map(a => a.titulo)).toEqual([]);
+  });
+
+  it('explains the two modes and the system selector to the superadmin', () => {
+    const t = texto('Qué ve y qué hace un superadministrador');
+    expect(t).toMatch(/elegís "Control" o uno de los sistemas que tenés asignados/);
+    expect(t).toMatch(/tus propios menús y roles de ese sistema, como cualquier usuario/);
+    expect(t).toMatch(/selector de sistema/);
+    expect(t).toMatch(/Si no tenés ningún sistema asignado, igual podés entrar como "Control"/);
+  });
+
+  // T6 (S5 clarified, L12): assignment stays in Configuración > Usuarios of the normal system, done by whoever has
+  // administrator access there (a superadmin too, when working there with that access); the superadmin mode has none.
+  it('says where and by whom systems, menus and roles of a superadmin account are assigned', () => {
+    const donde = /Configuración > Usuarios del sistema normal \(pestañas Sistemas y Permisos, con su sección Roles\)/;
+    const sinPantallas = /Con "Control" no hay pantallas de asignación/;
+
+    const propio = texto('Qué ve y qué hace un superadministrador');
+    expect(propio).toMatch(donde);
+    expect(propio).toMatch(/lo hace quien tenga acceso de administrador en ese sistema, también vos si trabajás en él con ese acceso/);
+    expect(propio).toMatch(sinPantallas);
+
+    const gestion = texto('Gestionar los superadministradores');
+    expect(gestion).toMatch(donde);
+    expect(gestion).toMatch(/lo hace quien tenga acceso de administrador en ese sistema, también un superadministrador que trabaje en él con ese acceso/);
+    expect(gestion).toMatch(sinPantallas);
+
+    const usuarios = texto('Crear y editar usuarios');
+    expect(usuarios).toMatch(/lo hace quien tenga acceso de administrador en este sistema, también un superadministrador que trabaje acá con ese acceso/);
+    expect(usuarios).toMatch(/con "Control" no hay pantallas de asignación/);
+
+    expect(DOCUMENTACION.filter(a => /un administrador o un superadministrador desde Configuración > Usuarios/.test(textoDe(a))).map(a => a.titulo)).toEqual([]);
+  });
+
+  it('tells a superadmin working in a normal system how to get back', () => {
+    expect(texto('Ingresar y elegir el sistema')).toMatch(/superadministrador.*"Control".*como cualquier usuario/);
+    expect(texto('Cambiar de sistema sin cerrar sesión')).toMatch(/superadministrador.*"Control"/);
+  });
+
+  // L15 (rename): the system option, its mode and the sidebar group are called "Control"; the profile keeps its name.
+  it('names the system option, its mode and the menu group "Control"', () => {
+    const viejo = /"Superadministrador"|(modo|sección|grupo|opción) Superadministrador\b/;
+    expect(DOCUMENTACION.filter(a => viejo.test(textoDe(a))).map(a => a.titulo)).toEqual([]);
+    expect(texto('Qué ve y qué hace un superadministrador')).toMatch(/solo ves la sección Control/);
+  });
+
+  it('lets admins assign systems, menus and roles to superadmin accounts and keeps the rest restricted', () => {
+    const usuarios = texto('Crear y editar usuarios');
+    expect(usuarios).toMatch(/cuenta de superadministrador podés asignar sistemas, permisos y roles/);
+    expect(usuarios).toMatch(/no podés editarla, reiniciarle la contraseña, desactivarla, cambiarle los APS ni restablecerle el doble factor/);
+    expect(usuarios).not.toMatch(/no se modifican desde acá/);
+    expect(texto('Asignar roles a un usuario')).toMatch(/cuenta de superadministrador/);
+    expect(texto('Restablecer el doble factor de un usuario')).toMatch(/cuentas de superadministrador no podés hacerlo/);
+    expect(texto('Gestionar los superadministradores')).toMatch(/conserva sus sistemas, menús y roles/);
+  });
+});
+
+// Visibilidad por modo (superadmin-multisistema S4; reemplaza a seguridad.md S6): en modo Control solo se
+// ven Seguridad, esa sección y la pregunta del doble factor; en un sistema normal nunca se ve la sección Control.
 describe('Contenido del Centro de documentación: audiencia', () => {
-  const visibles = (esSuperAdmin: boolean) => DOCUMENTACION.filter(a => visibleParaPerfil(a, esSuperAdmin));
+  const visibles = (modoSuperAdmin: boolean) => DOCUMENTACION.filter(a => visibleParaPerfil(a, modoSuperAdmin));
   const categorias = (lista: ArticuloDocumentacion[]) => [...new Set(lista.map(a => a.categoria))];
   const SOLO_SUPERADMIN = new Set([...RUTAS_SUPERADMIN].filter(r => r !== 'cambiar-clave' && r !== 'documentacion').map(r => '/' + r));
 
-  it('shows a superadmin only Seguridad, Superadministrador and the two-step FAQ', () => {
+  it('shows the superadmin mode only Seguridad, Control and the two-step FAQ', () => {
     const lista = visibles(true);
-    expect(categorias(lista).sort()).toEqual(['Preguntas frecuentes', 'Seguridad', 'Superadministrador']);
+    expect(categorias(lista).sort()).toEqual(['Control', 'Preguntas frecuentes', 'Seguridad']);
     expect(lista.filter(a => a.categoria === CATEGORIA_FAQ).map(a => a.titulo)).toEqual([
       '¿Qué hago si perdí el celular con la app autenticadora?'
     ]);
     expect(lista.filter(a => a.categoria === 'Seguridad').length).toBe(DOCUMENTACION.filter(a => a.categoria === 'Seguridad').length);
-    expect(lista.filter(a => a.categoria === 'Superadministrador').length).toBe(7);
+    expect(lista.filter(a => a.categoria === 'Control').length).toBe(7);
   });
 
-  it('hides the Superadministrador section from everyone else and keeps the rest', () => {
+  it('hides the Control section from every normal-system session and keeps the rest', () => {
     const lista = visibles(false);
-    expect(categorias(lista)).not.toContain('Superadministrador');
-    expect(lista.length).toBe(DOCUMENTACION.filter(a => a.categoria !== 'Superadministrador').length);
+    expect(categorias(lista)).not.toContain('Control');
+    expect(lista.length).toBe(DOCUMENTACION.filter(a => a.categoria !== 'Control').length);
   });
 
   it('only links each profile to screens it can open', () => {

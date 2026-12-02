@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Veolia.Api.Infrastructure.Auth;
+using Veolia.Api.Modules.Auth.Login;
 using Veolia.Api.Modules.Auth.SuperAdmin;
 
 namespace Veolia.Api.Modules.Auth.Presencia;
@@ -48,8 +49,7 @@ public class PresenciaController(
         {
             // The lookup may be shared by concurrent heartbeats of the user, so it does not follow this request's
             // cancellation; the repository bounds it (PresenciaRepository.TiempoMaximoSegundos).
-            await presencia.SenalAsync(caller.SisuId, caller.IdSistema, activo, token,
-                () => presenciaRepository.LeerAsync(caller.SisuId, caller.IdSistema, CancellationToken.None));
+            await presencia.SenalAsync(caller.SisuId, caller.IdSistema, activo, token, () => LeerAsync(caller));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -61,6 +61,13 @@ public class PresenciaController(
         }
 
         return NoContent();
+    }
+
+    // superadmin-multisistema T1 (S6): a session in the superadmin mode has no AUGE_SISTEMA row; Conectados shows the mode.
+    private async Task<PresenciaDatosUsuario?> LeerAsync(AuthTokenContext caller)
+    {
+        var datos = await presenciaRepository.LeerAsync(caller.SisuId, caller.IdSistema, CancellationToken.None);
+        return caller.ModoSuperAdmin && datos is not null ? datos with { Sistema = SistemaSuperAdmin.Nombre } : datos;
     }
 
     private async Task<bool> LeerActivoAsync(CancellationToken cancellationToken)

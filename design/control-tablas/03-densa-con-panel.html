@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tablas de Control · 03 Densa con riel y panel de detalle</title>
+<style>
+/* ===CORE-CSS-START=== tokens de design/system.md (frontend/src/styles.css) */
+:root{
+  --color-bg-page:#f1f5f9;--color-bg-card:#ffffff;--color-bg-soft:#f8fafc;--color-border:#e2e8f0;--color-border-soft:#f1f5f9;
+  --color-bg-danger-soft:#fff2f2;--color-border-danger-soft:#ffcdcc;--color-bg-success-soft:#f0fdf4;--color-border-success-soft:#bbf7d0;
+  --color-text-primary:#0f172a;--color-text-body:#334155;--color-text-secondary:#64748b;
+  --color-brand-strong:#780200;--color-brand-medium:#c40300;--color-brand-accent:#f10400;--color-text-success:#16a34a;
+  --shell-sidebar-bg:#0b1f3a;--shell-sidebar-bg-hover:#13294a;--shell-sidebar-bg-active:#1b3459;--shell-sidebar-border:rgba(255,255,255,0.08);
+  --shell-sidebar-text:#dbe4f0;--shell-sidebar-text-strong:#ffffff;--shell-sidebar-text-muted:#8a9bb5;--shell-sidebar-dot:#5f7392;
+  --shell-accent:#f10400;--shell-avatar-bg:#0b1f3a;--shell-avatar-text:#ffffff;
+  --campo-borde:#cbd5e1;
+}
+.app-dark{
+  --color-bg-page:#0f172a;--color-bg-card:#1e293b;--color-bg-soft:#172033;--color-border:#334155;--color-border-soft:#1e293b;
+  --color-bg-danger-soft:#3f1212;--color-border-danger-soft:#5c2323;--color-bg-success-soft:#14291d;--color-border-success-soft:#1e4a2f;
+  --color-text-primary:#f1f5f9;--color-text-body:#cbd5e1;--color-text-secondary:#94a3b8;
+  --color-brand-strong:#ffa5a3;--color-brand-medium:#ff6966;--color-brand-accent:#ff2a26;--color-text-success:#4ade80;
+  --shell-sidebar-border:rgba(255,255,255,0.1);--shell-avatar-bg:#1b3459;--campo-borde:#334155;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:var(--color-bg-page);color:var(--color-text-body);line-height:1.5;-webkit-font-smoothing:antialiased}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--color-brand-accent);outline-offset:2px}
+.ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+[hidden]{display:none!important}
+.num{font-variant-numeric:tabular-nums}
+/* Shell (layout.component.css) — modo superadministrador: solo el grupo Control */
+.sidebar{width:260px;background:var(--shell-sidebar-bg);border-right:1px solid var(--shell-sidebar-border);color:var(--shell-sidebar-text);display:flex;flex-direction:column;position:fixed;top:0;bottom:0;overflow-y:auto;z-index:20}
+.sidebar-header{padding:20px 16px 16px 20px;display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.wordmark{font-size:20px;font-weight:700;letter-spacing:.6px;color:var(--shell-sidebar-text-strong)}
+.sidebar-header p{font-size:13px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--shell-sidebar-text-strong);margin-top:8px}
+.sidebar-toggle{width:30px;height:30px;border-radius:8px;border:0;background:transparent;color:var(--shell-sidebar-text-muted);display:grid;place-items:center}
+.sidebar-toggle:hover{background:var(--shell-sidebar-bg-hover);color:var(--shell-sidebar-text-strong)}
+.sidebar-nav{flex:1;padding:4px 12px 12px}
+.nav-item{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border:0;border-radius:8px;background:none;color:var(--shell-sidebar-text);font-size:14px;font-weight:500;text-align:left;margin-bottom:2px}
+.nav-label{flex:1}
+.nav-arrow{width:12px;height:12px;color:var(--shell-sidebar-text-strong)}
+.nav-item.parent-active{background:var(--shell-sidebar-bg-active);color:var(--shell-sidebar-text-strong);font-weight:700;box-shadow:inset 3px 0 0 var(--shell-accent)}
+.submenu{padding:4px 0 6px}
+.submenu-item{display:flex;align-items:center;gap:12px;padding:8px 12px 8px 40px;border-radius:8px;color:var(--shell-sidebar-text);text-decoration:none;font-size:13px;margin-bottom:2px}
+.submenu-item:hover{background:var(--shell-sidebar-bg-hover);color:var(--shell-sidebar-text-strong)}
+.submenu-item.active{background:var(--shell-sidebar-bg-active);color:var(--shell-sidebar-text-strong);font-weight:700}
+.submenu-dot{width:5px;height:5px;border-radius:50%;background:var(--shell-sidebar-dot);flex-shrink:0}
+.submenu-item.active .submenu-dot{background:var(--shell-accent)}
+.sidebar-user{display:flex;align-items:center;gap:10px;margin:8px 12px 16px;padding:10px 12px;border-radius:10px;background:var(--shell-sidebar-bg-hover)}
+.sidebar-user-avatar{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--shell-sidebar-bg-active);color:var(--shell-sidebar-text-strong);font-size:13px;font-weight:700}
+.sidebar-user-name{display:block;font-size:13px;font-weight:700;color:var(--shell-sidebar-text-strong);line-height:1.25}
+.sidebar-user-status{font-size:11px;color:var(--shell-sidebar-text-muted)}
+.main{min-width:0;margin-left:260px;display:flex;flex-direction:column;min-height:100vh}
+.top-bar{height:64px;background:var(--color-bg-card);border-bottom:1px solid var(--color-border);display:flex;align-items:center;justify-content:space-between;padding:0 24px;position:sticky;top:0;z-index:10}
+.top-bar-breadcrumb{font-size:12px;line-height:1.3;color:var(--color-text-secondary)}
+.top-bar-title{font-size:18px;font-weight:700;line-height:1.3;color:var(--color-text-primary)}
+.top-bar-actions{display:flex;align-items:center;gap:10px}
+.theme-toggle-button{width:40px;height:40px;border-radius:10px;border:1px solid var(--color-border);background:var(--color-bg-card);color:var(--color-text-body);display:grid;place-items:center}
+.sistema-switch-button{display:flex;align-items:center;gap:10px;height:40px;padding:0 14px;border:1px solid var(--color-border);border-radius:10px;background:var(--color-bg-card);color:var(--color-text-primary);font-size:14px;font-weight:600}
+.profile-button{display:flex;align-items:center;gap:8px;height:40px;padding:0 12px 0 4px;border:1px solid var(--color-border);border-radius:999px;background:var(--color-bg-card);color:var(--color-text-primary);font-size:14px}
+.theme-toggle-button:hover,.sistema-switch-button:hover,.profile-button:hover{background:var(--color-bg-soft)}
+.profile-avatar{width:30px;height:30px;border-radius:50%;background:var(--shell-avatar-bg);color:var(--shell-avatar-text);display:grid;place-items:center;font-size:13px;font-weight:700}
+.profile-name{font-weight:600}
+.chev{width:12px;height:12px;color:var(--color-text-secondary)}
+.content-area{flex:1;padding:24px}
+.card-section{background:var(--color-bg-card);border-radius:12px;padding:20px;box-shadow:0 1px 3px rgba(0,0,0,0.1);margin-bottom:20px}
+/* Rótulos de la maqueta (no son parte de la pantalla) */
+.spec{display:flex;align-items:center;gap:10px;margin:28px 0 10px;font-size:12px;color:var(--color-text-secondary)}
+.spec:first-child{margin-top:0}
+.spec b{font-size:11px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:var(--color-text-primary)}
+.spec::after{content:"";flex:1;border-top:1px dashed var(--campo-borde)}
+/* Botones */
+.btn-sec{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--color-border);border-radius:8px;background:var(--color-bg-card);font-size:13px;font-weight:600;color:var(--color-text-primary);white-space:nowrap}
+.btn-sec:hover{background:var(--color-bg-soft)}
+.btn-icon{width:32px;height:32px;border-radius:8px;border:1px solid var(--color-border);background:var(--color-bg-card);display:inline-grid;place-items:center;color:var(--color-text-body);flex:none}
+.btn-icon:hover:not(:disabled){background:var(--color-bg-soft);color:var(--color-text-primary)}
+.btn-icon.danger{color:var(--color-brand-strong);border-color:var(--color-border-danger-soft)}
+.btn-icon.danger:hover:not(:disabled){background:var(--color-bg-danger-soft);color:var(--color-brand-strong)}
+.btn-icon.ok .ic{color:var(--color-text-success)}
+.btn-icon:disabled{opacity:.45;cursor:not-allowed}
+.field-inline{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--color-text-body)}
+.field-inline input{height:32px;width:180px;padding:0 10px;border:1px solid var(--campo-borde);border-radius:8px;background:var(--color-bg-card);font-size:13px;font-weight:400;color:var(--color-text-primary)}
+/* Chips de filtro */
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;color:var(--color-text-primary);background:var(--color-bg-soft);border:1px solid var(--color-border);border-radius:999px;padding:1px 3px 1px 10px;white-space:nowrap}
+.chip button{width:22px;height:22px;border:0;border-radius:50%;background:transparent;display:grid;place-items:center;color:var(--color-text-secondary)}
+.chip button:hover{background:var(--color-border);color:var(--color-text-primary)}
+.chip .ic{width:12px;height:12px}
+/* Chips de estado: siempre ícono + texto */
+.st{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;line-height:20px;padding:0 9px 0 7px;border-radius:999px;border:1px solid var(--color-border);background:var(--color-bg-soft);color:var(--color-text-primary);white-space:nowrap}
+.st .ic{width:14px;height:14px;stroke-width:2.2}
+.st.ok{background:var(--color-bg-success-soft);border-color:var(--color-border-success-soft)}
+.st.ok .ic{color:var(--color-text-success)}
+.st.bad{background:var(--color-bg-danger-soft);border-color:var(--color-border-danger-soft);color:var(--color-brand-strong)}
+.st.bad .ic{color:var(--color-brand-accent)}
+.st.off{color:var(--color-text-body)}
+.st.off .ic{color:var(--color-text-secondary)}
+.badge-sa{display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:700;line-height:16px;padding:0 6px;border:1px solid var(--shell-sidebar-bg-active);color:var(--shell-sidebar-bg-active);border-radius:999px;white-space:nowrap}
+.badge-sa .ic{width:11px;height:11px;stroke-width:2.2}
+.app-dark .badge-sa{border-color:var(--color-text-secondary);color:var(--color-text-body)}
+.badge-tu{font-size:11px;font-weight:700;line-height:16px;padding:0 6px;border-radius:999px;background:var(--color-border);color:var(--color-text-primary)}
+/* Avatares (iniciales del correo) */
+.av{width:28px;height:28px;border-radius:50%;display:inline-grid;place-items:center;flex:none;font-size:11px;font-weight:700;letter-spacing:.3px;background:var(--color-bg-soft);border:1px solid var(--color-border);color:var(--color-text-primary)}
+.av.sa{background:var(--shell-avatar-bg);border-color:var(--shell-avatar-bg);color:var(--shell-avatar-text)}
+.av.none{border-style:dashed;color:var(--color-text-secondary)}
+.na{color:var(--color-text-secondary)}
+/* Paginador */
+.pager{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;border-top:1px solid var(--color-border);font-size:13px;color:var(--color-text-secondary);flex-wrap:wrap}
+.pages{display:flex;gap:4px;align-items:center}
+.pages button{min-width:32px;height:32px;border-radius:8px;border:1px solid transparent;background:none;font-size:13px;font-weight:600;color:var(--color-text-body);display:inline-grid;place-items:center}
+.pages button:hover:not(:disabled){background:var(--color-bg-soft)}
+.pages button:disabled{opacity:.45;cursor:not-allowed}
+.pages button[aria-current="page"]{background:var(--color-bg-card);border-color:var(--color-border);color:var(--color-text-primary);box-shadow:inset 0 -2px 0 #f10400}
+.pages span{padding:0 4px}
+/* Estados de tabla */
+.state{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:28px 16px;font-size:14px;color:var(--color-text-body)}
+.state .ic-lg{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--color-bg-soft);border:1px solid var(--color-border);color:var(--color-text-secondary);margin-bottom:4px}
+.state .ic-lg .ic{width:20px;height:20px}
+.state b{color:var(--color-text-primary)}
+.state .chips{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin:2px 0 4px}
+.state.err .ic-lg{background:var(--color-bg-danger-soft);border-color:var(--color-border-danger-soft);color:var(--color-brand-accent)}
+.state.err b{color:var(--color-brand-strong)}
+.skel{display:block;height:10px;border-radius:4px;background:var(--color-border);animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.45}}
+/* Vista angosta: el mismo componente dentro de un marco de 360 px (container queries) */
+.phones{display:grid;grid-template-columns:repeat(3,360px);gap:24px;justify-content:space-between}
+.phone{border:1px solid var(--campo-borde);border-radius:20px;background:var(--color-bg-page);padding:12px;min-width:0}
+.phone-cap{font-size:12px;font-weight:600;color:var(--color-text-secondary);margin:0 4px 8px}
+.cq{container-type:inline-size}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* ===CORE-CSS-END=== */
+
+/* ===== Dirección 03: tabla densa + riel de estado + panel de detalle ===== */
+.tcard{background:var(--color-bg-card);border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,0.1);margin-bottom:20px;overflow:clip}
+.tbar{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;padding:10px 12px;border-bottom:1px solid var(--color-border);flex-wrap:wrap}
+.tbar-l{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
+.tbar h2{font-size:15px;font-weight:700;color:var(--color-brand-strong);line-height:1.3}
+.count{font-size:13px;color:var(--color-text-secondary)}
+.count b{color:var(--color-text-primary)}
+.tbar-r{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.seg{display:inline-flex;padding:2px;border:1px solid var(--color-border);border-radius:8px;background:var(--color-bg-soft);gap:2px}
+.seg button{border:0;background:transparent;border-radius:6px;padding:0 10px;min-height:26px;font-size:12px;font-weight:600;color:var(--color-text-secondary)}
+.seg button:hover{color:var(--color-text-primary)}
+.seg button[aria-pressed="true"]{background:var(--color-bg-card);color:var(--color-text-primary);box-shadow:0 1px 3px rgba(0,0,0,0.1),inset 0 -2px 0 #f10400}
+.legend{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--color-text-secondary)}
+.legend i{display:inline-block;width:3px;height:12px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.r-ok{background:var(--color-text-success)}.r-bad{background:var(--color-brand-accent)}.r-off{background:var(--campo-borde)}
+.kbd-hint{font-size:12px;color:var(--color-text-secondary)}
+/* Panel de detalle superpuesto a la derecha de la tabla (cubre las últimas columnas mientras está abierto) */
+.split{position:relative}
+.split.closed .drawer{display:none}
+.tw{min-width:0}
+.t{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
+.t thead th{position:sticky;top:64px;z-index:2;background:var(--color-bg-soft);font-size:12px;font-weight:600;color:var(--color-text-primary);text-align:left;white-space:nowrap;padding:6px 8px;border-bottom:1px solid var(--color-border)}
+.t td{padding:5px 8px;line-height:1.3;border-bottom:1px solid var(--color-border-soft);vertical-align:middle}
+.t td.num,.res,.badge-sa{white-space:nowrap}
+.app-dark .t td{border-bottom-color:var(--color-border)}
+.compact .t td{font-size:12px;padding:1px 4px}
+.compact .t thead th{padding:4px 6px}
+.compact .rowbtn{min-height:22px}
+.t tr.row{cursor:pointer}
+.t tr.row:hover td{background:var(--color-bg-soft)}
+.t tr.row td:first-child{box-shadow:inset 3px 0 0 var(--rail,var(--campo-borde));padding-left:12px}
+.t tr.row.ok{--rail:var(--color-text-success)}.t tr.row.bad{--rail:var(--color-brand-accent)}.t tr.row.off{--rail:var(--campo-borde)}.t tr.row.sec{--rail:var(--color-brand-accent)}
+.t tr.row.sel td{background:var(--color-bg-soft);border-bottom-color:var(--color-border)}
+.t tr.row.sel td:first-child{box-shadow:inset 6px 0 0 var(--rail,var(--campo-borde))}
+.rowbtn{border:0;background:none;padding:0;min-height:28px;font-size:inherit;font-weight:600;color:var(--color-text-primary);text-align:left;white-space:nowrap}
+.rowbtn:hover{text-decoration:underline}
+.res{display:inline-flex;align-items:center;gap:4px;font-weight:600;color:var(--color-text-primary)}
+.res .ic{width:14px;height:14px;stroke-width:2.4}
+.res.ok .ic{color:var(--color-text-success)}
+.res.bad{color:var(--color-brand-strong)}
+.res.bad .ic{color:var(--color-brand-accent)}
+.res.off{color:var(--color-text-secondary)}
+.ev{display:inline-flex;align-items:center;gap:6px;color:var(--color-text-primary);min-width:170px}
+.ev .ic{width:14px;height:14px;color:var(--color-text-secondary)}
+.ev .ic.sec{color:var(--color-brand-strong)}
+.cell-u{display:inline-flex;align-items:center;gap:6px}
+.trunc{display:inline-block;max-width:130px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
+.badge-sa.xs{font-size:10px;line-height:14px;padding:0 5px}
+.acc{display:flex;gap:4px;flex-wrap:nowrap}
+.acc .btn-icon{width:28px;height:28px}
+.acc .btn-icon .ic{width:14px;height:14px}
+.compact .acc .btn-icon{width:24px;height:24px}
+/* Panel de detalle */
+.drawer{position:absolute;top:0;right:0;bottom:0;width:340px;z-index:3;border-left:1px solid var(--color-border);background:var(--color-bg-card);box-shadow:0 25px 50px -12px rgba(0,0,0,0.25);overflow:auto}
+.dr-h{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:12px 16px;border-bottom:1px solid var(--color-border);box-shadow:inset 0 3px 0 var(--rail,var(--campo-borde))}
+.dr-h.ok{--rail:var(--color-text-success)}.dr-h.bad,.dr-h.sec{--rail:var(--color-brand-accent)}.dr-h.off{--rail:var(--campo-borde)}
+.dr-h h3{font-size:14px;font-weight:700;color:var(--color-text-primary);line-height:1.3}
+.dr-h p{font-size:12px;color:var(--color-text-secondary)}
+.dr-b{padding:12px 16px;display:grid;gap:12px}
+.kv{display:grid;grid-template-columns:110px minmax(0,1fr);gap:6px 12px;font-size:13px}
+.kv dt{color:var(--color-text-secondary)}
+.kv dd{color:var(--color-text-primary);overflow-wrap:anywhere}
+.ua{font-size:12px;color:var(--color-text-body);background:var(--color-bg-soft);border:1px solid var(--color-border);border-radius:8px;padding:8px 10px;overflow-wrap:anywhere}
+.dr-sec{font-size:11px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:var(--color-text-secondary);margin-bottom:6px}
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cmp>div{border:1px solid var(--color-border);border-radius:8px;padding:8px 10px;min-width:0}
+.cmp h4{font-size:12px;font-weight:600;color:var(--color-text-secondary);margin-bottom:6px}
+.cmp ul{list-style:none;display:grid;gap:3px;font-size:13px;color:var(--color-text-primary)}
+.cmp li.add{background:var(--color-bg-success-soft);border-radius:4px;padding:0 6px;margin:0 -6px}
+.cmp li.rem{background:var(--color-bg-danger-soft);color:var(--color-brand-strong);border-radius:4px;padding:0 6px;margin:0 -6px}
+.cmp li.add::before{content:"+ ";font-weight:700}.cmp li.rem::before{content:"− ";font-weight:700}
+.dr-acc{display:grid;gap:6px}
+.dr-acc .btn-sec{justify-content:flex-start;height:36px}
+.dr-acc .btn-sec.danger{color:var(--color-brand-strong);border-color:var(--color-border-danger-soft)}
+.dr-acc .btn-sec.danger:hover{background:var(--color-bg-danger-soft)}
+.dr-acc .btn-sec:disabled{opacity:.5;cursor:not-allowed}
+.why{font-size:12px;color:var(--color-text-secondary);margin:-2px 0 4px 2px}
+/* Estados */
+.states{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.states .tcard{margin:0}
+.loading-cap{display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:13px;color:var(--color-text-secondary);border-bottom:1px solid var(--color-border)}
+.spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--color-border);border-top-color:var(--color-text-secondary);animation:spin 0.9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.sk{display:grid;grid-template-columns:110px 1fr 60px;gap:12px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--color-border-soft);box-shadow:inset 3px 0 0 var(--campo-borde)}
+
+/* Angosto: tabla con scroll horizontal y primera columna fija; el panel baja debajo de la tabla */
+@container (max-width:760px){
+  .tbar{padding:10px}
+  .tbar-r .btn-sec span,.legend,.kbd-hint{display:none}
+  .tw{overflow-x:auto}
+  .t td{white-space:nowrap}
+  .drawer{position:static;width:auto;border-left:0;border-top:2px solid var(--color-border);box-shadow:none;overflow:visible}
+  .t thead th{position:static}
+  .t th:first-child,.t td:first-child{position:sticky;left:0;z-index:1;background:var(--color-bg-card)}
+  .t thead th:first-child{background:var(--color-bg-soft)}
+  .t tr.row.sel td:first-child{background:var(--color-bg-soft)}
+  .scroll-hint{display:flex}
+  .rowbtn{min-height:36px}
+  .acc .btn-icon{width:36px;height:36px}
+  .pager{padding:10px 12px}
+  .pages .pg-mid{display:none}
+}
+.scroll-hint{display:none;align-items:center;justify-content:flex-end;gap:4px;padding:4px 10px;font-size:12px;color:var(--color-text-secondary);background:var(--color-bg-soft);border-bottom:1px solid var(--color-border)}
+.scroll-hint .ic{width:12px;height:12px}
+@media (max-width:1100px){.states{grid-template-columns:1fr}.phones{grid-template-columns:1fr;justify-items:center}}
+@media (max-width:760px){.sidebar{display:none}.main{margin-left:0}.sistema-switch-button span,.profile-name{display:none}.content-area{padding:12px}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+  <symbol id="i-building" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1"/><path d="M9 7h2M13 7h2M9 11h2M13 11h2M9 15h2M13 15h2"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+  <symbol id="i-collapse" viewBox="0 0 24 24"><path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/></symbol>
+  <symbol id="i-in" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+  <symbol id="i-mobile" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2"/><path d="M11 18h2"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.8"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2L20 3M16 7l3 3M18.5 4.5l2 2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2zM12 10v5M12 18v.01"/></symbol>
+  <symbol id="i-userplus" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M19 8v6M16 11h6"/></symbol>
+  <symbol id="i-userminus" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 11h6"/></symbol>
+  <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></symbol>
+  <symbol id="i-okc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></symbol>
+  <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></symbol>
+</svg>
+
+<aside class="sidebar" aria-label="Menú principal">
+  <div class="sidebar-header">
+    <div><div class="wordmark">VEOLIA</div><p>Control</p></div>
+    <button type="button" class="sidebar-toggle" aria-label="Contraer menú"><svg class="ic" aria-hidden="true"><use href="#i-collapse"/></svg></button>
+  </div>
+  <nav class="sidebar-nav" aria-label="Control">
+    <button type="button" class="nav-item parent-active" aria-expanded="true"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg><span class="nav-label">Control</span><svg class="nav-arrow ic" aria-hidden="true"><use href="#i-down"/></svg></button>
+    <div class="submenu">
+      <a class="submenu-item" href="#"><span class="submenu-dot"></span>Panel</a>
+      <a class="submenu-item active" href="#logs" aria-current="page"><span class="submenu-dot"></span>Logs de Acceso</a>
+      <a class="submenu-item" href="#auditoria"><span class="submenu-dot"></span>Auditoría</a>
+      <a class="submenu-item" href="#superadmins"><span class="submenu-dot"></span>Superadministradores</a>
+      <a class="submenu-item" href="#"><span class="submenu-dot"></span>Módulo de Seguridad</a>
+      <a class="submenu-item" href="#"><span class="submenu-dot"></span>Llaves de API</a>
+    </div>
+  </nav>
+  <div class="sidebar-user"><span class="sidebar-user-avatar">A</span><div><span class="sidebar-user-name">admin.plataforma</span><span class="sidebar-user-status">Sesión activa</span></div></div>
+</aside>
+
+<div class="main">
+  <header class="top-bar">
+    <div><div class="top-bar-breadcrumb">Control</div><h1 class="top-bar-title">Logs de Acceso</h1></div>
+    <div class="top-bar-actions">
+      <button type="button" class="theme-toggle-button" id="tema" aria-label="Cambiar a modo oscuro" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg></button>
+      <button type="button" class="sistema-switch-button"><svg class="ic" aria-hidden="true"><use href="#i-building"/></svg><span>Control</span><svg class="chev ic" aria-hidden="true"><use href="#i-down"/></svg></button>
+      <button type="button" class="profile-button"><span class="profile-avatar">A</span><span class="profile-name">Admin</span><svg class="chev ic" aria-hidden="true"><use href="#i-down"/></svg></button>
+    </div>
+  </header>
+
+
+  <main class="content-area">
+    <p class="spec"><b>Logs de acceso</b> /logs-acceso · la tarjeta de filtros y las tarjetas KPI de arriba no cambian</p>
+    <section class="tcard cq" id="logs" aria-labelledby="h-logs" data-t="logs">
+      <div class="tbar">
+        <div class="tbar-l">
+          <h2 id="h-logs">Eventos de acceso</h2>
+          <span class="count"><b>1–10</b> de <b class="num">1.284</b></span>
+          <span class="chip">Desde 24/11/2026<button type="button" aria-label="Quitar filtro Desde"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></span>
+          <span class="chip">Hasta 01/12/2026<button type="button" aria-label="Quitar filtro Hasta"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></span>
+          <span class="legend" aria-hidden="true"><span><i class="r-ok"></i>Exitoso</span><span><i class="r-bad"></i>Fallido</span></span>
+        </div>
+        <div class="tbar-r">
+          <span class="kbd-hint">↑ ↓ cambia de fila · Enter abre el detalle</span>
+          <div class="seg" role="group" aria-label="Densidad de filas"><button type="button" aria-pressed="true" data-d="normal">Normal</button><button type="button" aria-pressed="false" data-d="compacta">Compacta</button></div>
+          <button type="button" class="btn-sec"><svg class="ic" aria-hidden="true"><use href="#i-dl"/></svg><span>Exportar CSV</span></button>
+        </div>
+      </div>
+      <div class="scroll-hint">Deslice para ver más columnas <svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg></div>
+      <div class="split"><div class="tw"><table class="t">
+        <caption class="sr">Eventos de acceso, página 1 de 129. Seleccione la fecha de una fila para ver su detalle.</caption>
+        <thead><tr><th>Fecha-hora</th><th>Evento</th><th>Resultado</th><th>Motivo</th><th>Usuario / correo</th><th>Sistema</th><th>IP</th></tr></thead>
+        <tbody></tbody></table></div><aside class="drawer" aria-label="Detalle del evento seleccionado" aria-live="polite"></aside></div>
+      <div class="pager" data-pager="129"></div>
+    </section>
+
+    <p class="spec"><b>Auditoría</b> /auditoria · valores largos se recortan en la fila y se comparan completos en el panel</p>
+    <section class="tcard cq" id="auditoria" aria-labelledby="h-aud" data-t="aud">
+      <div class="tbar">
+        <div class="tbar-l">
+          <h2 id="h-aud">Cambios registrados</h2>
+          <span class="count"><b>1–10</b> de <b class="num">642</b></span>
+          <span class="chip">Tipo: Todos</span>
+          <span class="legend" aria-hidden="true"><span><i class="r-bad"></i>Cambio de seguridad</span><span><i class="r-off"></i>Otros cambios</span></span>
+        </div>
+        <div class="tbar-r">
+          <div class="seg" role="group" aria-label="Densidad de filas"><button type="button" aria-pressed="true" data-d="normal">Normal</button><button type="button" aria-pressed="false" data-d="compacta">Compacta</button></div>
+          <button type="button" class="btn-sec"><svg class="ic" aria-hidden="true"><use href="#i-dl"/></svg><span>Exportar CSV</span></button>
+        </div>
+      </div>
+      <div class="scroll-hint">Deslice para ver más columnas <svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg></div>
+      <div class="split"><div class="tw"><table class="t">
+        <caption class="sr">Cambios de auditoría, página 1 de 65. Seleccione la fecha de una fila para comparar sus valores.</caption>
+        <thead><tr><th>Fecha-hora</th><th>Tipo de cambio</th><th>Realizado por</th><th>Usuario afectado</th><th>Qué cambió</th><th>Valor anterior</th><th>Valor nuevo</th></tr></thead>
+        <tbody></tbody></table></div><aside class="drawer" aria-label="Detalle del cambio seleccionado" aria-live="polite"></aside></div>
+      <div class="pager" data-pager="65"></div>
+    </section>
+
+    <p class="spec"><b>Superadministradores</b> /superadministradores · la fila mantiene acciones solo ícono; el panel las muestra con texto y explica por qué alguna no está disponible</p>
+    <section class="tcard cq" id="superadmins" aria-labelledby="h-usr" data-t="usr">
+      <div class="tbar">
+        <div class="tbar-l">
+          <h2 id="h-usr">Usuarios y perfil</h2>
+          <span class="count"><b>9</b> usuarios · <b>4</b> superadministradores</span>
+          <span class="legend" aria-hidden="true"><span><i class="r-ok"></i>Activo</span><span><i class="r-off"></i>Inactivo</span></span>
+        </div>
+        <div class="tbar-r">
+          <label class="field-inline">Nombre <input type="text" placeholder="Buscar"></label>
+          <label class="field-inline">Correo <input type="text" placeholder="Buscar"></label>
+          <div class="seg" role="group" aria-label="Densidad de filas"><button type="button" aria-pressed="true" data-d="normal">Normal</button><button type="button" aria-pressed="false" data-d="compacta">Compacta</button></div>
+        </div>
+      </div>
+      <div class="scroll-hint">Deslice para ver más columnas <svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg></div>
+      <div class="split"><div class="tw"><table class="t">
+        <caption class="sr">Usuarios con su perfil de superadministrador y doble factor. Seleccione el nombre para ver las acciones de la cuenta.</caption>
+        <thead><tr><th>Nombre</th><th>Correo</th><th>Estado</th><th>Superadministrador</th><th>Doble factor</th><th>Acciones</th></tr></thead>
+        <tbody></tbody></table></div><aside class="drawer" aria-label="Cuenta seleccionada" aria-live="polite"></aside></div>
+      <div class="pager"><span>1–9 de 9</span><div class="pages"><button type="button" disabled aria-label="Página anterior"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg></button><button type="button" aria-current="page">1</button><button type="button" disabled aria-label="Página siguiente"><svg class="ic" aria-hidden="true"><use href="#i-right"/></svg></button></div></div>
+    </section>
+
+    <p class="spec"><b>Estados</b> cargando · sin resultados · error (mismos textos del componente actual)</p>
+    <div class="states">
+      <section class="tcard" aria-labelledby="h-s1" aria-busy="true">
+        <div class="tbar"><h2 id="h-s1">Eventos de acceso</h2></div>
+        <div class="loading-cap" role="status"><span class="spin" aria-hidden="true"></span>Cargando logs de acceso…</div>
+        <div class="sk"><span class="skel"></span><span class="skel" style="width:70%"></span><span class="skel"></span></div>
+        <div class="sk"><span class="skel"></span><span class="skel" style="width:55%"></span><span class="skel"></span></div>
+        <div class="sk"><span class="skel"></span><span class="skel" style="width:80%"></span><span class="skel"></span></div>
+        <div class="sk"><span class="skel"></span><span class="skel" style="width:60%"></span><span class="skel"></span></div>
+        <div class="sk"><span class="skel"></span><span class="skel" style="width:65%"></span><span class="skel"></span></div>
+        <div class="sk"><span class="skel"></span><span class="skel" style="width:50%"></span><span class="skel"></span></div>
+      </section>
+      <section class="tcard" aria-labelledby="h-s2">
+        <div class="tbar"><h2 id="h-s2">Eventos de acceso</h2><span class="count"><b>0</b> resultados</span></div>
+        <div class="state">
+          <span class="ic-lg"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></span>
+          <b>No hay registros para el filtro seleccionado.</b>
+          <div class="chips"><span class="chip">Usuario: j.perez<button type="button" aria-label="Quitar filtro Usuario"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></span><span class="chip">Resultado: Exitoso<button type="button" aria-label="Quitar filtro Resultado"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></span></div>
+          <button type="button" class="btn-sec"><svg class="ic" aria-hidden="true"><use href="#i-filter"/></svg>Limpiar filtros</button>
+        </div>
+      </section>
+      <section class="tcard" aria-labelledby="h-s3">
+        <div class="tbar"><h2 id="h-s3">Eventos de acceso</h2></div>
+        <div class="state err" role="alert">
+          <span class="ic-lg"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg></span>
+          <b>No se pudieron cargar los logs de acceso</b>
+          <span>El registro es de solo lectura: no se modificó nada. Se conservan sus filtros.</span>
+          <button type="button" class="btn-sec"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Reintentar</button>
+        </div>
+      </section>
+    </div>
+
+    <p class="spec"><b>Pantalla angosta</b> 360 px · columnas completas con scroll horizontal y fecha fija a la izquierda; el panel de detalle baja debajo de la tabla</p>
+    <div class="phones">
+      <div class="phone"><p class="phone-cap">Logs de acceso · fila seleccionada</p>
+        <section class="tcard cq" aria-label="Logs de acceso, vista angosta" data-t="logs" data-n="4" data-sel="1"><div class="tbar"><div class="tbar-l"><h2>Eventos de acceso</h2><span class="count"><b>1–10</b> de <b>1.284</b></span></div><div class="tbar-r"><div class="seg" role="group" aria-label="Densidad de filas"><button type="button" aria-pressed="true" data-d="normal">Normal</button><button type="button" aria-pressed="false" data-d="compacta">Compacta</button></div><button type="button" class="btn-sec" aria-label="Exportar CSV"><svg class="ic" aria-hidden="true"><use href="#i-dl"/></svg><span>Exportar CSV</span></button></div></div>
+          <div class="scroll-hint">Deslice para ver más columnas <svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg></div>
+          <div class="split"><div class="tw"><table class="t"><thead><tr><th>Fecha-hora</th><th>Evento</th><th>Resultado</th><th>Motivo</th><th>Usuario / correo</th><th>Sistema</th><th>IP</th></tr></thead><tbody></tbody></table></div><aside class="drawer" aria-label="Detalle del evento seleccionado"></aside></div>
+          <div class="pager" data-pager="129"></div></section></div>
+      <div class="phone"><p class="phone-cap">Auditoría · sin selección</p>
+        <section class="tcard cq" aria-label="Auditoría, vista angosta" data-t="aud" data-n="5" data-sel="-1"><div class="tbar"><div class="tbar-l"><h2>Cambios registrados</h2><span class="count"><b>1–10</b> de <b>642</b></span></div></div>
+          <div class="scroll-hint">Deslice para ver más columnas <svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg></div>
+          <div class="split closed"><div class="tw"><table class="t"><thead><tr><th>Fecha-hora</th><th>Tipo de cambio</th><th>Realizado por</th><th>Usuario afectado</th><th>Qué cambió</th><th>Valor anterior</th><th>Valor nuevo</th></tr></thead><tbody></tbody></table></div><aside class="drawer" aria-label="Detalle del cambio seleccionado"></aside></div>
+          <div class="pager" data-pager="65"></div></section></div>
+      <div class="phone"><p class="phone-cap">Superadministradores · cuenta seleccionada</p>
+        <section class="tcard cq" aria-label="Superadministradores, vista angosta" data-t="usr" data-n="3" data-sel="1"><div class="tbar"><div class="tbar-l"><h2>Usuarios y perfil</h2><span class="count"><b>9</b> usuarios</span></div></div>
+          <div class="scroll-hint">Deslice para ver más columnas <svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg></div>
+          <div class="split"><div class="tw"><table class="t"><thead><tr><th>Nombre</th><th>Correo</th><th>Estado</th><th>Superadministrador</th><th>Doble factor</th><th>Acciones</th></tr></thead><tbody></tbody></table></div><aside class="drawer" aria-label="Cuenta seleccionada"></aside></div></section></div>
+    </div>
+  </main>
+</div>
+
+<script>
+/* ---- Datos de ejemplo (formas reales: LogAccesoFila, fila de auditoría, UsuarioPerfil) ---- */
+const AHORA=new Date(2026,11,1,9,46,0);
+const SESION='admin.plataforma@veolia.com.co';
+const UA={w11c:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',w11e:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0',lnx:'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0',ios:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',mac:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'};
+const LOGS=[
+ {id:48213,f:'2026-12-01T09:42:18',ev:'LOGIN',res:'EXITOSO',mot:null,correo:'laura.gomez@veolia.com.co',sa:false,sis:'VEO-REGULATOR',ip:'10.20.4.17',ua:UA.w11c},
+ {id:48212,f:'2026-12-01T09:41:55',ev:'SEGUNDO_FACTOR',res:'FALLIDO',mot:'Segundo factor inválido',correo:'admin.plataforma@veolia.com.co',sa:true,sis:'Control',ip:'10.20.4.31',ua:UA.w11e},
+ {id:48211,f:'2026-12-01T09:38:02',ev:'LOGIN',res:'FALLIDO',mot:'Usuario inexistente',correo:'j.perez@veolia.com',sa:false,sis:null,ip:'190.85.112.44',ua:UA.lnx},
+ {id:48210,f:'2026-12-01T09:37:40',ev:'LOGIN',res:'FALLIDO',mot:'Usuario inexistente',correo:'j.perez@veolia.com',sa:false,sis:null,ip:'190.85.112.44',ua:UA.lnx},
+ {id:48209,f:'2026-12-01T09:37:21',ev:'LOGIN',res:'FALLIDO',mot:'Usuario inexistente',correo:'j.perez@veolia.com',sa:false,sis:null,ip:'190.85.112.44',ua:UA.lnx},
+ {id:48208,f:'2026-12-01T09:30:11',ev:'LOGOUT',res:'EXITOSO',mot:null,correo:'andres.restrepo@veolia.com.co',sa:false,sis:'RELIQUIDACIONES',ip:'10.20.8.112',ua:UA.w11c},
+ {id:48207,f:'2026-12-01T09:12:47',ev:'BLOQUEO_SEGUNDO_FACTOR',res:'FALLIDO',mot:'Segundo factor bloqueado por intentos',correo:'carlos.mejia@veolia.com.co',sa:false,sis:'SUI 853',ip:'181.49.203.7',ua:UA.ios},
+ {id:48206,f:'2026-11-30T18:05:44',ev:'CODIGO_RECUPERACION',res:'EXITOSO',mot:null,correo:'diana.rojas@veolia.com.co',sa:true,sis:'Control',ip:'172.16.40.9',ua:UA.mac},
+ {id:48205,f:'2026-11-30T17:52:30',ev:'LOGIN',res:'FALLIDO',mot:'Sistema no asignado',correo:'operador.sui@veolia.test',sa:false,sis:'RELIQUIDACIONES',ip:'10.20.4.58',ua:UA.w11c},
+ {id:48204,f:'2026-11-30T17:31:16',ev:'LOGIN',res:'EXITOSO',mot:null,correo:'superadmin.pruebas@veolia.test',sa:true,sis:'Control',ip:'10.20.4.99',ua:UA.w11e}
+];
+const AUD=[
+ {id:9120,f:'2026-12-01T09:15:32',tipo:'ASIGNACION_MENUS',et:'Asignación de menús',actor:'diana.rojas@veolia.com.co',obj:'carlos.mejia@veolia.com.co',campo:'Menús · VEO-REGULATOR',antes:'Suministros, Cargue de Información',despues:'Suministros, Cargue de Información, Reversiones, Informes Gerencia',lista:true},
+ {id:9119,f:'2026-12-01T09:02:10',tipo:'SEGUNDO_FACTOR_DESHABILITADO',et:'Doble factor retirado por el superadministrador',actor:'admin.plataforma@veolia.com.co',obj:'operador.sui@veolia.test',campo:'Doble factor exigido',antes:'Sí',despues:'No'},
+ {id:9118,f:'2026-12-01T08:50:47',tipo:'ROL_ASIGNADO',et:'Rol asignado al usuario',actor:'diana.rojas@veolia.com.co',obj:'laura.gomez@veolia.com.co',campo:'Rol',antes:'',despues:'Analistas tarifarios'},
+ {id:9117,f:'2026-12-01T08:20:05',tipo:'CLAVE_RESTABLECIDA',et:'Contraseña restablecida por el administrador',actor:'admin.plataforma@veolia.com.co',obj:'andres.restrepo@veolia.com.co',campo:'Contraseña',antes:null,despues:null},
+ {id:9116,f:'2026-11-30T17:44:19',tipo:'SUPERADMIN_OTORGADO',et:'Perfil superadministrador otorgado',actor:'admin.plataforma@veolia.com.co',obj:'superadmin.pruebas@veolia.test',campo:'Superadministrador',antes:'No',despues:'Sí'},
+ {id:9115,f:'2026-11-30T16:10:52',tipo:'POLITICA_CLAVE',et:'Política de contraseñas',actor:'diana.rojas@veolia.com.co',obj:null,campo:'Longitud mínima',antes:'8',despues:'12'},
+ {id:9114,f:'2026-11-30T15:03:27',tipo:'USUARIO_DESACTIVADO',et:'Usuario desactivado',actor:'diana.rojas@veolia.com.co',obj:'juan.ortiz@veolia.com.co',campo:'Activo',antes:'Sí',despues:'No'},
+ {id:9113,f:'2026-11-30T11:26:08',tipo:'ASIGNACION_APS',et:'Asignación de APS',actor:'admin.plataforma@veolia.com.co',obj:'laura.gomez@veolia.com.co',campo:'APS',antes:'1101, 1102',despues:'1101',lista:true},
+ {id:9112,f:'2026-11-30T10:02:44',tipo:'ROL_EDITADO',et:'Rol editado',actor:'diana.rojas@veolia.com.co',obj:null,campo:'Rol 7 (Analistas): Nombre',antes:'Analistas',despues:'Analistas tarifarios'},
+ {id:9111,f:'2026-11-30T09:15:00',tipo:'SEGUNDO_FACTOR_HABILITADO',et:'Doble factor exigido por el superadministrador',actor:'admin.plataforma@veolia.com.co',obj:'carlos.mejia@veolia.com.co',campo:'Doble factor exigido',antes:'No',despues:'Sí'}
+];
+const USR=[
+ {n:'Admin',a:'Plataforma',c:'admin.plataforma@veolia.com.co',act:true,sa:true,df:true,sf:'ACTIVO',desde:'12/09/2026'},
+ {n:'Diana',a:'Rojas',c:'diana.rojas@veolia.com.co',act:true,sa:true,df:true,sf:'ACTIVO',desde:'03/10/2026'},
+ {n:'Superadmin',a:'Pruebas',c:'superadmin.pruebas@veolia.test',act:true,sa:true,df:true,sf:'PENDIENTE'},
+ {n:'Paula',a:'Cárdenas',c:'paula.cardenas@veolia.com.co',act:false,sa:true,df:true,sf:'ACTIVO',desde:'21/08/2026'},
+ {n:'Carlos',a:'Mejía',c:'carlos.mejia@veolia.com.co',act:true,sa:false,df:true,sf:'ACTIVO',desde:'30/11/2026'},
+ {n:'Laura',a:'Gómez',c:'laura.gomez@veolia.com.co',act:true,sa:false,df:false,sf:'SIN_ENROLAR'},
+ {n:'Andrés',a:'Restrepo',c:'andres.restrepo@veolia.com.co',act:true,sa:false,df:false,sf:'SIN_ENROLAR'},
+ {n:'Operador',a:'SUI',c:'operador.sui@veolia.test',act:true,sa:false,df:false,sf:'SIN_ENROLAR'},
+ {n:'Juan',a:'Ortiz',c:'juan.ortiz@veolia.com.co',act:false,sa:false,df:false,sf:'SIN_ENROLAR'}
+];
+const EVL={LOGIN:'Inicio de sesión',LOGOUT:'Cierre de sesión',SEGUNDO_FACTOR:'Código de doble factor',BLOQUEO_SEGUNDO_FACTOR:'Bloqueo por códigos fallidos',CODIGO_RECUPERACION:'Código de recuperación usado'};
+const EVI={LOGIN:'in',LOGOUT:'out',SEGUNDO_FACTOR:'mobile',BLOQUEO_SEGUNDO_FACTOR:'lock',CODIGO_RECUPERACION:'key'};
+const TIPI={ASIGNACION_MENUS:'list',ASIGNACION_APS:'list',ROL_ASIGNADO:'users',ROL_EDITADO:'edit',SEGUNDO_FACTOR_DESHABILITADO:'mobile',SEGUNDO_FACTOR_HABILITADO:'mobile',CLAVE_RESTABLECIDA:'key',SUPERADMIN_OTORGADO:'shield',POLITICA_CLAVE:'sliders',USUARIO_DESACTIVADO:'ban'};
+const SEG=new Set(['SEGUNDO_FACTOR_DESHABILITADO','SEGUNDO_FACTOR_HABILITADO','CLAVE_RESTABLECIDA','SUPERADMIN_OTORGADO','POLITICA_CLAVE']);
+
+/* ---- Utilidades ---- */
+const ico=(n,c='')=>`<svg class="ic ${c}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const ini=c=>{if(!c)return'?';const p=c.split('@')[0].split(/[._-]/).filter(Boolean);return((p[0]||'?')[0]+((p[1]||'')[0]||'')).toUpperCase();};
+const usr=c=>c?c.split('@')[0]:'—';
+const fd=s=>{const[d,t]=s.split('T');const[y,m,dd]=d.split('-');return{dia:`${dd}/${m}/${y}`,hora:t};};
+const rel=s=>{const d=new Date(s);const m=Math.round((AHORA-d)/60000);if(m<60)return`hace ${m} min`;if(d.getDate()===AHORA.getDate())return`hace ${Math.floor(m/60)} h`;return'ayer';};
+const av=(c,sa)=>`<span class="av${sa?' sa':''}${c?'':' none'}" aria-hidden="true">${ini(c)}</span>`;
+const badge=`<span class="badge-sa">${ico('shield')}Superadmin</span>`;
+const chipRes=r=>r==='EXITOSO'?`<span class="st ok">${ico('check')}Exitoso</span>`:`<span class="st bad">${ico('x')}Fallido</span>`;
+const lst=s=>s?s.split(',').map(x=>x.trim()).filter(Boolean):[];
+function diff(r,full){
+  if(r.antes===null&&r.despues===null)return`<span class="na">No se registra el valor (las contraseñas nunca se guardan)</span>`;
+  if(r.lista){const a=lst(r.antes),b=lst(r.despues);const add=b.filter(x=>!a.includes(x)),rem=a.filter(x=>!b.includes(x));
+    return`<span class="lst">${add.map(x=>`<span class="d-add">+ ${x}</span>`).join('')}${rem.map(x=>`<span class="d-rem">− ${x}</span>`).join('')}</span>`;}
+  const o=r.antes===''?'<span class="val old">Sin valor</span>':`<span class="val old" title="${r.antes}">${r.antes}</span>`;
+  return`<span class="diff">${o}${ico('arrow')}<span class="val new" title="${r.despues}">${r.despues}</span></span>`;
+}
+
+/* ---- Dirección 03 ---- */
+const SFL=u=>u.sf==='ACTIVO'?`Activo desde ${u.desde}`:u.sf==='PENDIENTE'?'Pendiente':'Sin activar';
+const res=r=>r==='EXITOSO'?`<span class="res ok">${ico('check')}Exitoso</span>`:`<span class="res bad">${ico('x')}Fallido</span>`;
+const fh=s=>{const f=fd(s);return`${f.dia} ${f.hora}`;};
+const close=`<button type="button" class="btn-icon dr-x" aria-label="Cerrar detalle">${ico('x')}</button>`;
+const T={
+ logs:{rows:LOGS,
+  cls:r=>r.res==='EXITOSO'?'ok':'bad',
+  row:r=>`<td><button type="button" class="rowbtn num">${fh(r.f)}</button></td><td><span class="ev">${ico(EVI[r.ev])}${EVL[r.ev]}</span></td><td>${res(r.res)}</td><td>${r.mot||'<span class="na">—</span>'}</td><td><span class="cell-u">${r.correo}${r.sa?`<span class="badge-sa xs">${ico('shield')}Superadmin</span>`:''}</span></td><td>${r.sis||'<span class="na">—</span>'}</td><td class="num">${r.ip}</td>`,
+  det:r=>`<div class="dr-h ${r.res==='EXITOSO'?'ok':'bad'}"><div><h3>${EVL[r.ev]} · ${r.res==='EXITOSO'?'Exitoso':'Fallido'}</h3><p class="num">${fh(r.f)} · ${rel(r.f)}</p></div>${close}</div>
+   <div class="dr-b"><dl class="kv"><dt>Resultado</dt><dd>${res(r.res)}</dd><dt>Motivo</dt><dd>${r.mot||'—'}</dd><dt>Usuario</dt><dd>${r.correo}${r.sa?' · Superadmin':''}</dd><dt>Sistema</dt><dd>${r.sis||'Sin sistema (usuario inexistente)'}</dd><dt>IP</dt><dd class="num">${r.ip}</dd><dt>ID de registro</dt><dd class="num">${r.id}</dd></dl>
+   <div><p class="dr-sec">Navegador (user agent)</p><p class="ua">${r.ua}</p></div>
+   <div class="dr-acc"><button type="button" class="btn-sec">${ico('filter')}Ver solo eventos de ${usr(r.correo)}</button></div></div>`},
+ aud:{rows:AUD,
+  cls:r=>SEG.has(r.tipo)?'sec':'off',
+  row:r=>`<td><button type="button" class="rowbtn num">${fh(r.f)}</button></td><td><span class="ev">${ico(TIPI[r.tipo],SEG.has(r.tipo)?'sec':'')}${r.et}</span></td><td><span class="trunc" title="${r.actor}">${r.actor}</span></td><td>${r.obj?`<span class="trunc" title="${r.obj}">${r.obj}</span>`:'<span class="na">—</span>'}</td><td><span class="trunc" title="${r.campo}">${r.campo}</span></td><td>${r.antes===null?'<span class="na">No se registra</span>':`<span class="trunc" title="${r.antes||'Sin valor'}">${r.antes||'<span class="na">Sin valor</span>'}</span>`}</td><td>${r.despues===null?'<span class="na">No se registra</span>':`<span class="trunc" title="${r.despues}"><b>${r.despues}</b></span>`}</td>`,
+  det:r=>{let cmp;
+   if(r.antes===null&&r.despues===null)cmp=`<p class="ua">Las contraseñas nunca se registran: este cambio guarda solo quién lo hizo, a quién y cuándo.</p>`;
+   else{const a=r.lista?lst(r.antes):[r.antes||'Sin valor'],b=r.lista?lst(r.despues):[r.despues];
+    cmp=`<div class="cmp"><div><h4>Valor anterior</h4><ul>${a.map(x=>`<li class="${r.lista&&!b.includes(x)?'rem':''}">${x}</li>`).join('')}</ul></div><div><h4>Valor nuevo</h4><ul>${b.map(x=>`<li class="${r.lista&&!a.includes(x)?'add':''}">${x}</li>`).join('')}</ul></div></div>`;}
+   return`<div class="dr-h ${SEG.has(r.tipo)?'sec':'off'}"><div><h3>${r.et}</h3><p class="num">${fh(r.f)} · ${rel(r.f)}${SEG.has(r.tipo)?' · cambio de seguridad':''}</p></div>${close}</div>
+   <div class="dr-b"><dl class="kv"><dt>Realizado por</dt><dd>${r.actor}</dd><dt>Usuario afectado</dt><dd>${r.obj||'Sin usuario (cambio general)'}</dd><dt>Qué cambió</dt><dd>${r.campo}</dd><dt>ID de registro</dt><dd class="num">${r.id}</dd></dl>
+   <div><p class="dr-sec">Comparación</p>${cmp}</div>
+   <div class="dr-acc"><button type="button" class="btn-sec">${ico('filter')}Ver cambios hechos por ${usr(r.actor)}</button></div></div>`;}},
+ usr:{rows:USR,
+  cls:u=>u.act?'ok':'off',
+  row:u=>{const yo=u.c===SESION,nom=`${u.n} ${u.a}`;
+   const b=(icon,cls,label,motivo)=>`<button type="button" class="btn-icon ${cls}" ${motivo?`disabled title="${label} (no disponible: ${motivo})" aria-label="${label} (no disponible: ${motivo})"`:`title="${label}" aria-label="${label} de ${nom}"`}>${ico(icon)}</button>`;
+   let acc=u.sa?b('userminus','danger','Retirar perfil'):b('userplus','ok','Otorgar perfil',u.act?null:'Solo se otorga a usuarios activos');
+   acc+=b(u.df?'unlock':'lock',u.df?'danger':'ok',u.df?'Desactivar doble factor':'Activar doble factor',yo?'No puede cambiar su propio doble factor':null);
+   if(u.sa)acc+=b('mobile','','Restablecer doble factor',yo?'No puede restablecer su propio doble factor':u.sf==='SIN_ENROLAR'?'No tiene doble factor activo':null);
+   if(u.sa&&!yo){acc+=b('key','','Restablecer contraseña');acc+=u.act?b('ban','danger','Desactivar'):b('okc','ok','Reactivar');}
+   return`<td><button type="button" class="rowbtn">${nom}</button>${yo?' <span class="badge-tu">Tú</span>':''}</td><td>${u.c}</td><td>${u.act?`<span class="res ok">${ico('check')}Activo</span>`:`<span class="res off">${ico('minus')}Inactivo</span>`}</td><td>${u.sa?`<span class="badge-sa xs">${ico('shield')}Sí</span>`:'<span class="na">No</span>'}</td><td>${u.df?'<b>Exigido</b>':'No exigido'} <span class="na">· ${SFL(u)}</span></td><td><span class="acc">${acc}</span></td>`;},
+  det:u=>{const yo=u.c===SESION,nom=`${u.n} ${u.a}`;
+   const a=(icon,label,cls,motivo)=>`<button type="button" class="btn-sec ${cls}"${motivo?' disabled':''}>${ico(icon)}${label}</button>${motivo?`<p class="why">${motivo}</p>`:''}`;
+   let acc=u.sa?a('userminus','Retirar perfil de superadministrador','danger'):a('userplus','Otorgar perfil de superadministrador','',u.act?null:'Solo se otorga a usuarios activos.');
+   acc+=a(u.df?'unlock':'lock',u.df?'Desactivar doble factor':'Activar doble factor',u.df?'danger':'',yo?'No puede cambiar su propio doble factor: pídaselo a otro superadministrador.':null);
+   if(u.sa)acc+=a('mobile','Restablecer doble factor','',yo?'No puede restablecer su propio doble factor: pídaselo a otro superadministrador.':u.sf==='SIN_ENROLAR'?'La cuenta no tiene doble factor activo.':null);
+   if(u.sa&&!yo){acc+=a('key','Restablecer contraseña','');acc+=u.act?a('ban','Desactivar cuenta','danger'):a('okc','Reactivar cuenta','');}
+   return`<div class="dr-h ${u.act?'ok':'off'}"><div><h3>${nom}${yo?' (Tú)':''}</h3><p>${u.c}</p></div>${close}</div>
+   <div class="dr-b"><dl class="kv"><dt>Estado</dt><dd>${u.act?'Activo':'Inactivo'}</dd><dt>Superadministrador</dt><dd>${u.sa?'Sí':'No'}</dd><dt>Doble factor</dt><dd>${u.df?'Exigido':'No exigido'} · ${SFL(u)}</dd></dl>
+   <div><p class="dr-sec">Acciones de la cuenta</p><div class="dr-acc">${acc}</div></div></div>`;}}
+};
+function pintar(card){
+  const t=T[card.dataset.t],n=+card.dataset.n||99,rows=t.rows.slice(0,n),tb=card.querySelector('tbody'),dr=card.querySelector('.drawer'),sp=card.querySelector('.split');
+  let sel=card.dataset.sel===undefined?(card.dataset.t==='aud'?0:1):+card.dataset.sel;
+  tb.innerHTML=rows.map((r,i)=>`<tr class="row ${t.cls(r)}" data-i="${i}">${t.row(r)}</tr>`).join('');
+  const ver=i=>{sel=i;tb.querySelectorAll('tr').forEach(tr=>{const on=+tr.dataset.i===i;tr.classList.toggle('sel',on);tr.querySelector('.rowbtn').setAttribute('aria-pressed',on);});
+    sp.classList.toggle('closed',i<0);dr.innerHTML=i<0?'':t.det(rows[i]);sp.style.minHeight=i<0||getComputedStyle(dr).position!=='absolute'?'':dr.scrollHeight+'px';};
+  ver(sel);
+  tb.addEventListener('click',ev=>{if(ev.target.closest('.acc'))return;const tr=ev.target.closest('tr.row');if(tr)ver(+tr.dataset.i);});
+  tb.addEventListener('keydown',ev=>{const tr=ev.target.closest('tr.row'),k=ev.code;if(!tr||(k!=='ArrowDown'&&k!=='ArrowUp'))return;ev.preventDefault();
+    const j=Math.max(0,Math.min(rows.length-1,+tr.dataset.i+(k==='ArrowDown'?1:-1)));ver(j);tb.querySelector(`tr[data-i="${j}"] .rowbtn`).focus();});
+  dr.addEventListener('click',ev=>{if(ev.target.closest('.dr-x')){const i=sel;ver(-1);const b=tb.querySelector(`tr[data-i="${i}"] .rowbtn`);b&&b.focus();}});
+  card.querySelectorAll('.seg [data-d]').forEach(b=>b.addEventListener('click',()=>{card.classList.toggle('compact',b.dataset.d==='compacta');card.querySelectorAll('.seg [data-d]').forEach(x=>x.setAttribute('aria-pressed',x===b));}));
+}
+document.querySelectorAll('[data-t]').forEach(pintar);
+document.querySelectorAll('[data-pager]').forEach(el=>{const t=el.dataset.pager;
+  el.innerHTML=`<span>Página 1 de ${t}</span><div class="pages"><button type="button" disabled aria-label="Página anterior">${ico('left')}</button><button type="button" aria-current="page">1</button><button type="button" class="pg-mid">2</button><button type="button" class="pg-mid">3</button><span class="pg-mid">…</span><button type="button">${t}</button><button type="button" aria-label="Página siguiente">${ico('right')}</button></div>`;});
+document.getElementById('tema').addEventListener('click',ev=>{const on=document.documentElement.classList.toggle('app-dark');ev.currentTarget.setAttribute('aria-pressed',on);ev.currentTarget.setAttribute('aria-label',on?'Cambiar a modo claro':'Cambiar a modo oscuro');});
+</script>
+</body>
+</html>

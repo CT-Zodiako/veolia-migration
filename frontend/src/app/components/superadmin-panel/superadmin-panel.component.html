@@ -238,13 +238,14 @@
       </div>
     </section>
 
+    <!-- Tabs: icon + label like the bitácora screens; the area keeps a viewport of height so switching never jumps up. -->
     <p-tabs class="panel-tabs" [value]="tab()" (valueChange)="irATab($event)">
       <p-tablist>
-        <p-tab value="uso">Uso por día</p-tab>
-        <p-tab value="sistemas">Sistemas</p-tab>
-        <p-tab value="usuarios">Usuarios</p-tab>
-        <p-tab value="accesos">Lista de accesos<span class="cnt">{{ fmt(act?.totalAccesos) }}</span></p-tab>
-        <p-tab value="cambios">Cambios auditados<span class="cnt">{{ fmt(act?.totalCambios) }}</span></p-tab>
+        <p-tab value="uso"><i class="pi pi-calendar" aria-hidden="true"></i>Uso por día</p-tab>
+        <p-tab value="sistemas"><i class="pi pi-server" aria-hidden="true"></i>Sistemas</p-tab>
+        <p-tab value="usuarios"><i class="pi pi-users" aria-hidden="true"></i>Usuarios</p-tab>
+        <p-tab value="accesos"><i class="pi pi-sign-in" aria-hidden="true"></i>Lista de accesos <span class="cnt">{{ fmt(act?.totalAccesos) }}</span></p-tab>
+        <p-tab value="cambios"><i class="pi pi-history" aria-hidden="true"></i>Cambios auditados <span class="cnt">{{ fmt(act?.totalCambios) }}</span></p-tab>
       </p-tablist>
       <p-tabpanels>
         <!-- Uso por día -->
@@ -307,9 +308,10 @@
           }
         </p-tabpanel>
 
-        <!-- Sistemas -->
+        <!-- Sistemas: one row per system (icon, share bar, counts, logins per hour) instead of a table -->
         <p-tabpanel value="sistemas">
           @if (tab() === 'sistemas') {
+            @let sis = sistemas();
             <section class="card-section" aria-labelledby="t-sis">
               <div class="card-head">
                 <div>
@@ -320,63 +322,63 @@
                   <button type="button" class="btn-sec" (click)="cambiarSistema(null)">Ver todos los sistemas</button>
                 }
               </div>
-              <p-table [value]="sistemas()?.sistemas ?? []" [tableStyle]="{ 'min-width': '100%' }" styleClass="tabla-panel">
-                <ng-template pTemplate="header">
-                  <tr>
-                    <th>Sistema</th>
-                    <th>Ingresos y participación</th>
-                    <th class="text-right">Usuarios únicos</th>
-                    <th class="text-right">Fallidos</th>
-                    <th>Ingresos por hora</th>
-                  </tr>
-                </ng-template>
-                <ng-template pTemplate="body" let-s>
+              <ul class="sis-lista">
+                @for (s of sis?.sistemas ?? []; track s.idSistema ?? s.nombre) {
                   @let sel = consulta().sistema === s.idSistema;
-                  <tr [class.sel]="sel" [class.faded]="consulta().sistema !== null && !sel">
-                    <td>
-                      <button type="button" class="sis-btn" [attr.aria-pressed]="sel" [disabled]="s.idSistema === null"
-                        [title]="sel ? 'Ver todos los sistemas' : 'Ver solo ' + s.nombre" (click)="elegirSistemaTabla(s)">{{ s.nombre }}</button>
-                    </td>
-                    <td>
-                      <div class="share"><b>{{ fmt(s.ingresos) }}</b><span class="tr"><span [style.width.%]="(s.ingresos / maxSistema()) * 100"></span></span><span class="pct">{{ s.participacionPct }} %</span></div>
-                      @if (s.variacionPct !== null) {
-                        <div class="kpi-sub">{{ s.variacionPct >= 0 ? '+' : '−' }}{{ s.variacionPct < 0 ? -s.variacionPct : s.variacionPct }} % vs. el período anterior</div>
-                      }
-                    </td>
-                    <td class="text-right">{{ fmt(s.usuariosUnicos) }}</td>
-                    <td class="text-right">{{ fmt(s.fallidos) }}</td>
-                    <td><span class="spark" aria-hidden="true">@for (h of chispa(s); track $index) {<i [style.height.%]="h"></i>}</span></td>
-                  </tr>
-                </ng-template>
-                <ng-template pTemplate="emptymessage">
-                  <tr><td colspan="5"><div class="empty"><b>Sin sistemas</b>No hay sistemas activos para mostrar.</div></td></tr>
-                </ng-template>
-              </p-table>
-            </section>
-
-            <section class="card-section" aria-labelledby="t-feed">
-              <div class="card-head">
-                <div><h2 id="t-feed">Últimos eventos</h2><p class="meta">Del período consultado, más recientes primero</p></div>
-                <button type="button" class="btn-sec" (click)="irATab('accesos')">Ver la lista completa</button>
-              </div>
-              <ol class="feed">
-                @for (e of ultimosEventos()?.eventos ?? []; track e.id) {
-                  <li>
-                    <time [attr.datetime]="e.fecha">{{ fechaCorta(e.fecha) }}</time>
-                    <span class="who">{{ e.correo }}@if (e.superAdmin) {<span class="badge">Superadmin</span>}</span>
-                    <span class="why">
-                      @if (e.resultado === 'FALLIDO') { <span class="tag t-bad">Fallido</span> {{ e.motivoEtiqueta }} }
-                      @else { <span class="tag" [class.t-in]="e.tipo === 'LOGIN'" [class.t-out]="e.tipo !== 'LOGIN'"><i></i>{{ e.tipoEtiqueta }}</span> }
-                      · {{ e.sistemaNombre ?? 'Sin sistema' }}@if (e.ip) { · IP {{ e.ip }}}
+                  <li class="sis-fila" [class.sel]="sel" [class.faded]="consulta().sistema !== null && !sel">
+                    <button type="button" class="sis-btn" [attr.aria-pressed]="sel" [disabled]="s.idSistema === null"
+                      [title]="sel ? 'Ver todos los sistemas' : 'Ver solo ' + s.nombre" (click)="elegirSistemaTabla(s)">
+                      <span class="sis-ic" aria-hidden="true"><i class="pi pi-server"></i></span>
+                      <span class="grow">
+                        <span class="name">{{ s.nombre }}</span>
+                        <span class="meta">{{ s.participacionPct }} % de los ingresos@if (s.variacionPct !== null) { · {{ s.variacionPct >= 0 ? '+' : '−' }}{{ s.variacionPct < 0 ? -s.variacionPct : s.variacionPct }} % vs. el período anterior}</span>
+                        <span class="meter" aria-hidden="true"><span [style.width.%]="(s.ingresos / maxSistema()) * 100"></span></span>
+                      </span>
+                    </button>
+                    <span class="sis-datos">
+                      <span class="dato"><b>{{ fmt(s.ingresos) }}</b> {{ s.ingresos === 1 ? 'ingreso' : 'ingresos' }}</span>
+                      <span class="dato"><b>{{ fmt(s.usuariosUnicos) }}</b> {{ s.usuariosUnicos === 1 ? 'usuario único' : 'usuarios únicos' }}</span>
+                      <span class="dato" [class.peligro]="s.fallidos > 0"><b>{{ fmt(s.fallidos) }}</b> {{ s.fallidos === 1 ? 'fallido' : 'fallidos' }}</span>
                     </span>
+                    <span class="spark" title="Ingresos por hora" aria-hidden="true">@for (h of chispa(s); track $index) {<i [style.height.%]="h"></i>}</span>
                   </li>
                 } @empty {
-                  @if (ultimosEventos()) {
-                    <li class="empty"><div class="empty"><b>No hay eventos en este período</b>Pruebe con otro rango de fechas.
-                      @if (filtrosActivos()) { <br /><button type="button" class="btn-sec" (click)="quitarFiltros()">Quitar filtros</button> }</div></li>
+                  @if (sis) {
+                    <li><div class="empty"><b>Sin sistemas</b>No hay sistemas activos para mostrar.</div></li>
                   }
                 }
-              </ol>
+              </ul>
+            </section>
+
+            <section class="card-section bitacora" aria-labelledby="t-feed">
+              <div class="bitacora-barra">
+                <h2 id="t-feed">Últimos eventos</h2>
+                <span class="count">Del período consultado, más recientes primero</span>
+                <span class="barra-fin"><button type="button" class="btn-sec" (click)="irATab('accesos')">Ver la lista completa</button></span>
+              </div>
+              @for (dia of diasUltimos(); track dia.dia) {
+                <app-bitacora-dia [titulo]="dia.titulo" [resumen]="dia.resumen" [destacado]="dia.destacado">
+                  @for (e of dia.filas; track e.id) {
+                    <li app-bitacora-evento [fecha]="e.fecha" [relativo]="relativo(e.fecha)" [icono]="icono(e.tipo)" [etiqueta]="etiquetaEventoLista(e)"
+                      [tono]="e.resultado === 'FALLIDO' ? 'peligro' : 'normal'" [lado]="e.ip || 'Sin IP'">
+                      <span bitacora-frase><b>{{ e.correo || 'Cuenta sin identificar' }}</b>@if (e.superAdmin) {&ngsp;<span class="badge-superadmin"><i class="pi pi-shield" aria-hidden="true"></i>Superadmin</span>} {{ verbo(e) }}</span>
+                      @if (e.resultado === 'FALLIDO') {<span bitacora-meta class="resultado resultado-fallido"><i class="pi pi-times" aria-hidden="true"></i>Fallido</span>}
+                      @if (e.resultado === 'FALLIDO' && e.motivoEtiqueta) {<span bitacora-meta>{{ e.motivoEtiqueta }}</span>}
+                      <span bitacora-meta>{{ sistemaDe(e) }}</span>
+                    </li>
+                  }
+                </app-bitacora-dia>
+              } @empty {
+                @if (ultimosEventos()) {
+                  <div class="estado">
+                    <span class="estado-icono" aria-hidden="true"><i class="pi pi-search"></i></span>
+                    <b>No hay eventos en este período</b>Pruebe con otro rango de fechas.
+                    @if (filtrosActivos()) { <button type="button" class="btn-sec" (click)="quitarFiltros()">Quitar filtros</button> }
+                  </div>
+                } @else {
+                  <div class="estado-cargando" role="status"><span class="spin" aria-hidden="true"></span>Cargando eventos…</div>
+                }
+              }
             </section>
           }
         </p-tabpanel>
@@ -445,162 +447,191 @@
           }
         </p-tabpanel>
 
-        <!-- Lista de accesos -->
+        <!-- Lista de accesos: day-grouped bitácora (control-bitacora S2), same filters, chips, export and server paging -->
         <p-tabpanel value="accesos">
           @if (tab() === 'accesos') {
             @let pa = accesos();
-            <section class="card-section" aria-labelledby="t-lista">
-              <div class="card-head">
-                <div><h2 id="t-lista">Lista de accesos</h2>
-                  <p class="meta">{{ fmt(pa?.total) }} {{ pa?.total === 1 ? 'evento' : 'eventos' }} (ingresos, salidas e intentos fallidos)</p></div>
-                <div class="tbl-tools">
+            <section class="card-section bitacora" aria-labelledby="t-lista" [attr.aria-busy]="cargandoAccesos()">
+              <div class="bitacora-barra">
+                <h2 id="t-lista">Lista de accesos</h2>
+                <span class="count">{{ fmt(pa?.total) }} {{ pa?.total === 1 ? 'evento' : 'eventos' }} (ingresos, salidas e intentos fallidos)</span>
+                @if (chipDia() || chipUsuario()) {
+                  <span class="chips">
+                    @if (chipDia()) {
+                      <span class="chip">{{ chipDiaTexto() }}<button type="button" [attr.aria-label]="'Quitar filtro ' + chipDiaTexto()" (click)="quitarChip('dia')"><i class="pi pi-times" aria-hidden="true"></i></button></span>
+                    }
+                    @if (chipUsuario()) {
+                      <span class="chip">Usuario: {{ chipUsuario() }}<button type="button" [attr.aria-label]="'Quitar filtro Usuario: ' + chipUsuario()" (click)="quitarChip('usuario')"><i class="pi pi-times" aria-hidden="true"></i></button></span>
+                    }
+                  </span>
+                }
+                <span class="barra-fin">
                   <p-button icon="pi pi-download" label="Exportar CSV" severity="secondary" [outlined]="true" size="small" [loading]="exportando()"
                     [disabled]="cargandoAccesos()" (onClick)="exportarCsv()"></p-button>
+                </span>
+              </div>
+              <div class="bitacora-filtros">
+                <div class="filtro-b filtro-texto">
+                  <label for="pa-usuario">Usuario</label>
+                  <input pInputText id="pa-usuario" type="text" placeholder="Buscar correo" aria-label="Filtrar por usuario"
+                    [disabled]="!!chipUsuario()" [(ngModel)]="filtroAccesos.usuario" (ngModelChange)="filtrarAccesosTexto()" />
+                </div>
+                <div class="filtro-b">
+                  <label for="pa-evento">Evento</label>
+                  <p-select inputId="pa-evento" [options]="eventosLista" optionLabel="label" optionValue="value" [(ngModel)]="filtroAccesos.evento"
+                    ariaLabel="Filtrar por evento" appendTo="body" (onChange)="recargarAccesos()" styleClass="filtro-select"></p-select>
+                </div>
+                <div class="filtro-b">
+                  <label for="pa-resultado">Resultado</label>
+                  <p-select inputId="pa-resultado" [options]="resultadosLista" optionLabel="label" optionValue="value" [(ngModel)]="filtroAccesos.resultado"
+                    ariaLabel="Filtrar por resultado" appendTo="body" (onChange)="recargarAccesos()" styleClass="filtro-select"></p-select>
+                </div>
+                <div class="filtro-b">
+                  <label for="pa-ip">IP</label>
+                  <input pInputText id="pa-ip" type="text" placeholder="Buscar" aria-label="Filtrar por IP"
+                    [(ngModel)]="filtroAccesos.ip" (ngModelChange)="filtrarAccesosTexto()" />
+                </div>
+                <div class="filtro-b">
+                  <label for="pa-orden">Orden</label>
+                  <p-select inputId="pa-orden" [options]="ordenesLista" optionLabel="label" optionValue="value" [ngModel]="filtroAccesos.direccion === 'asc' ? 'asc' : 'desc'"
+                    ariaLabel="Orden" appendTo="body" (ngModelChange)="cambiarOrdenAccesos($event)" styleClass="filtro-select"></p-select>
                 </div>
               </div>
-              @if (avisoLista()) { <div class="success-message">{{ avisoLista() }}</div> }
-              @if (chipDia() || chipUsuario()) {
-                <div class="chips">
-                  @if (chipDia()) {
-                    <span class="chip">{{ chipDiaTexto() }}<button type="button" [attr.aria-label]="'Quitar filtro ' + chipDiaTexto()" (click)="quitarChip('dia')"><i class="pi pi-times" aria-hidden="true"></i></button></span>
-                  }
-                  @if (chipUsuario()) {
-                    <span class="chip">Usuario: {{ chipUsuario() }}<button type="button" [attr.aria-label]="'Quitar filtro Usuario: ' + chipUsuario()" (click)="quitarChip('usuario')"><i class="pi pi-times" aria-hidden="true"></i></button></span>
+              @if (avisoLista()) { <div class="success-message aviso-lista">{{ avisoLista() }}</div> }
+
+              @if (cargandoAccesos()) {
+                <div class="estado-cargando" role="status"><span class="spin" aria-hidden="true"></span>Cargando accesos…</div>
+              }
+              @if (!pa) {
+                @for (ancho of [75, 60, 70, 55]; track $index) {
+                  <div class="esqueleto" aria-hidden="true">
+                    <span class="skel"></span><span class="skel nodo"></span>
+                    <div><span class="skel" [style.width.%]="ancho"></span><span class="skel" [style.width.%]="ancho / 2"></span></div>
+                  </div>
+                }
+              } @else if (!diasAccesos().length) {
+                <div class="estado estado-vacio">
+                  <span class="estado-icono" aria-hidden="true"><i class="pi pi-search"></i></span>
+                  <b>No hay registros con estos filtros</b>
+                  <span>Pruebe con otro rango de fechas o quite filtros.</span>
+                  <button type="button" class="btn-sec" (click)="quitarFiltrosLista()">Quitar filtros</button>
+                </div>
+              } @else {
+                <div class="dias" [class.ocupada]="cargandoAccesos()">
+                  @for (dia of diasAccesos(); track dia.dia) {
+                    <app-bitacora-dia [titulo]="dia.titulo" [resumen]="dia.resumen" [destacado]="dia.destacado">
+                      @for (grupo of dia.grupos; track grupo[0].id) {
+                        @let f = grupo[0];
+                        <li app-bitacora-evento [fecha]="f.fecha" [relativo]="relativo(f.fecha)" [icono]="icono(f.evento)" [etiqueta]="etiquetaEventoLista(f)"
+                          [tono]="f.resultado === 'FALLIDO' ? 'peligro' : 'normal'" [lado]="f.ip || 'Sin IP'">
+                          <span bitacora-frase><b>{{ f.correo || 'Cuenta sin identificar' }}</b>@if (f.superAdmin) {&ngsp;<span class="badge-superadmin"><i class="pi pi-shield" aria-hidden="true"></i>Superadmin</span>} {{ verbo(f) }}@if (grupo.length > 1) {&ngsp;<b>{{ rafaga(grupo) }}</b>}</span>
+                          <span bitacora-meta class="resultado" [class.resultado-exitoso]="f.resultado === 'EXITOSO'" [class.resultado-fallido]="f.resultado === 'FALLIDO'"><i class="pi" [class.pi-check]="f.resultado === 'EXITOSO'" [class.pi-times]="f.resultado !== 'EXITOSO'" aria-hidden="true"></i>{{ f.resultado === 'FALLIDO' ? 'Fallido' : 'Exitoso' }}</span>
+                          @if (f.motivoEtiqueta) {<span bitacora-meta>{{ f.motivoEtiqueta }}</span>}
+                          <span bitacora-meta>{{ sistemaDe(f) }}</span>
+                          @if (f.userAgent) {<span bitacora-meta class="ua" [title]="f.userAgent">{{ f.userAgent }}</span>}
+                          @if (grupo.length > 1) {
+                            <button bitacora-meta type="button" class="ver-intentos" [attr.aria-expanded]="abiertos().has(f.id)"
+                              [attr.aria-controls]="'pa-intentos-' + f.id" (click)="alternarIntentos(f.id)"><i class="pi pi-chevron-right" aria-hidden="true"></i>Ver los {{ grupo.length }} intentos</button>
+                          }
+                          @if (grupo.length > 1 && abiertos().has(f.id)) {
+                            <ul bitacora-detalle class="intentos" [id]="'pa-intentos-' + f.id">
+                              @for (intento of grupo; track intento.id) {
+                                <li><span class="num">{{ intento.fecha.slice(11, 19) }}</span>&ngsp;<span>{{ intento.motivoEtiqueta }}</span>&ngsp;<span class="num">{{ intento.ip }}</span></li>
+                              }
+                            </ul>
+                          }
+                        </li>
+                      }
+                    </app-bitacora-dia>
                   }
                 </div>
               }
-              <p-table
-                [value]="pa?.filas ?? []"
-                [lazy]="true"
-                [lazyLoadOnInit]="false"
-                [loading]="cargandoAccesos()"
-                [paginator]="true"
-                [rows]="tamanoPagina"
-                [first]="primeroAccesos"
-                [totalRecords]="pa?.total ?? 0"
-                [showCurrentPageReport]="true"
-                currentPageReportTemplate="{first}–{last} de {totalRecords}"
-                [tableStyle]="{ 'min-width': '960px' }"
-                styleClass="tabla-panel"
-                (onLazyLoad)="cambiarPaginaAccesos($event)"
-              >
-                <ng-template pTemplate="header">
-                  <tr>
-                    <th pSortableColumn="fecha">Fecha y hora <p-sortIcon field="fecha"></p-sortIcon></th>
-                    <th pSortableColumn="sistema">Sistema <p-sortIcon field="sistema"></p-sortIcon></th>
-                    <th pSortableColumn="usuario">Usuario <p-sortIcon field="usuario"></p-sortIcon></th>
-                    <th>Evento</th>
-                    <th pSortableColumn="resultado">Resultado <p-sortIcon field="resultado"></p-sortIcon></th>
-                    <th>IP</th>
-                    <th>Navegador</th>
-                  </tr>
-                  <tr class="filter-row">
-                    <th></th>
-                    <th></th>
-                    <th><input pInputText type="text" class="column-filter-input" placeholder="Buscar" aria-label="Filtrar por usuario"
-                      [disabled]="!!chipUsuario()" [(ngModel)]="filtroAccesos.usuario" (ngModelChange)="filtrarAccesosTexto()" /></th>
-                    <th><p-select [options]="eventosLista" optionLabel="label" optionValue="value" [(ngModel)]="filtroAccesos.evento" ariaLabel="Filtrar por evento"
-                      appendTo="body" (onChange)="recargarAccesos()" styleClass="filtro-select"></p-select></th>
-                    <th><p-select [options]="resultadosLista" optionLabel="label" optionValue="value" [(ngModel)]="filtroAccesos.resultado" ariaLabel="Filtrar por resultado"
-                      appendTo="body" (onChange)="recargarAccesos()" styleClass="filtro-select"></p-select></th>
-                    <th><input pInputText type="text" class="column-filter-input" placeholder="Buscar" aria-label="Filtrar por IP"
-                      [(ngModel)]="filtroAccesos.ip" (ngModelChange)="filtrarAccesosTexto()" /></th>
-                    <th></th>
-                  </tr>
-                </ng-template>
-                <ng-template pTemplate="body" let-f>
-                  <tr>
-                    <td class="mono">{{ fechaCorta(f.fecha) }}</td>
-                    <td>{{ nombreSistema(f.idSistema) }}</td>
-                    <td>{{ f.correo }}@if (f.superAdmin) {<span class="badge">Superadmin</span>}</td>
-                    <td>{{ etiquetaEventoLista(f) }}</td>
-                    <td>
-                      @if (f.resultado === 'FALLIDO') { <span class="tag t-bad">Fallido</span> {{ f.motivoEtiqueta }} }
-                      @else { <span class="tag t-in"><i></i>Exitoso</span> }
-                    </td>
-                    <td class="mono">{{ f.ip }}</td>
-                    <td class="user-agent" [title]="f.userAgent || ''">{{ f.userAgent }}</td>
-                  </tr>
-                </ng-template>
-                <ng-template pTemplate="emptymessage">
-                  <tr><td colspan="7">
-                    @if (pa) {
-                      <div class="empty"><b>No hay registros con estos filtros</b>Pruebe con otro rango de fechas o quite filtros.<br />
-                        <button type="button" class="btn-sec" (click)="quitarFiltrosLista()">Quitar filtros</button></div>
-                    }
-                  </td></tr>
-                </ng-template>
-              </p-table>
+              @if ((pa?.total ?? 0) > 0) {
+                <p-paginator [rows]="tamanoPagina" [first]="primeroAccesos" [totalRecords]="pa?.total ?? 0" [showCurrentPageReport]="true"
+                  currentPageReportTemplate="{first}–{last} de {totalRecords}" (onPageChange)="cambiarPaginaAccesos($event)"></p-paginator>
+              }
             </section>
           }
         </p-tabpanel>
 
-        <!-- Cambios auditados -->
+        <!-- Cambios auditados: sentences grouped by day with the difference visible (control-bitacora S2) -->
         <p-tabpanel value="cambios">
           @if (tab() === 'cambios') {
             @let pc = cambios();
-            <section class="card-section" aria-labelledby="t-cam">
-              <div class="card-head"><div><h2 id="t-cam">Cambios auditados</h2>
-                <p class="meta">{{ fmt(pc?.total) }} {{ pc?.total === 1 ? 'cambio' : 'cambios' }} · no depende de Sistema ni Tipo de usuario</p></div></div>
-              <p-table
-                [value]="pc?.filas ?? []"
-                [lazy]="true"
-                [lazyLoadOnInit]="false"
-                [loading]="cargandoCambios()"
-                [paginator]="true"
-                [rows]="tamanoPagina"
-                [first]="primeroCambios"
-                [totalRecords]="pc?.total ?? 0"
-                [showCurrentPageReport]="true"
-                currentPageReportTemplate="{first}–{last} de {totalRecords}"
-                [tableStyle]="{ 'min-width': '960px' }"
-                styleClass="tabla-panel"
-                (onLazyLoad)="cambiarPaginaCambios($event)"
-              >
-                <ng-template pTemplate="header">
-                  <tr>
-                    <th>Fecha y hora</th>
-                    <th>Tipo</th>
-                    <th>Hecho por</th>
-                    <th>Usuario afectado</th>
-                    <th>Campo</th>
-                    <th>Antes</th>
-                    <th>Después</th>
-                  </tr>
-                  <tr class="filter-row">
-                    <th></th>
-                    <th><p-select [options]="tiposAuditoria()" optionLabel="label" optionValue="value" [(ngModel)]="filtroCambios.tipo" ariaLabel="Filtrar por tipo"
-                      appendTo="body" (onChange)="recargarCambios()" styleClass="filtro-select"></p-select></th>
-                    <th><input pInputText type="text" class="column-filter-input" placeholder="Buscar" aria-label="Filtrar por quien hizo el cambio"
-                      [(ngModel)]="filtroCambios.actor" (ngModelChange)="filtrarCambiosTexto()" /></th>
-                    <th><input pInputText type="text" class="column-filter-input" placeholder="Buscar" aria-label="Filtrar por usuario afectado"
-                      [(ngModel)]="filtroCambios.objetivo" (ngModelChange)="filtrarCambiosTexto()" /></th>
-                    <th></th>
-                    <th></th>
-                    <th></th>
-                  </tr>
-                </ng-template>
-                <ng-template pTemplate="body" let-x>
-                  <tr>
-                    <td class="mono">{{ fechaCorta(x.fecha) }}</td>
-                    <td>{{ x.tipoEtiqueta }}</td>
-                    <td>{{ x.actorCorreo ?? x.actorSisuId }}</td>
-                    <td>{{ x.objetivoCorreo ?? '—' }}</td>
-                    <td>{{ x.campo }}</td>
-                    @if (ocultaValor(x)) {
-                      <td colspan="2" class="mono">La contraseña nunca se registra</td>
-                    } @else {
-                      <td>{{ x.valorAnterior ?? '—' }}</td>
-                      <td>{{ x.valorNuevo ?? '—' }}</td>
-                    }
-                  </tr>
-                </ng-template>
-                <ng-template pTemplate="emptymessage">
-                  <tr><td colspan="7">
-                    @if (pc) { <div class="empty"><b>No hay cambios con estos filtros</b>Pruebe con otro rango de fechas.</div> }
-                  </td></tr>
-                </ng-template>
-              </p-table>
+            <section class="card-section bitacora" aria-labelledby="t-cam" [attr.aria-busy]="cargandoCambios()">
+              <div class="bitacora-barra">
+                <h2 id="t-cam">Cambios auditados</h2>
+                <span class="count">{{ fmt(pc?.total) }} {{ pc?.total === 1 ? 'cambio' : 'cambios' }} · no depende de Sistema ni Tipo de usuario</span>
+              </div>
+              <div class="bitacora-filtros">
+                <div class="filtro-b filtro-tipo">
+                  <label for="pc-tipo">Tipo de cambio</label>
+                  <p-select inputId="pc-tipo" [options]="tiposAuditoria()" optionLabel="label" optionValue="value" [(ngModel)]="filtroCambios.tipo"
+                    ariaLabel="Filtrar por tipo" appendTo="body" (onChange)="recargarCambios()" styleClass="filtro-select"></p-select>
+                </div>
+                <div class="filtro-b filtro-texto">
+                  <label for="pc-actor">Hecho por</label>
+                  <input pInputText id="pc-actor" type="text" placeholder="Buscar correo" aria-label="Filtrar por quien hizo el cambio"
+                    [(ngModel)]="filtroCambios.actor" (ngModelChange)="filtrarCambiosTexto()" />
+                </div>
+                <div class="filtro-b filtro-texto">
+                  <label for="pc-objetivo">Usuario afectado</label>
+                  <input pInputText id="pc-objetivo" type="text" placeholder="Buscar correo" aria-label="Filtrar por usuario afectado"
+                    [(ngModel)]="filtroCambios.objetivo" (ngModelChange)="filtrarCambiosTexto()" />
+                </div>
+              </div>
+
+              @if (cargandoCambios()) {
+                <div class="estado-cargando" role="status"><span class="spin" aria-hidden="true"></span>Cargando cambios…</div>
+              }
+              @if (!pc) {
+                @for (ancho of [75, 60, 70, 55]; track $index) {
+                  <div class="esqueleto" aria-hidden="true">
+                    <span class="skel"></span><span class="skel nodo"></span>
+                    <div><span class="skel" [style.width.%]="ancho"></span><span class="skel" [style.width.%]="ancho / 2"></span></div>
+                  </div>
+                }
+              } @else if (!diasCambios().length) {
+                <div class="estado estado-vacio">
+                  <span class="estado-icono" aria-hidden="true"><i class="pi pi-search"></i></span>
+                  <b>No hay cambios con estos filtros</b>
+                  <span>Pruebe con otro rango de fechas.</span>
+                </div>
+              } @else {
+                <div class="dias" [class.ocupada]="cargandoCambios()">
+                  @for (dia of diasCambios(); track dia.dia) {
+                    <app-bitacora-dia [titulo]="dia.titulo" [resumen]="dia.resumen" [destacado]="dia.destacado">
+                      @for (c of dia.filas; track c.fila.id) {
+                        <li app-bitacora-evento [fecha]="c.fila.fecha" [relativo]="c.relativo" [icono]="c.icono" [etiqueta]="c.fila.tipoEtiqueta"
+                          [tono]="c.seguridad ? 'seguridad' : 'normal'">
+                          <span bitacora-frase><b>{{ c.actor }}</b> {{ c.verbo }}@if (c.objetivo) {&ngsp;<b>{{ c.objetivo }}</b>}</span>
+                          @if (c.seguridad) {<span bitacora-meta class="seguridad">Cambio de seguridad</span>}
+                          <div bitacora-detalle class="cambio">
+                            <span class="campo">{{ c.campo }}:</span>&ngsp;
+                            @if (c.oculto) {
+                              <span class="na">no se registra el valor (las contraseñas nunca se guardan)</span>
+                            } @else if (c.lista) {
+                              @for (item of c.lista; track $index) {
+                                @switch (item.estado) {
+                                  @case ('agregado') {<span class="d-agregado"><span aria-hidden="true">+ </span><span class="sr-only">agregado </span>{{ item.texto }}</span>}
+                                  @case ('quitado') {<span class="d-quitado"><span aria-hidden="true">− </span><span class="sr-only">quitado </span>{{ item.texto }}</span>}
+                                  @default {<span class="d-igual">{{ item.texto }}</span>}
+                                }&ngsp;
+                              }
+                            } @else {
+                              <span class="val val-antes" [title]="c.antes">{{ c.antes }}</span><i class="pi pi-arrow-right" aria-hidden="true"></i><span class="sr-only"> pasó a </span><span class="val val-nuevo" [title]="c.despues">{{ c.despues }}</span>
+                            }
+                          </div>
+                        </li>
+                      }
+                    </app-bitacora-dia>
+                  }
+                </div>
+              }
+              @if ((pc?.total ?? 0) > 0) {
+                <p-paginator [rows]="tamanoPagina" [first]="primeroCambios" [totalRecords]="pc?.total ?? 0" [showCurrentPageReport]="true"
+                  currentPageReportTemplate="{first}–{last} de {totalRecords}" (onPageChange)="cambiarPaginaCambios($event)"></p-paginator>
+              }
             </section>
           }
         </p-tabpanel>

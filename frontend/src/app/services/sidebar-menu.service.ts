@@ -58,7 +58,7 @@ export class SidebarMenuService {
     // F1 (odd/tasks/roles.md T2b/T4): AUGE_MENU 206 "Roles" under Configuración, created by the T2b script (b4c6a3b).
     { label: 'Roles', path: '/roles', icon: 'users', keywords: ['roles'], menuId: 206 },
     // F2 Módulo de Seguridad (/seguridad): AUGE_MENU 205 ya no se mapea. Desde odd/tasks/seguridad.md T9 (S2, S6)
-    // la pantalla es del grupo estático Superadministrador (gruposSuperAdmin), así que la 205 no se muestra bajo
+    // la pantalla es del grupo estático Control (gruposSuperAdmin), así que la 205 no se muestra bajo
     // Configuración aunque siga activa (Database/SeguridadAccesos/F2-T9-MENU_205_DESACTIVAR.sql la desactiva).
     { label: 'Cálculo Tarifas', path: '/calculo', icon: 'calculator', keywords: ['calculo', 'tarifa', 'costos'], menuId: 401 },
     { label: 'Detallado Tarifas', path: '/tarifas', icon: 'file-text', keywords: ['tarifa', 'detallado tarifas'], menuId: 501 },
@@ -161,8 +161,8 @@ export class SidebarMenuService {
   ];
 
   /**
-   * F6 (RF-F6-1, RF-F6-8; odd/tasks/seguridad.md S1): superadmin options come from the session flag
-   * (AuthService.isSuperAdmin), never from AUGE_MENU, so no menu assignment can show them. The id is
+   * F6 (RF-F6-1, RF-F6-8; odd/tasks/seguridad.md S1): superadmin options come from the session
+   * (superadmin mode, AuthService.isModoSuperAdmin), never from AUGE_MENU, so no menu assignment can show them. The id is
    * negative so it never collides with an AUGE_MENU id. T4 (S4): Auditoría (F5) and the grant screen (RF-F6-3).
    * superadmin-panel S1: "Panel" (usage dashboard) is the first entry, the landing page of the section.
    * T9 (S2, S6): "Módulo de Seguridad" (password policy, /seguridad) moved here from Configuración (AUGE_MENU 205).
@@ -175,7 +175,7 @@ export class SidebarMenuService {
 
     return [{
       id: -600,
-      label: 'Superadministrador',
+      label: 'Control',
       icon: 'shield',
       expanded: false,
       children: [
@@ -190,12 +190,13 @@ export class SidebarMenuService {
   }
 
   /**
-   * odd/tasks/seguridad.md T8, S6 (supersedes the S5 "flag on top of normal permissions" default): the superadmin
-   * profile is exclusive, so a superadmin sees only the Superadministrador group, whatever AUGE_MENU groups the
-   * menu API returned. Everyone else sees their AUGE_MENU groups and no superadmin group.
+   * odd/tasks/seguridad.md T8, S6 by mode (odd/tasks/superadmin-multisistema.md S4, "cada uno separado"): superadmin
+   * mode (AuthService.isModoSuperAdmin) sees only the Control group, whatever AUGE_MENU groups the menu
+   * API returned. Any session in a normal system, a superadmin's included, sees its AUGE_MENU groups and no
+   * superadmin group.
    */
-  gruposVisibles(gruposMenu: MenuGroup[], esSuperAdmin: boolean): MenuGroup[] {
-    return esSuperAdmin ? this.gruposSuperAdmin(true) : [...gruposMenu];
+  gruposVisibles(gruposMenu: MenuGroup[], modoSuperAdmin: boolean): MenuGroup[] {
+    return modoSuperAdmin ? this.gruposSuperAdmin(true) : [...gruposMenu];
   }
 
   buildMenuGroups(menuTree: any[], permittedMenuIds: Set<number>): MenuGroup[] {
@@ -259,7 +260,7 @@ export class SidebarMenuService {
     'proyecciones': 'PLANEACIÓN',
     'informes proyecciones': 'PLANEACIÓN',
     'configuracion': 'SISTEMA',
-    'superadministrador': 'SISTEMA'
+    'control': 'SISTEMA'
   };
 
   private readonly sectionOrder: Array<string | null> = [null, 'OPERACIÓN', 'INFORMES', 'PLANEACIÓN', 'SISTEMA'];
@@ -279,7 +280,7 @@ export class SidebarMenuService {
     'proyecciones': 'pi-calendar',
     'informes proyecciones': 'pi-file',
     'configuracion': 'pi-sliders-h',
-    'superadministrador': 'pi-shield'
+    'control': 'pi-shield'
   };
 
   /** Groups the sidebar groups under the shell sections, keeping each section's groups in their original

@@ -46,17 +46,24 @@ const ARTICULOS_PERFILES: ArticuloDocumentacion[] = [
   { categoria: 'Primeros pasos', titulo: 'Ingresar al sistema', contenido: 'Cómo iniciar sesión con tu usuario.' },
   { categoria: 'Configuración', titulo: 'Crear y editar usuarios', contenido: 'Alta de usuarios.', ruta: '/usuarios' },
   { categoria: 'Seguridad', titulo: 'Activar el doble factor', contenido: 'Vinculá tu celular.', audiencia: 'todos' },
-  { categoria: 'Superadministrador', titulo: 'Consultar los logs de acceso', contenido: 'Registro de ingresos.', ruta: '/logs-acceso', audiencia: 'superadmin' },
+  { categoria: 'Control', titulo: 'Consultar los logs de acceso', contenido: 'Registro de ingresos.', ruta: '/logs-acceso', audiencia: 'superadmin' },
   { categoria: 'Preguntas frecuentes', titulo: '¿Cómo recupero mi contraseña?', contenido: 'Pedí el cambio a un administrador.' },
   { categoria: 'Preguntas frecuentes', titulo: '¿Qué hago si perdí el celular?', contenido: 'Usá un código de recuperación.', audiencia: 'todos' }
 ];
 
-/** Sesión como la deja el login: `usuario` en localStorage (AuthService.isSuperAdmin la lee). */
-async function setup(url = '/documentacion', opciones: { superAdmin?: boolean; articulos?: ArticuloDocumentacion[] } = {}) {
+/** Sesión como la deja el login: `usuario` y `sistema` en localStorage (AuthService.isModoSuperAdmin los lee).
+ *  superadmin-multisistema S4: `superAdmin: true` entra con la opción "Control" salvo `enSistemaNormal`. */
+async function setup(
+  url = '/documentacion',
+  opciones: { superAdmin?: boolean; enSistemaNormal?: boolean; articulos?: ArticuloDocumentacion[] } = {}
+) {
   TestBed.resetTestingModule();
   localStorage.clear();
   if (opciones.superAdmin !== undefined) {
     localStorage.setItem('usuario', JSON.stringify({ SISU_ID: 7, esSuperAdmin: opciones.superAdmin }));
+    localStorage.setItem('sistema', JSON.stringify(opciones.superAdmin && !opciones.enSistemaNormal
+      ? { SIST_ID: -1, SIST_NOMBRE: 'Control', esModoSuperAdmin: true }
+      : { SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }));
   }
   TestBed.configureTestingModule({
     providers: [
@@ -203,11 +210,11 @@ describe('DocumentacionPageComponent por perfil (RT-5, S6)', () => {
   const modulos = (el: HTMLElement) => Array.from(el.querySelectorAll('.doc-modulo h3')).map(text);
   const faq = (el: HTMLElement) => Array.from(el.querySelectorAll('.doc-faq summary')).map(text);
 
-  it('shows a superadmin only Seguridad, Superadministrador and the FAQ meant for everyone', async () => {
+  it('shows a superadmin only Seguridad, Control and the FAQ meant for everyone', async () => {
     const { el } = await setup('/documentacion', { superAdmin: true, articulos: ARTICULOS_PERFILES });
-    expect(modulos(el)).toEqual(['Seguridad', 'Superadministrador']);
+    expect(modulos(el)).toEqual(['Seguridad', 'Control']);
     expect(faq(el)).toEqual(['¿Qué hago si perdí el celular?']);
-    expect(text(el.querySelector('.doc-hero p'))).toBe('Guías de seguridad y de la sección Superadministrador.');
+    expect(text(el.querySelector('.doc-hero p'))).toBe('Guías de seguridad y de la sección Control.');
     expect(Array.from(el.querySelectorAll('.doc-populares button')).map(text)).toEqual([...BUSQUEDAS_POPULARES_SUPERADMIN]);
   });
 
@@ -226,7 +233,7 @@ describe('DocumentacionPageComponent por perfil (RT-5, S6)', () => {
     expect((el.querySelector('a.doc-ir') as HTMLAnchorElement).getAttribute('href')).toBe('/logs-acceso');
   });
 
-  it('hides the Superadministrador section from everyone else', async () => {
+  it('hides the Control section from everyone else', async () => {
     const { harness, el } = await setup('/documentacion', { superAdmin: false, articulos: ARTICULOS_PERFILES });
     expect(modulos(el)).toEqual(['Primeros pasos', 'Seguridad', 'Configuración']);
     expect(faq(el)).toEqual(['¿Cómo recupero mi contraseña?', '¿Qué hago si perdí el celular?']);
@@ -234,6 +241,14 @@ describe('DocumentacionPageComponent por perfil (RT-5, S6)', () => {
 
     const directo = await setup('/documentacion?articulo=consultar-los-logs-de-acceso', { superAdmin: false, articulos: ARTICULOS_PERFILES });
     expect(directo.el.querySelector('.doc-articulo')).toBeNull();
+  });
+
+  // superadmin-multisistema S4: in a normal system a superadmin reads that system's help, like any user.
+  it('shows a superadmin working in a normal system the normal help, without the Control section', async () => {
+    const { el } = await setup('/documentacion', { superAdmin: true, enSistemaNormal: true, articulos: ARTICULOS_PERFILES });
+    expect(modulos(el)).toEqual(['Primeros pasos', 'Seguridad', 'Configuración']);
+    expect(faq(el)).toEqual(['¿Cómo recupero mi contraseña?', '¿Qué hago si perdí el celular?']);
+    expect(Array.from(el.querySelectorAll('.doc-populares button')).map(text)).not.toEqual([...BUSQUEDAS_POPULARES_SUPERADMIN]);
   });
 
   it('makes no backend call (static content), also for a superadmin', async () => {

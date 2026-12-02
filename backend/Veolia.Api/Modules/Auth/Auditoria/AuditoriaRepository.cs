@@ -29,6 +29,13 @@ public class AuditoriaRepository(IOracleConnectionFactory connectionFactory, ILo
 
     private const string OrderBy = " ORDER BY AUDI_FECHA DESC, AUDI_ID DESC";
 
+    // Auditoría KPI cards: one row per change type present plus the grand total (GENERAL = 1), so a single scan
+    // of the filtered set gives the total, the distinct actors/affected users and the count per type. The rows
+    // are bounded by the number of change types.
+    private const string ResumenSelect = @"SELECT GROUPING(AUDI_TIPO) AS GENERAL, AUDI_TIPO, COUNT(*) AS CANTIDAD,
+    COUNT(DISTINCT AUDI_SISU_ACTOR) AS ACTORES, COUNT(DISTINCT AUDI_SISU_OBJETIVO) AS AFECTADOS
+    FROM AUGE_AUDITORIA";
+
     public async Task<AuditoriaPagina> ConsultarAsync(AuditoriaFiltro filtro, int pagina, int tamanoPagina, CancellationToken cancellationToken)
     {
         var (where, parameters) = BuildWhere(filtro);
@@ -51,6 +58,35 @@ public class AuditoriaRepository(IOracleConnectionFactory connectionFactory, ILo
         {
             WarnMissingTable();
             return new AuditoriaPagina([], 0);
+        }
+    }
+
+    public async Task<AuditoriaResumen> ResumirAsync(AuditoriaFiltro filtro, CancellationToken cancellationToken)
+    {
+        var (where, parameters) = BuildWhere(filtro);
+        try
+        {
+            using var connection = await OpenConnectionAsync(cancellationToken);
+            var filas = (await connection.QueryAsync(new CommandDefinition(
+                ResumenSelect + where + " GROUP BY ROLLUP(AUDI_TIPO)", parameters, cancellationToken: cancellationToken)))
+                .Select(row => (IDictionary<string, object?>)row)
+                .ToList();
+            var general = filas.FirstOrDefault(row => Convert.ToInt32(row["GENERAL"]) == 1);
+            return new AuditoriaResumen(
+                general is null ? 0 : Convert.ToInt64(general["CANTIDAD"]),
+                general is null ? 0 : Convert.ToInt64(general["ACTORES"]),
+                general is null ? 0 : Convert.ToInt64(general["AFECTADOS"]),
+                filas
+                    .Where(row => Convert.ToInt32(row["GENERAL"]) == 0)
+                    .Select(row => new AuditoriaConteoTipo(Convert.ToString(row["AUDI_TIPO"]) ?? string.Empty, Convert.ToInt64(row["CANTIDAD"])))
+                    .OrderByDescending(tipo => tipo.Cantidad)
+                    .ThenBy(tipo => tipo.Tipo, StringComparer.Ordinal)
+                    .ToList());
+        }
+        catch (OracleException ex) when (ex.Number == TableOrViewDoesNotExistOraCode)
+        {
+            WarnMissingTable();
+            return new AuditoriaResumen(0, 0, 0, []);
         }
     }
 

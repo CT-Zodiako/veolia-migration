@@ -93,27 +93,30 @@
         >
           <i class="pi" [class.pi-sun]="themeService.oscuro()" [class.pi-moon]="!themeService.oscuro()"></i>
         </button>
-        <div class="sistema-switch-container" *ngIf="sistemasDisponibles.length > 1">
+        <div #sistemaSwitch class="sistema-switch-container" *ngIf="sistemasDisponibles.length > 1">
           <button
+            #sistemaTrigger
             type="button"
             class="sistema-switch-button"
             [disabled]="cambiandoSistema"
-            (click)="showSistemaDropdown = !showSistemaDropdown"
+            (click)="showSistemaDropdown.set(!showSistemaDropdown())"
           >
-            <i class="pi" [class.pi-building]="!cambiandoSistema" [class.pi-spinner]="cambiandoSistema" [class.pi-spin]="cambiandoSistema"></i>
+            <i class="pi" [class.pi-building]="!cambiandoSistema && !enModoSuperAdmin" [class.pi-shield]="!cambiandoSistema && enModoSuperAdmin" [class.pi-spinner]="cambiandoSistema" [class.pi-spin]="cambiandoSistema"></i>
             <span>{{ nombreSistema }}</span>
             <i class="pi pi-angle-down sistema-switch-chevron"></i>
           </button>
 
-          <div *ngIf="showSistemaDropdown" class="sistema-dropdown">
+          <div *ngIf="showSistemaDropdown()" class="sistema-dropdown">
             <button
               *ngFor="let sistema of sistemasDisponibles"
               type="button"
               class="sistema-dropdown-item"
               [class.active]="sistema.SIST_ID === sistemaSeleccionadoId"
-              (click)="cambiarSistema(sistema.SIST_ID); showSistemaDropdown = false"
+              [class.sistema-dropdown-item-superadmin]="esOpcionSuperAdmin(sistema)"
+              (click)="cambiarSistema(sistema.SIST_ID); showSistemaDropdown.set(false)"
             >
-              {{ sistema.SIST_NOMBRE }}
+              <i class="pi" [class.pi-shield]="esOpcionSuperAdmin(sistema)" [class.pi-building]="!esOpcionSuperAdmin(sistema)" aria-hidden="true"></i>
+              <span>{{ sistema.SIST_NOMBRE }}</span>
             </button>
           </div>
         </div>

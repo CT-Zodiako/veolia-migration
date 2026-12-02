@@ -8,15 +8,24 @@ using Veolia.Api.Modules.Auth.SegundoFactor;
 namespace Veolia.Api.Modules.Auth.Login;
 
 /// <summary>
-/// Session routes. odd/tasks/doble-factor.md T4 (S3, S6, RF-F3-5): the second factor is mandatory for every user
-/// and asked at every login. validate-credentials checks the password and, when correct, starts a login attempt:
-/// it returns the systems plus a short-lived pending token (<see cref="SegundoFactorSesiones"/>) and whether the user
-/// must enrol or type a code (SegundoFactorController). POST login still checks the password, inactive user and
-/// system exactly as before, and only issues the session token with a live, unspent second-factor proof of that
+/// Session routes. odd/tasks/doble-factor.md T4 (RF-F3-5) and odd/tasks/doble-factor-por-usuario.md T2 (S6): the
+/// second factor is decided per user by the superadmin (AUGE_SISUSUARIO.SISU_DOBLEFACTOR, read on the server with the
+/// password check; nothing the client sends changes it). validate-credentials checks the password and, when correct:
+/// flag on → starts a login attempt and returns the systems plus a short-lived pending token
+/// (<see cref="SegundoFactorSesiones"/>) and whether the user must enrol or type a code (SegundoFactorController),
+/// asked at every login; flag off → no step: the server mints the proof itself and returns it
+/// (<see cref="SegundoFactorNoRequeridoResponse"/>). POST login is the same for both: it checks the password,
+/// inactive user and system exactly as before, and only issues the session token with a live, unspent proof of that
 /// user (<see cref="LoginRequest.segundoFactorToken"/>), which it spends. switchSistema keeps working for an
 /// authenticated session without asking the code again.
 /// odd/tasks/conectados.md T2 (S7): logout also removes the user from the connected users
 /// (<see cref="PresenciaUsuarios"/>) at once, without changing its response.
+/// odd/tasks/superadmin-multisistema.md T1 (S2, S4, S6): an active superadmin also gets the "Control" entry
+/// (<see cref="SistemaSuperAdmin"/>, SIST_ID <see cref="AuthJwt.IdSistemaSuperAdmin"/>) in validate-credentials and, for
+/// their own account, getSistemasByCorreo. Choosing it in login or switchSistema re-checks the flag on the server and
+/// issues a superadmin-mode token (<see cref="AuthJwt.IssueModoSuperAdmin"/>) without needing an assigned system;
+/// anyone else gets the unassigned-system 404. A normal system keeps requiring the assignment, superadmins included.
+/// The access log stores no system for the superadmin mode.
 /// </summary>
 [ApiController]
 [Route("api/v1/auth")]
@@ -33,14 +42,20 @@ public class LoginController(
     PresenciaUsuarios presencia) : ControllerBase
 {
     private const string InvalidCredentialsMessage = "Correo o contraseña inválida";
+    private const string SistemaNoEncontradoMessage = "Sistema no encontrado para el usuario";
 
     [HttpPost("validate-credentials")]
     public async Task<IActionResult> ValidateCredentials([FromBody] ValidateCredentialsRequest request, CancellationToken cancellationToken)
     {
         Response.Headers.CacheControl = "no-store";
-        var validacion = loginRepository is ILoginMotivoRepository conMotivo
-            ? await conMotivo.ValidarCredencialesAsync(request.correo, request.pass, cancellationToken)
-            : new ValidacionCredencialesResult(await loginRepository.ValidateCredentialsAsync(request.correo, request.pass, cancellationToken));
+        // doble-factor-por-usuario T2 (S6): a repository that cannot report the flag means "second factor required".
+        var (validacion, dobleFactorRequerido) = loginRepository switch
+        {
+            ILoginDobleFactorRepository conBandera => await conBandera.ValidarCredencialesDobleFactorAsync(request.correo, request.pass, cancellationToken),
+            ILoginMotivoRepository conMotivo => new(await conMotivo.ValidarCredencialesAsync(request.correo, request.pass, cancellationToken), true),
+            _ => new ValidacionDobleFactorResult(new ValidacionCredencialesResult(
+                await loginRepository.ValidateCredentialsAsync(request.correo, request.pass, cancellationToken)), true)
+        };
         if (validacion.Sistemas is null)
         {
             // F4 (RF-F4-2): first step of the login screen, so a rejected attempt is a failed login.
@@ -57,11 +72,22 @@ public class LoginController(
             return StatusCode(StatusCodes.Status500InternalServerError, contractMapper.MapLoginError(500, "Error de autenticación"));
         }
 
-        var estado = await segundoFactor.ObtenerEstadoAsync(sisuId, cancellationToken);
+        // superadmin-multisistema T1 (S4): a superadmin also picks the "Control" mode, even with no system.
         var esSuperAdmin = await ReadEsSuperAdminAsync(sisuId, cancellationToken);
+        IReadOnlyList<object> sistemas = esSuperAdmin ? [.. validacion.Sistemas, SistemaSuperAdmin.Opcion()] : validacion.Sistemas;
+
+        // T2 (S6): second factor off → the password was just validated here, so the server mints the proof that
+        // POST login spends. No step, no enrolment, no second-factor event in the access log (none took place).
+        if (!dobleFactorRequerido)
+        {
+            return Ok(new ValidarCredencialesResponse(sistemas, new SegundoFactorNoRequeridoResponse(
+                sesiones.EmitirComprobanteSinSegundoFactor(sisuId), SegundoFactorSesiones.VigenciaSegundos)));
+        }
+
+        var estado = await segundoFactor.ObtenerEstadoAsync(sisuId, cancellationToken);
         var correo = string.IsNullOrWhiteSpace(validacion.Correo) ? request.correo.Trim() : validacion.Correo.Trim();
         var paso = sesiones.IniciarPaso(sisuId, correo, esSuperAdmin);
-        return Ok(new ValidarCredencialesResponse(validacion.Sistemas, new SegundoFactorPasoResponse(paso,
+        return Ok(new ValidarCredencialesResponse(sistemas, new SegundoFactorPasoResponse(paso,
             SegundoFactorRespuestas.Estado(estado), SegundoFactorRespuestas.RequiereEnrolamiento(estado), SegundoFactorSesiones.VigenciaSegundos)));
     }
 
@@ -69,17 +95,23 @@ public class LoginController(
     public async Task<IActionResult> Login([FromBody] LoginRequest request, CancellationToken cancellationToken)
     {
         Response.Headers.CacheControl = "no-store";
-        var result = await loginRepository.LoginAsync(request.correo, request.pass, request.idSistema, cancellationToken);
+        // T1 (S4, S6): the superadmin mode has no AUGE_SISTEMA row, so nothing about it is stored as a system.
+        var modo = request.idSistema == AuthJwt.IdSistemaSuperAdmin ? loginRepository as ILoginModoSuperAdminRepository : null;
+        int? idSistemaLog = request.idSistema == AuthJwt.IdSistemaSuperAdmin ? null : request.idSistema;
+        var result = modo is not null
+            ? await LoginModoSuperAdminAsync(modo, request, cancellationToken)
+            : await loginRepository.LoginAsync(request.correo, request.pass, request.idSistema, cancellationToken);
 
         if (result is not LoginRepositoryResult loginResult)
         {
-            await RegistrarLoginAsync(LogAccesoResultados.Fallido, null, null, request.correo, false, request.idSistema, cancellationToken);
+            await RegistrarLoginAsync(LogAccesoResultados.Fallido, null, null, request.correo, false, idSistemaLog, cancellationToken);
             return Unauthorized(contractMapper.MapLoginError(401, InvalidCredentialsMessage));
         }
 
         // T4 (RF-F3-5): past the password, nothing comes out (session token, or which systems the user has)
         // without the second-factor proof of this user. Wrong credentials keep their identical 401 above and
         // never touch the proof. The proof is spent only when the session token is actually returned.
+        // doble-factor-por-usuario T3b: a proof minted without second factor needs the flag read by this login to be 0.
         var usuario = loginResult.Usuario as Dictionary<string, object?>;
         var emiteSesion = loginResult.Kind == LoginOutcomeKind.Success && loginResult.Usuario is not null
             && loginResult.Sistema is not null && !string.IsNullOrWhiteSpace(loginResult.AuthToken);
@@ -90,12 +122,12 @@ public class LoginController(
                 ? loginResult.SisuIdIntento
                 : usuario is not null && TryReadSisuId(usuario, out var leido) ? leido : null;
             var comprobado = sisuIdSesion is { } dueno && (emiteSesion
-                ? sesiones.ConsumirComprobante(request.segundoFactorToken, dueno)
-                : sesiones.ComprobanteValido(request.segundoFactorToken, dueno));
+                ? sesiones.ConsumirComprobante(request.segundoFactorToken, dueno, loginResult.DobleFactorRequerido)
+                : sesiones.ComprobanteValido(request.segundoFactorToken, dueno, loginResult.DobleFactorRequerido));
             if (!comprobado)
             {
                 await RegistrarLoginMotivoAsync(LogAccesoResultados.Fallido, LogAccesoMotivos.SegundoFactorInvalido, sisuIdSesion,
-                    request.correo, false, request.idSistema, cancellationToken);
+                    request.correo, false, idSistemaLog, cancellationToken);
                 return SegundoFactorRespuestas.Requerido();
             }
         }
@@ -135,23 +167,58 @@ public class LoginController(
         // A session is only "exitoso" when a token is actually returned.
         if (response is OkObjectResult)
         {
-            await RegistrarLoginAsync(LogAccesoResultados.Exitoso, null, sisuIdSesion, request.correo, esSuperAdmin, request.idSistema, cancellationToken);
+            await RegistrarLoginAsync(LogAccesoResultados.Exitoso, null, sisuIdSesion, request.correo, esSuperAdmin, idSistemaLog, cancellationToken);
         }
         else
         {
             await RegistrarLoginAsync(LogAccesoResultados.Fallido, loginResult.Motivo, loginResult.SisuIdIntento ?? sisuIdSesion,
-                request.correo, false, request.idSistema, cancellationToken);
+                request.correo, false, idSistemaLog, cancellationToken);
         }
 
         return response;
     }
 
+    // T1 (S4, S6): same password/inactive checks as any login, no assigned system needed; the superadmin flag is read
+    // here on the server (a lookup error propagates: the mode is never granted on doubt). Not a superadmin → the
+    // unassigned-system outcome, so the rest of Login (proof check, 404, access log) treats it exactly like one.
+    private async Task<LoginRepositoryResult> LoginModoSuperAdminAsync(ILoginModoSuperAdminRepository modo, LoginRequest request, CancellationToken cancellationToken)
+    {
+        var validacion = await modo.ValidarUsuarioAsync(request.correo, request.pass, cancellationToken);
+        if (validacion.Kind != LoginOutcomeKind.Success
+            || validacion.Usuario is not Dictionary<string, object?> usuario || !TryReadSisuId(usuario, out var sisuId))
+        {
+            return validacion;
+        }
+
+        if (!await superAdminAuthorization.IsSuperAdminAsync(sisuId, cancellationToken))
+        {
+            return new LoginRepositoryResult(LoginOutcomeKind.InvalidSystem, SistemaNoEncontradoMessage,
+                Motivo: LoginMotivoFallo.SistemaNoAsignado, SisuIdIntento: sisuId, DobleFactorRequerido: validacion.DobleFactorRequerido);
+        }
+
+        return validacion with
+        {
+            Sistema = SistemaSuperAdmin.Opcion(),
+            AuthToken = AuthJwt.IssueModoSuperAdmin(AuthJwtSecret.Read(configuration), sisuId, DateTimeOffset.UtcNow)
+        };
+    }
+
     [HttpPost("switchSistema")]
+    [PermitirSuperAdmin(SinPerfilVigente = true)] // T2: a revoked superadmin's mode token can move to an assigned system.
     public async Task<IActionResult> SwitchSistema([FromBody] SwitchSistemaRequest request, CancellationToken cancellationToken)
     {
         if (!TryReadTokenContext(out var tokenContext))
         {
             return Unauthorized(new { message = "No Autorizado!" });
+        }
+
+        // T1 (S4, S6): entering the superadmin mode re-checks the flag on the server; a lookup error propagates.
+        if (request.idSistema == AuthJwt.IdSistemaSuperAdmin)
+        {
+            return await superAdminAuthorization.IsSuperAdminAsync(tokenContext.SisuId, cancellationToken)
+                ? Ok(contractMapper.MapSwitchSistemaSuccess(
+                    AuthJwt.IssueModoSuperAdmin(AuthJwtSecret.Read(configuration), tokenContext.SisuId, DateTimeOffset.UtcNow), SistemaSuperAdmin.Opcion()))
+                : StatusCode(StatusCodes.Status404NotFound, contractMapper.MapLoginError(404, SistemaNoEncontradoMessage));
         }
 
         var result = await loginRepository.SwitchSistemaAsync(tokenContext.SisuId, request.idSistema, cancellationToken);
@@ -176,13 +243,28 @@ public class LoginController(
     }
 
     [HttpGet("getSistemasByCorreo")]
+    [PermitirSuperAdmin(SinPerfilVigente = true)] // T2: the system selector of a revoked superadmin's mode token.
     public async Task<IActionResult> GetSistemasByCorreo([FromQuery] string correo, CancellationToken cancellationToken)
     {
-        var sistemas = await loginRepository.GetSistemasByCorreoAsync(correo, cancellationToken);
+        IReadOnlyList<object> sistemas = await loginRepository.GetSistemasByCorreoAsync(correo, cancellationToken);
+        if (await OfreceModoSuperAdminAsync(correo, cancellationToken))
+        {
+            sistemas = [.. sistemas, SistemaSuperAdmin.Opcion()];
+        }
+
         return Ok(sistemas);
     }
 
+    // T1 (S4): only the caller's own account gets the "Control" entry, so nobody learns from this route
+    // whether another e-mail is a superadmin. The flag drives a list only (degrades to false, like the login flag).
+    private async Task<bool> OfreceModoSuperAdminAsync(string correo, CancellationToken cancellationToken)
+        => TryReadTokenContext(out var caller)
+            && loginRepository is ILoginModoSuperAdminRepository modo
+            && await ReadEsSuperAdminAsync(caller.SisuId, cancellationToken)
+            && await modo.CorreoDelUsuarioAsync(caller.SisuId, correo, cancellationToken);
+
     [HttpPost("logout")]
+    [PermitirSuperAdmin(SinPerfilVigente = true)] // T2: a revoked superadmin's mode token can still end its session.
     public async Task<IActionResult> Logout(CancellationToken cancellationToken)
     {
         var token = Request.Headers["x-access-token"].FirstOrDefault();
@@ -196,7 +278,7 @@ public class LoginController(
 
         // F4 (RF-F4-3): the session ended (dead token stored). The e-mail is filled from the user by the insert.
         await logAcceso.RegistrarAsync(LogAccesoCliente.Registro(HttpContext, LogAccesoEventos.Logout, LogAccesoResultados.Exitoso,
-            null, tokenContext.SisuId, null, false, tokenContext.IdSistema), cancellationToken);
+            null, tokenContext.SisuId, null, false, tokenContext.ModoSuperAdmin ? null : tokenContext.IdSistema), cancellationToken);
         return Ok(response);
     }
 
@@ -318,6 +400,7 @@ public class LoginController(
 
 public sealed record ValidateCredentialsRequest(string correo, string pass);
 /// <param name="segundoFactorToken">T4: single-use proof returned by the second-factor step (verificar,
-/// enrolamiento/confirmar or recuperacion). The name contains "token" so the error log masks it (RequestBodyCapture).</param>
+/// enrolamiento/confirmar or recuperacion), or by validate-credentials itself for a user with the second factor off
+/// (doble-factor-por-usuario T2). The name contains "token" so the error log masks it (RequestBodyCapture).</param>
 public sealed record LoginRequest(string correo, string pass, int idSistema, string? segundoFactorToken = null);
 public sealed record SwitchSistemaRequest(int idSistema);

@@ -50,19 +50,40 @@
             <div class="login-note login-note-spaced"><i class="pi pi-clock" aria-hidden="true"></i><span>{{ notaClave }}</span></div>
           }
           <label class="step-question" for="login-password">Perfecto. Ahora <b>tu contraseña</b>.</label>
-          <input
-            #passwordInput
-            id="login-password"
-            pInputText
-            class="step-input"
-            type="password"
-            name="password"
-            autocomplete="current-password"
-            [(ngModel)]="password"
-            (ngModelChange)="onPasswordChange()"
-            [disabled]="loading"
-            placeholder="••••••••"
-          />
+          <div class="password-field">
+            <input
+              #passwordInput
+              id="login-password"
+              pInputText
+              class="step-input"
+              [type]="claveVisible ? 'text' : 'password'"
+              name="password"
+              autocomplete="current-password"
+              [(ngModel)]="password"
+              (ngModelChange)="onPasswordChange()"
+              [disabled]="loading"
+              placeholder="••••••••"
+            />
+            <button
+              type="button"
+              class="password-reveal"
+              tabindex="0"
+              aria-label="Mostrar contraseña mientras mantenés el puntero"
+              aria-controls="login-password"
+              [attr.aria-pressed]="claveVisible"
+              (pointerenter)="ojoEntra($event)"
+              (pointerleave)="ojoSale()"
+              (pointerdown)="ojoPresion(true)"
+              (pointerup)="ojoPresion(false)"
+              (pointercancel)="ojoPresion(false)"
+              (mousedown)="$event.preventDefault()"
+              (keydown)="ojoTecla($event, true)"
+              (keyup)="ojoTecla($event, false)"
+              (blur)="ojoBlur()"
+            >
+              <i class="pi" [class.pi-eye]="!claveVisible" [class.pi-eye-slash]="claveVisible" aria-hidden="true"></i>
+            </button>
+          </div>
           <ng-container *ngTemplateOutlet="errorTpl"></ng-container>
           <p *ngIf="validating" class="sr-only" role="status" aria-live="polite">Validando credenciales...</p>
           <div class="step-actions">
@@ -366,12 +387,16 @@
             <button
               type="button"
               class="system-option"
+              [class.system-option-superadmin]="esOpcionSuperAdmin(sistema)"
               [disabled]="loading"
               [attr.aria-busy]="loading && idSistema === sistema.SIST_ID"
               (click)="selectSistema(sistema.SIST_ID)"
             >
               <kbd>{{ i + 1 }}</kbd>
-              <span class="system-option-name">{{ sistema.SIST_NOMBRE }}</span>
+              <span class="system-option-name">
+                @if (esOpcionSuperAdmin(sistema)) { <i class="pi pi-shield" aria-hidden="true"></i> }
+                {{ sistema.SIST_NOMBRE }}
+              </span>
               <span class="system-option-state">
                 {{ loading && idSistema === sistema.SIST_ID ? 'Ingresando…' : 'Entrar →' }}
               </span>

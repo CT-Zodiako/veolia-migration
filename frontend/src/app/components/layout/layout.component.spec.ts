@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { Subject, of, throwError } from 'rxjs';
@@ -23,6 +23,12 @@ const TREE = [
   { id: 300, label: 'Suministros', children: [{ id: 301, label: 'Indices CRA' }] }
 ];
 
+// odd/tasks/superadmin-multisistema.md T4 (S4): a superadmin session in the "Control" option.
+const modoSuperAdmin = () => ({ isSuperAdmin: vi.fn(() => true), isModoSuperAdmin: vi.fn(() => true) });
+// The same superadmin working in one of their normal systems.
+const superAdminEnSistemaNormal = () => ({ isSuperAdmin: vi.fn(() => true), isModoSuperAdmin: vi.fn(() => false) });
+const OPCION_SUPERADMIN = { SIST_ID: -1, SIST_NOMBRE: 'Control', esModoSuperAdmin: true };
+
 function setup(opts: { url?: string; sistema?: object | null; usuario?: object | null; auth?: Record<string, unknown> } = {}) {
   localStorage.clear();
   localStorage.setItem('jwtOken', 'tok');
@@ -38,6 +44,7 @@ function setup(opts: { url?: string; sistema?: object | null; usuario?: object |
     getSistemasByCorreo: vi.fn(() => of([{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }, { SIST_ID: 3, SIST_NOMBRE: 'SUI853' }])),
     switchSistema: vi.fn(() => of({})),
     isSuperAdmin: vi.fn(() => false),
+    isModoSuperAdmin: vi.fn(() => false),
     perfilSesionCambiado$: new Subject<void>(),
     ...opts.auth
   };
@@ -203,14 +210,14 @@ describe('LayoutComponent (legacy App.vue + MenuService.js)', () => {
     expect(component.usuarioInicial).toBe('S');
   });
 
-  // F6 (RF-F6-8, odd/tasks/seguridad.md S1): the superadmin group comes from the session flag, not from AUGE_MENU.
-  // T8 (S6, supersedes the S5 "group added on top of the normal menu"): the profile is exclusive, so a superadmin
-  // sees only the Superadministrador group, even when the menu API returned normal items.
-  it('shows a superadmin only the Superadministrador group, under SISTEMA, even if the menu API returned items', () => {
-    const { component } = setup({ auth: { isSuperAdmin: vi.fn(() => true) } });
-    expect(component.menuGroups.map((g) => g.label)).toEqual(['Superadministrador']);
+  // F6 (RF-F6-8, odd/tasks/seguridad.md S1): the superadmin group comes from the session, not from AUGE_MENU.
+  // T8 (S6) narrowed by superadmin-multisistema S4: superadmin mode is exclusive, so it shows only the
+  // Control group, even when the menu API returned normal items.
+  it('shows superadmin mode only the Control group, under SISTEMA, even if the menu API returned items', () => {
+    const { component } = setup({ sistema: OPCION_SUPERADMIN, auth: modoSuperAdmin() });
+    expect(component.menuGroups.map((g) => g.label)).toEqual(['Control']);
     expect(component.menuSections.map((s) => [s.label, s.groups.map((g) => g.label)])).toEqual([
-      ['SISTEMA', ['Superadministrador']]
+      ['SISTEMA', ['Control']]
     ]);
   });
 
@@ -231,47 +238,81 @@ describe('LayoutComponent (legacy App.vue + MenuService.js)', () => {
     expect(component.menuGroups.map((g) => g.label)).toEqual(['Inicio', 'Configuración']);
   });
 
-  // T8 (S6): Inicio of a superadmin is its Panel; everyone else keeps "/".
-  it('uses /panel as the home route of a superadmin and "/" for everyone else', () => {
-    expect(setup({ auth: { isSuperAdmin: vi.fn(() => true) } }).component.rutaInicio).toBe('/panel');
+  // superadmin-multisistema S4/S3 ("cada uno separado"): in a normal system a superadmin gets only that system's
+  // AUGE_MENU groups, without the Control group, and Inicio as home.
+  it('shows a superadmin in a normal system only the normal menu, without the Control group', () => {
+    const { component, authService } = setup({ auth: superAdminEnSistemaNormal() });
+    expect(authService.getGeneralMenuTree).toHaveBeenCalledWith(1);
+    expect(component.menuGroups.map((g) => g.label)).toEqual(['Inicio', 'Configuración']);
+    expect(component.menuSections.flatMap((s) => s.groups.map((g) => g.label))).not.toContain('Control');
+    expect(component.rutaInicio).toBe('/');
+  });
+
+  // T8 (S6) by mode (superadmin-multisistema S4): Inicio of superadmin mode is its Panel; everyone else keeps "/".
+  it('uses /panel as the home route in superadmin mode and "/" for everyone else', () => {
+    expect(setup({ sistema: OPCION_SUPERADMIN, auth: modoSuperAdmin() }).component.rutaInicio).toBe('/panel');
     TestBed.resetTestingModule();
     expect(setup().component.rutaInicio).toBe('/');
   });
 
-  // T8 (S6): the system selector stays (the session needs a system) but never leads a superadmin to a normal page.
-  it('returns a superadmin to /panel after switching system', () => {
-    const { component, router } = setup({ auth: { isSuperAdmin: vi.fn(() => true) } });
-    component.cambiarSistema(3);
+  // superadmin-multisistema S4: the selector moves a superadmin into the "Control" option and back.
+  it('switches a superadmin into the "Control" option: /panel and only the Control group', async () => {
+    const auth = superAdminEnSistemaNormal();
+    const { component, authService, router } = setup({
+      auth: {
+        ...auth,
+        getSistemasByCorreo: vi.fn(() => of([{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }, OPCION_SUPERADMIN])),
+        switchSistema: vi.fn(() => { auth.isModoSuperAdmin.mockReturnValue(true); return of({}); })
+      }
+    });
+    expect(component.sistemasDisponibles.map((s) => s.SIST_ID)).toEqual([1, -1]);
+    component.cambiarSistema(-1);
+    expect(authService.switchSistema).toHaveBeenCalledWith(-1);
+    expect(component.sistemaSeleccionadoId).toBe(-1);
     expect(router.navigate).toHaveBeenCalledWith(['/panel']);
-    expect(router.navigate).not.toHaveBeenCalledWith(['/']);
-    expect(component.menuGroups.map((g) => g.label)).toEqual(['Superadministrador']);
+    await Promise.resolve();
+    expect(component.menuGroups.map((g) => g.label)).toEqual(['Control']);
+  });
+
+  it('switches a superadmin out of the "Control" option: Inicio and the normal menu', async () => {
+    const auth = modoSuperAdmin();
+    const { component, router } = setup({
+      sistema: OPCION_SUPERADMIN,
+      auth: { ...auth, switchSistema: vi.fn(() => { auth.isModoSuperAdmin.mockReturnValue(false); return of({}); }) }
+    });
+    expect(component.menuGroups.map((g) => g.label)).toEqual(['Control']);
+    component.cambiarSistema(3);
+    expect(router.navigate).toHaveBeenCalledWith(['/']);
+    expect(router.navigate).not.toHaveBeenCalledWith(['/panel']);
+    await Promise.resolve();
+    expect(component.menuGroups.map((g) => g.label)).toEqual(['Inicio', 'Configuración']);
   });
 
   // T4b (L16): a superadmin who revokes their own profile loses the group without reloading the page;
   // T8 (S6): the normal menu is read again, since the superadmin session had none.
-  it('removes the superadmin group and reloads the normal menu when the session flag changes', () => {
-    const esSuperAdmin = vi.fn(() => true);
-    const { component, authService } = setup({ auth: { isSuperAdmin: esSuperAdmin } });
-    esSuperAdmin.mockReturnValue(false);
+  it('removes the superadmin group and reloads the normal menu when the session leaves superadmin mode', () => {
+    const auth = modoSuperAdmin();
+    const { component, authService } = setup({ auth });
+    auth.isModoSuperAdmin.mockReturnValue(false);
 
     (authService.perfilSesionCambiado$ as Subject<void>).next();
 
     expect(authService.getUserMenu).toHaveBeenCalledTimes(2);
     expect(component.menuGroups.map((g) => g.label)).toEqual(['Inicio', 'Configuración']);
-    expect(component.menuSections.flatMap((s) => s.groups.map((g) => g.label))).not.toContain('Superadministrador');
+    expect(component.menuSections.flatMap((s) => s.groups.map((g) => g.label))).not.toContain('Control');
   });
 
   it('keeps the superadmin group when the AUGE_MENU request fails', () => {
     const { component } = setup({
-      auth: { isSuperAdmin: vi.fn(() => true), getUserMenu: vi.fn(() => throwError(() => ({ status: 500 }))) }
+      auth: { ...modoSuperAdmin(), getUserMenu: vi.fn(() => throwError(() => ({ status: 500 }))) }
     });
-    expect(component.menuGroups.map((g) => g.label)).toEqual(['Superadministrador']);
+    expect(component.menuGroups.map((g) => g.label)).toEqual(['Control']);
   });
 
   it('opens the superadmin group on its page', () => {
-    const { component } = setup({ url: '/logs-acceso', auth: { isSuperAdmin: vi.fn(() => true) } });
-    expect(component.getBreadcrumb()).toBe('Superadministrador');
-    expect(component.menuGroups.find((g) => g.label === 'Superadministrador')?.expanded).toBe(true);
+    const { component } = setup({ url: '/logs-acceso', auth: modoSuperAdmin() });
+    expect(component.getBreadcrumb()).toBe('Control');
+    expect(component.menuGroups.find((g) => g.label === 'Control')?.expanded).toBe(true);
   });
 
   it('falls back to "Usuario" without a session user', () => {
@@ -298,14 +339,16 @@ class BlankPageComponent {}
 describe('LayoutComponent shell (rendered)', () => {
   afterEach(() => localStorage.clear());
 
-  async function render(url: string, esSuperAdmin = false) {
+  async function render(url: string, enModoSuperAdmin = false, sistemas: object[] = [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }]) {
     localStorage.clear();
     localStorage.setItem('jwtOken', 'tok');
     localStorage.setItem('usuario', JSON.stringify({ SISU_ID: 9, SISU_NOMBRE: 'Ana', SISU_APELLIDO: 'Pérez', SISU_CORREO: 'ana@veolia.com' }));
-    localStorage.setItem('sistema', JSON.stringify({ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }));
+    localStorage.setItem('sistema', JSON.stringify(enModoSuperAdmin ? OPCION_SUPERADMIN : { SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }));
     TestBed.configureTestingModule({
       imports: [LayoutComponent],
       providers: [
+        // The app is zoneless (main.ts): render the shell the same way.
+        provideZonelessChangeDetection(),
         provideRouter([{ path: '**', component: BlankPageComponent }]),
         MessageService,
         {
@@ -313,10 +356,11 @@ describe('LayoutComponent shell (rendered)', () => {
           useValue: {
             getUserMenu: vi.fn(() => of([{ MENU_ID: 100 }, { MENU_ID: 200 }, { MENU_ID: 201 }, { MENU_ID: 204 }])),
             getGeneralMenuTree: vi.fn(() => of(TREE)),
-            getSistemasByCorreo: vi.fn(() => of([{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }])),
+            getSistemasByCorreo: vi.fn(() => of(sistemas)),
             switchSistema: vi.fn(() => of({})),
             logout: vi.fn(() => of({})),
-            isSuperAdmin: vi.fn(() => esSuperAdmin),
+            isSuperAdmin: vi.fn(() => enModoSuperAdmin),
+            isModoSuperAdmin: vi.fn(() => enModoSuperAdmin),
             perfilSesionCambiado$: new Subject<void>()
           }
         },
@@ -352,42 +396,42 @@ describe('LayoutComponent shell (rendered)', () => {
     expect(el.querySelector('.top-bar-breadcrumb')).toBeNull();
   });
 
-  it('renders the Superadministrador entry only for a superadmin', async () => {
+  it('renders the Control entry only in superadmin mode', async () => {
     const admin = await render('/');
-    expect(admin.texts('.menu-section .nav-label')).not.toContain('Superadministrador');
+    expect(admin.texts('.menu-section .nav-label')).not.toContain('Control');
     TestBed.resetTestingModule();
     const superAdmin = await render('/logs-acceso', true);
-    expect(superAdmin.texts('.menu-section .nav-label')).toContain('Superadministrador');
+    expect(superAdmin.texts('.menu-section .nav-label')).toContain('Control');
     expect(superAdmin.texts('.submenu-item.active')).toEqual(['Logs de Acceso']);
     expect(superAdmin.texts('.top-bar-title')).toEqual(['Logs de Acceso']);
   });
 
-  // T8 (S6): a superadmin's sidebar is only the Superadministrador section (no Inicio, no AUGE_MENU groups).
-  it('renders only the Superadministrador section for a superadmin', async () => {
+  // T8 (S6): a superadmin's sidebar is only the Control section (no Inicio, no AUGE_MENU groups).
+  it('renders only the Control section in superadmin mode', async () => {
     const { texts } = await render('/panel', true);
     expect(texts('.menu-section-title')).toEqual(['SISTEMA']);
-    expect(texts('.menu-section .nav-label')).toEqual(['Superadministrador']);
+    expect(texts('.menu-section .nav-label')).toEqual(['Control']);
     expect(texts('.submenu-item')).toEqual(['Panel', 'Logs de Acceso', 'Auditoría', 'Superadministradores', 'Módulo de Seguridad', 'Llaves de API']);
   });
 
-  // odd/tasks/apikeys.md T4 (S1): Llaves de API is a Superadministrador entry with its top-bar title.
-  it('marks Llaves de API active under Superadministrador for a superadmin', async () => {
+  // odd/tasks/apikeys.md T4 (S1): Llaves de API is a Control entry with its top-bar title.
+  it('marks Llaves de API active under Control for a superadmin', async () => {
     const { texts } = await render('/llaves-api', true);
     expect(texts('.submenu-item.active')).toEqual(['Llaves de API']);
     expect(texts('.top-bar-title')).toEqual(['Llaves de API']);
-    expect(texts('.top-bar-breadcrumb')).toEqual(['Superadministrador']);
+    expect(texts('.top-bar-breadcrumb')).toEqual(['Control']);
   });
 
-  // T9 (S2, S6): the Módulo de Seguridad is a Superadministrador entry: active there, same top-bar title.
-  it('marks Módulo de Seguridad active under Superadministrador for a superadmin', async () => {
+  // T9 (S2, S6): the Módulo de Seguridad is a Control entry: active there, same top-bar title.
+  it('marks Módulo de Seguridad active under Control for a superadmin', async () => {
     const { texts } = await render('/seguridad', true);
     expect(texts('.submenu-item.active')).toEqual(['Módulo de Seguridad']);
     expect(texts('.top-bar-title')).toEqual(['Módulo de Seguridad']);
-    expect(texts('.top-bar-breadcrumb')).toEqual(['Superadministrador']);
+    expect(texts('.top-bar-breadcrumb')).toEqual(['Control']);
   });
 
   // T8 (S6): the logo is the superadmin's way back to its Panel; for everyone else the header is unchanged.
-  it('links the logo to /panel for a superadmin only', async () => {
+  it('links the logo to /panel in superadmin mode only', async () => {
     const superAdmin = await render('/auditoria', true);
     expect(superAdmin.el.querySelector('a.sidebar-home-link')?.getAttribute('href')).toBe('/panel');
     expect(superAdmin.el.querySelector('a.sidebar-home-link img.sidebar-logo')).not.toBeNull();
@@ -395,6 +439,68 @@ describe('LayoutComponent shell (rendered)', () => {
     const normal = await render('/');
     expect(normal.el.querySelector('a.sidebar-home-link')).toBeNull();
     expect(normal.el.querySelector('img.sidebar-logo')).not.toBeNull();
+  });
+
+  // superadmin-multisistema S4: the system selector shows the "Control" option apart, with a shield.
+  it('shows the "Control" option in the system selector, marked with a shield', async () => {
+    const { fixture, el, texts } = await render('/', false, [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }, OPCION_SUPERADMIN]);
+    expect(el.querySelector('.sistema-switch-button .pi-building')).not.toBeNull();
+    (el.querySelector('.sistema-switch-button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(texts('.sistema-dropdown-item')).toEqual(['VEO-Regulator', 'Control']);
+    const [normal, superAdmin] = Array.from(el.querySelectorAll('.sistema-dropdown-item'));
+    expect(normal.classList.contains('active')).toBe(true);
+    expect(normal.querySelector('.pi-building')).not.toBeNull();
+    expect(normal.classList.contains('sistema-dropdown-item-superadmin')).toBe(false);
+    expect(superAdmin.querySelector('.pi-shield')).not.toBeNull();
+    expect(superAdmin.classList.contains('sistema-dropdown-item-superadmin')).toBe(true);
+  });
+
+  // User: "arregla esto cuando doy clic en otor lado no se cierra": the system selector closes on a click
+  // anywhere outside it and on Escape, but not on a click inside its own panel.
+  const DOS_SISTEMAS = [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }, { SIST_ID: 3, SIST_NOMBRE: 'SUI853' }];
+
+  async function abrirSelectorSistema() {
+    const r = await render('/', false, DOS_SISTEMAS);
+    r.fixture.autoDetectChanges();
+    const trigger = r.el.querySelector('.sistema-switch-button') as HTMLButtonElement;
+    trigger.click();
+    await r.fixture.whenStable();
+    expect(r.el.querySelector('.sistema-dropdown')).not.toBeNull();
+    return { ...r, trigger };
+  }
+
+  it('closes the system selector on a click anywhere outside it', async () => {
+    const { fixture, el } = await abrirSelectorSistema();
+    document.body.click();
+    await fixture.whenStable();
+    expect(el.querySelector('.sistema-dropdown')).toBeNull();
+  });
+
+  it('keeps the system selector open on a click inside it until a system is chosen', async () => {
+    const { fixture, el } = await abrirSelectorSistema();
+    (el.querySelector('.sistema-dropdown') as HTMLElement).click();
+    await fixture.whenStable();
+    expect(el.querySelector('.sistema-dropdown')).not.toBeNull();
+    (el.querySelectorAll('.sistema-dropdown-item')[1] as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(TestBed.inject(AuthService).switchSistema).toHaveBeenCalledWith(3);
+    expect(el.querySelector('.sistema-dropdown')).toBeNull();
+  });
+
+  it('closes the system selector on Escape and returns focus to its button', async () => {
+    const { fixture, el, trigger } = await abrirSelectorSistema();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await fixture.whenStable();
+    expect(el.querySelector('.sistema-dropdown')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('marks the current "Control" option in the selector button with a shield', async () => {
+    const { el, texts } = await render('/panel', true, [{ SIST_ID: 1, SIST_NOMBRE: 'VEO-Regulator' }, OPCION_SUPERADMIN]);
+    expect(texts('.sistema-switch-button')).toEqual(['Control']);
+    expect(el.querySelector('.sistema-switch-button .pi-shield')).not.toBeNull();
+    expect(el.querySelector('.sistema-switch-button .pi-building')).toBeNull();
   });
 
   it('has no floating help button', async () => {

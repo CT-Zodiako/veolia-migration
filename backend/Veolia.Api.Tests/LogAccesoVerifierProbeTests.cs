@@ -104,7 +104,7 @@ public sealed class LogAccesoVerifierProbeTests(AuthApiSmokeFactory factory) : I
         };
         var client = Client(log);
         using var req = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/logsAcceso/exportar");
-        req.Headers.Add("x-access-token", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        req.Headers.Add("x-access-token", TestJwt.BuildModoSuperAdmin());
         var resp = await client.SendAsync(req);
         var csv = Encoding.UTF8.GetString(await resp.Content.ReadAsByteArrayAsync());
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
@@ -112,7 +112,8 @@ public sealed class LogAccesoVerifierProbeTests(AuthApiSmokeFactory factory) : I
         {
             var cells = line.Split("\";\"").Select(c => c.Trim('"', '﻿')).ToArray();
             Assert.False(cells[4].Length > 0 && "=+-@\t\r\n".Contains(cells[4][0]), "unsafe correo cell: " + cells[4]);
-            Assert.False(cells[9].Length > 0 && "=+-@\t\r\n".Contains(cells[9][0]), "unsafe UA cell: " + cells[9]);
+            // The user agent is no longer exported: the last cell is the IP.
+            Assert.Equal(9, cells.Length);
         }
     }
 
@@ -162,6 +163,7 @@ public sealed class LogAccesoVerifierProbeTests(AuthApiSmokeFactory factory) : I
         public Task InsertarAsync(RegistroAcceso r, CancellationToken ct) => Task.CompletedTask;
         public Task<LogAccesoPagina> ConsultarAsync(LogAccesoFiltro f, int p, int t, CancellationToken ct) => Task.FromResult(new LogAccesoPagina([], 0));
         public Task<IReadOnlyList<LogAccesoFila>> ExportarAsync(LogAccesoFiltro f, int m, CancellationToken ct) => Task.FromResult<IReadOnlyList<LogAccesoFila>>([]);
+        public Task<LogAccesoResumen> ResumirAsync(LogAccesoFiltro f, CancellationToken ct) => Task.FromResult(LogAccesoResumen.Vacio);
     }
 
     private sealed class HangingLog : ILogAccesoRepository
@@ -169,6 +171,7 @@ public sealed class LogAccesoVerifierProbeTests(AuthApiSmokeFactory factory) : I
         public Task InsertarAsync(RegistroAcceso r, CancellationToken ct) => new TaskCompletionSource().Task; // ignores the token
         public Task<LogAccesoPagina> ConsultarAsync(LogAccesoFiltro f, int p, int t, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<LogAccesoFila>> ExportarAsync(LogAccesoFiltro f, int m, CancellationToken ct) => throw new NotSupportedException();
+        public Task<LogAccesoResumen> ResumirAsync(LogAccesoFiltro f, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class FailLogin(LoginMotivoFallo? motivo, string? okCorreo = null, object? inner = null) : ILoginRepository, ILoginMotivoRepository

@@ -90,7 +90,7 @@ public sealed class T4VerifierProbeTests
     {
         var db = new AudRecConnection().Responder("AND m.MENU_SISTEMA = :sistema ORDER BY um.MENU_ID", Ids("MENU_ID"), Ids("MENU_ID", 11));
         var resp = await new MenuRepository(new AudRecFactory(db)).UptUserMenuAsync(44, [11, 11], 1, Actor, default);
-        Assert.Equal(2, (int)resp!.GetType().GetProperty("rowsAffected")!.GetValue(resp)!);
+        Assert.Equal(2, resp.RowsAffected);
         Assert.Contains(AuditoriaEscritura.UltimoCambioSql, db.Sqls);
         Assert.Equal(new RegistroAuditoria(AuditoriaTipos.AsignacionMenus, Actor, 44, "Menús del sistema 1", "Ninguno", "11"), Assert.Single(db.Auditorias));
     }

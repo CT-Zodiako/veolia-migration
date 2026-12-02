@@ -39,6 +39,12 @@ export interface RolDeUsuario {
   estado: number;
   activo: boolean;
   items: number[];
+  /**
+   * Systems (MENU_SISTEMA) of the role's ACTIVE options, as the API computes them. Informative only: since
+   * roles-prevalecen L14 an active role prevails in every system, so the screens do not decide with it. Absent from an
+   * older API.
+   */
+  sistemas?: number[];
 }
 
 /** A role as a chip of the Usuarios "Roles" column (T3b): name and state only. */
@@ -130,7 +136,7 @@ export class RolesService {
     return this.http.post<RolRespuesta>(`${this.base}/usuarios/${sisuId}/asignar`, { rolId }, { context: this.cambio() });
   }
 
-  /** Removes the role only: the user's direct permissions stay (S2). */
+  /** Removes the role only: the individual permissions turned off when it was assigned do not come back (roles-prevalecen.md S2). */
   retirar(sisuId: number, rolId: number): Observable<RolRespuesta> {
     return this.http.post<RolRespuesta>(`${this.base}/usuarios/${sisuId}/retirar`, { rolId }, { context: this.cambio() });
   }

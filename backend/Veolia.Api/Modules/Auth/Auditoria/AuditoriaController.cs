@@ -53,6 +53,34 @@ public class AuditoriaController(
         return Ok(new AuditoriaPaginaResponse(resultado.Filas.Select(ToResponse).ToList(), resultado.Total, numeroPagina, tamano));
     }
 
+    // Auditoría KPI cards: summary of every row the list's filters match (one bounded aggregate), same filters,
+    // validation and superadmin check as the list.
+    [HttpGet("resumen")]
+    public async Task<IActionResult> Resumen(
+        [FromQuery] string? desde,
+        [FromQuery] string? hasta,
+        [FromQuery] string? usuario,
+        [FromQuery] string? tipo,
+        [FromQuery] string? objetivo,
+        [FromQuery] string? horaDesde,
+        [FromQuery] string? horaHasta,
+        CancellationToken cancellationToken)
+    {
+        if (await superAdminAuthorization.RequireSuperAdminAsync(Request, cancellationToken) is { } denied)
+        {
+            return denied;
+        }
+
+        if (!TryBuildFiltro(desde, hasta, usuario, tipo, objetivo, horaDesde, horaHasta, out var filtro, out var error))
+        {
+            return BadRequest(new { message = error });
+        }
+
+        var resumen = await auditoriaRepository.ResumirAsync(filtro, cancellationToken);
+        return Ok(new AuditoriaResumenResponse(resumen.Total, resumen.Actores, resumen.Afectados,
+            resumen.Tipos.Select(t => new AuditoriaConteoTipoResponse(t.Tipo, AuditoriaTipos.Etiqueta(t.Tipo), t.Cantidad)).ToList()));
+    }
+
     // RF-F5-11: the filtered rows (not just the visible page) as CSV for Excel, capped at
     // MaxFilasExportacion rows; the X-Auditoria-Truncado header tells the screen when more rows matched.
     [HttpGet("exportar")]
@@ -168,5 +196,10 @@ public sealed record AuditoriaPaginaResponse(
     long total,
     int pagina,
     int tamanoPagina);
+
+/// <summary>Auditoría KPI cards: summary of every row the filters match (see <see cref="AuditoriaResumen"/>).</summary>
+public sealed record AuditoriaResumenResponse(long total, long actores, long afectados, IReadOnlyList<AuditoriaConteoTipoResponse> tipos);
+
+public sealed record AuditoriaConteoTipoResponse(string codigo, string etiqueta, long cantidad);
 
 public sealed record AuditoriaTipoResponse(string codigo, string etiqueta);

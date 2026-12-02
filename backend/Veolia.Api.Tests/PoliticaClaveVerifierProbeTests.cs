@@ -85,7 +85,7 @@ public sealed class PoliticaClaveVerifierProbeTests : IClassFixture<AuthApiSmoke
     public async Task P4_PutRejectsWithoutUpdate(string json, string? message)
     {
         var before = factory.PoliticaClaveRepository.Calls.Count(c => c.StartsWith("Update"));
-        var r = await SendRaw("PUT", Url, json, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var r = await SendRaw("PUT", Url, json, TestJwt.BuildModoSuperAdmin());
         Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
         if (message is not null) Assert.Equal(message, (await Json(r)).GetProperty("message").GetString());
         Assert.Equal(before, factory.PoliticaClaveRepository.Calls.Count(c => c.StartsWith("Update")));
@@ -126,8 +126,7 @@ public sealed class PoliticaClaveVerifierProbeTests : IClassFixture<AuthApiSmoke
     {
         var repo = new StubUsuariosRepository();
         var ctl = new UsuariosController(repo, new AuthContractMapper(), new AllowAll(),
-            new PoliticaClaveRepository(new Throwing(SuperAdminRepositoryFailClosedTests.MakeOra(3135)), NullLogger<PoliticaClaveRepository>.Instance),
-            new Veolia.Api.Infrastructure.Auth.SuperAdminAuthorization(new StubSuperAdminRepository()));
+            new PoliticaClaveRepository(new Throwing(SuperAdminRepositoryFailClosedTests.MakeOra(3135)), NullLogger<PoliticaClaveRepository>.Instance));
         ctl.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
         ctl.ControllerContext.HttpContext.Request.Headers["x-access-token"] = TestJwt.Build(TestJwt.AdminSisuId);
         await Assert.ThrowsAsync<OracleException>(() => ctl.ResetPass(new IdRequest(5), default));

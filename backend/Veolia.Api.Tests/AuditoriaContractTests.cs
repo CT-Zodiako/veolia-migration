@@ -32,7 +32,7 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
 
         var response = await GetAsync(client,
             "/api/v1/auth/auditoria?desde=2026-11-01&hasta=2026-11-25&usuario=%20ada%20&tipo=politica_clave&pagina=2&tamanoPagina=5",
-            TestJwt.Build(TestJwt.SuperAdminSisuId));
+            TestJwt.BuildModoSuperAdmin());
         var body = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -57,7 +57,7 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
     {
         var (client, auditoria, _) = Build();
 
-        var response = await GetAsync(client, "/api/v1/auth/auditoria?" + query, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await GetAsync(client, "/api/v1/auth/auditoria?" + query, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(message, (await ReadJsonAsync(response)).GetProperty("message").GetString());
@@ -71,9 +71,9 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
     {
         var (client, auditoria, _) = Build();
 
-        var response = await GetAsync(client, "/api/v1/auth/auditoria?objetivo=%20Ana%20&horaDesde=8&horaHasta=12", TestJwt.Build(TestJwt.SuperAdminSisuId));
-        await GetAsync(client, "/api/v1/auth/auditoria/exportar?horaHasta=9", TestJwt.Build(TestJwt.SuperAdminSisuId));
-        await GetAsync(client, "/api/v1/auth/auditoria?horaDesde=0&horaHasta=23&objetivo=%20", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await GetAsync(client, "/api/v1/auth/auditoria?objetivo=%20Ana%20&horaDesde=8&horaHasta=12", TestJwt.BuildModoSuperAdmin());
+        await GetAsync(client, "/api/v1/auth/auditoria/exportar?horaHasta=9", TestJwt.BuildModoSuperAdmin());
+        await GetAsync(client, "/api/v1/auth/auditoria?horaDesde=0&horaHasta=23&objetivo=%20", TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal([new AuditoriaFiltro(null, null, null, null, "Ana", 8, 12), new AuditoriaFiltro(null, null, null, null)],
@@ -90,7 +90,7 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
 
         foreach (var url in new[] { "/api/v1/auth/auditoria?", "/api/v1/auth/auditoria/exportar?" })
         {
-            var response = await GetAsync(client, url + query, TestJwt.Build(TestJwt.SuperAdminSisuId));
+            var response = await GetAsync(client, url + query, TestJwt.BuildModoSuperAdmin());
 
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
             Assert.Equal(message, (await ReadJsonAsync(response)).GetProperty("message").GetString());
@@ -106,7 +106,7 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
     {
         var (client, _, _) = Build();
 
-        var tipos = (await ReadJsonAsync(await GetAsync(client, "/api/v1/auth/auditoria/tipos", TestJwt.Build(TestJwt.SuperAdminSisuId)))).EnumerateArray().ToList();
+        var tipos = (await ReadJsonAsync(await GetAsync(client, "/api/v1/auth/auditoria/tipos", TestJwt.BuildModoSuperAdmin()))).EnumerateArray().ToList();
 
         Assert.Equal(AuditoriaTipos.Todos, tipos.Select(t => t.GetProperty("codigo").GetString()));
         Assert.Contains(tipos, t => t.GetProperty("codigo").GetString() == "SUPERADMIN_OTORGADO" && t.GetProperty("etiqueta").GetString() == "Perfil superadministrador otorgado");
@@ -121,7 +121,7 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
     {
         var (client, auditoria, _) = Build();
         auditoria.Filas = [new AuditoriaFila(9, new DateTime(2026, 11, 27, 9, 0, 0), codigo, 101, "ada@veolia.com", null, null, "Llave 4 (Cliente)", null, "ato_AbC1d2E3")];
-        var token = TestJwt.Build(TestJwt.SuperAdminSisuId);
+        var token = TestJwt.BuildModoSuperAdmin();
 
         var tipos = (await ReadJsonAsync(await GetAsync(client, "/api/v1/auth/auditoria/tipos", token))).EnumerateArray().ToList();
         var response = await GetAsync(client, "/api/v1/auth/auditoria?tipo=" + consulta, token);
@@ -146,7 +146,7 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
         var (client, auditoria, _) = Build();
         auditoria.Filas = [Fila(campo: "Nombres", anterior: "=HYPERLINK(\"x\")", nuevo: "Ada")];
 
-        var response = await GetAsync(client, "/api/v1/auth/auditoria/exportar?tipo=USUARIO_MODIFICADO", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await GetAsync(client, "/api/v1/auth/auditoria/exportar?tipo=USUARIO_MODIFICADO", TestJwt.BuildModoSuperAdmin());
         var bytes = await response.Content.ReadAsByteArrayAsync();
         var csv = Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
 
@@ -197,7 +197,7 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
     {
         var (client, auditoria, _) = Build();
 
-        var response = await SendAsync(client, method, url, new { }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await SendAsync(client, method, url, new { }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Contains(response.StatusCode, new[] { HttpStatusCode.NotFound, HttpStatusCode.MethodNotAllowed });
         Assert.Empty(auditoria.Consultas);
@@ -210,7 +210,7 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
     {
         var (client, _, _) = Build();
 
-        var response = await GetAsync(client, "/api/v1/auth/superadmin/usuarios", TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await GetAsync(client, "/api/v1/auth/superadmin/usuarios", TestJwt.BuildModoSuperAdmin());
         var usuarios = (await ReadJsonAsync(response)).EnumerateArray().ToList();
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -228,7 +228,7 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
     {
         var (client, _, perfil) = Build();
 
-        var response = await SendAsync(client, "POST", "/api/v1/auth/superadmin/" + accion, new { sisuId = 44 }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await SendAsync(client, "POST", "/api/v1/auth/superadmin/" + accion, new { sisuId = 44 }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(message, (await ReadJsonAsync(response)).GetProperty("message").GetString());
@@ -247,7 +247,7 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
         var (client, _, perfil) = Build();
         perfil.Resultado = resultado;
 
-        var response = await SendAsync(client, "POST", "/api/v1/auth/superadmin/" + accion, new { sisuId = 44 }, TestJwt.Build(TestJwt.SuperAdminSisuId));
+        var response = await SendAsync(client, "POST", "/api/v1/auth/superadmin/" + accion, new { sisuId = 44 }, TestJwt.BuildModoSuperAdmin());
 
         Assert.Equal(status, response.StatusCode);
         Assert.Equal(message, (await ReadJsonAsync(response)).GetProperty("message").GetString());
@@ -262,8 +262,8 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
         var (client, _, _) = Build(perfil);
 
         var responses = await Task.WhenAll(
-            SendAsync(client, "POST", "/api/v1/auth/superadmin/retirar", new { sisuId = 304 }, TestJwt.Build(TestJwt.SuperAdminSisuId)),
-            SendAsync(client, "POST", "/api/v1/auth/superadmin/retirar", new { sisuId = TestJwt.SuperAdminSisuId }, TestJwt.Build(TestJwt.SuperAdminSisuId)));
+            SendAsync(client, "POST", "/api/v1/auth/superadmin/retirar", new { sisuId = 304 }, TestJwt.BuildModoSuperAdmin()),
+            SendAsync(client, "POST", "/api/v1/auth/superadmin/retirar", new { sisuId = TestJwt.SuperAdminSisuId }, TestJwt.BuildModoSuperAdmin()));
 
         Assert.Single(responses, r => r.StatusCode == HttpStatusCode.OK);
         Assert.Single(perfil.Activos);
@@ -272,8 +272,9 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
     // ---------- Cambios de usuario desde la pantalla de usuarios (RF-F5-3..5, RF-F6-5) ----------
 
     // Criterio: con un único superadministrador activo, desactivarlo desde la pantalla de usuarios se impide.
-    // T4b: only a superadmin may change a superadmin; T8 (S6, exclusive profile) denies the users screen to every
-    // superadmin, so even an admin + superadmin caller is refused (403) before the repository and its 409 rule.
+    // superadmin-multisistema T2 (S3): an admin + superadmin working in a normal system is any admin, so the
+    // superadmin-target protection refuses it (403) before the repository's 409 rule; superadmin accounts are
+    // deactivated from Superadministradores (superadmin mode).
     [Fact]
     public async Task UpdateUsuario_DeactivatingLastSuperAdmin_IsRefused()
     {
@@ -283,17 +284,16 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
             new { id = TestJwt.SuperAdminSisuId, nombre = "Sara", apellido = "Admin", correo = "superadmin@veolia.com", estado = 0 }, TestJwt.Build(TestJwt.AdminSuperAdminSisuId, idSistema: 1));
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.Equal("El perfil superadministrador solo puede acceder a la sección de superadministración.", (await ReadJsonAsync(response)).GetProperty("message").GetString());
+        Assert.Equal(SuperAdminMensajes.ObjetivoProtegido, (await ReadJsonAsync(response)).GetProperty("message").GetString());
     }
 
     // T4b (L17): "Solo un superadmin edita/resetea superadmins" — an admin's write on a superadmin target
-    // answers 403 with a clear message and nothing reaches the repository's write.
+    // answers 403 with a clear message and nothing reaches the repository's write. Systems and menus are
+    // assignable since superadmin-multisistema S5 (next test).
     [Theory]
     [InlineData("/api/v1/auth/updateUsuario")]
     [InlineData("/api/v1/auth/resetPass")]
     [InlineData("/api/v1/auth/setApsxUsuario")]
-    [InlineData("/api/v1/auth/asignarSistema")]
-    [InlineData("/api/v1/auth/uptUserMenu")]
     public async Task AdminWrite_OnSuperAdminTarget_Returns403WithClearMessage(string url)
     {
         var (client, _, _) = Build();
@@ -304,6 +304,22 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal(SuperAdminMensajes.ObjetivoProtegido, (await ReadJsonAsync(response)).GetProperty("message").GetString());
         Assert.Empty(factory.Actores);
+    }
+
+    // superadmin-multisistema S5: an admin may assign systems and menus to a superadmin target; the change reaches
+    // the audited repository with the admin as actor.
+    [Theory]
+    [InlineData("/api/v1/auth/asignarSistema", "AsignarSistema")]
+    [InlineData("/api/v1/auth/uptUserMenu", "UptUserMenu")]
+    public async Task AdminAssignment_OnSuperAdminTarget_IsAllowed(string url, string operacion)
+    {
+        var (client, _, _) = Build();
+        factory.Actores.Clear();
+
+        var response = await SendAsync(client, "POST", url, Cuerpo(TestJwt.SuperAdminSisuId), TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal([$"{operacion}:actor={TestJwt.AdminSisuId}"], factory.Actores);
     }
 
     // The users list marks superadmin rows as protected for a caller who is not superadmin, so the screen
@@ -402,6 +418,9 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
             Exportaciones.Enqueue(filtro);
             return Task.FromResult(Filas);
         }
+
+        public Task<AuditoriaResumen> ResumirAsync(AuditoriaFiltro filtro, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
     }
 
     private sealed class StubPerfilRepository : ISuperAdminPerfilRepository
@@ -436,6 +455,9 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
             Calls.Enqueue($"Estado:{objetivoSisuId}:{activo}:{actorSisuId}");
             return Task.FromResult(CuentaSuperAdminResultado.Aplicado);
         }
+
+        public Task<CambioDobleFactorResultado> CambiarDobleFactorAsync(long objetivoSisuId, bool activo, long actorSisuId, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
     }
 
     /// <summary>Emulates the row lock of the real repository: one decision at a time on the current set.</summary>
@@ -476,6 +498,9 @@ public sealed class AuditoriaContractTests(AuthApiSmokeFactory factory) : IClass
             => throw new NotSupportedException();
 
         public Task<CuentaSuperAdminResultado> CambiarEstadoAsync(long objetivoSisuId, bool activo, long actorSisuId, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
+
+        public Task<CambioDobleFactorResultado> CambiarDobleFactorAsync(long objetivoSisuId, bool activo, long actorSisuId, CancellationToken cancellationToken)
             => throw new NotSupportedException();
     }
 }

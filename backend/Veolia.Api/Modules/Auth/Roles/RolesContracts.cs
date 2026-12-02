@@ -44,7 +44,9 @@ public sealed record RolResumen(
 public sealed record RolDetalle(RolResumen Rol, IReadOnlyList<long> Items);
 
 /// <summary>A role held by a user (RF-F1-7, D1), with its items so the screen can tell the origin of each permission.</summary>
-public sealed record RolDeUsuario(long Id, string Nombre, string? Descripcion, bool Activo, IReadOnlyList<long> Items);
+/// <param name="Sistemas">Systems (MENU_SISTEMA) of the role's active options, sorted. Informative only: since
+/// roles-prevalecen L14 an active role prevails over the individual permissions in every system.</param>
+public sealed record RolDeUsuario(long Id, string Nombre, string? Descripcion, bool Activo, IReadOnlyList<long> Items, IReadOnlyList<int> Sistemas);
 
 /// <summary>A role as a chip of the Usuarios screen (T3b): name and state only.</summary>
 public sealed record RolChip(long Id, string Nombre, bool Activo);
@@ -61,7 +63,8 @@ public sealed record RolDatos(string Nombre, string? Descripcion, IReadOnlyList<
 /// <summary>
 /// F1 roles store (docs/requerimientos-seguridad-accesos.md §3, odd/tasks/roles.md T3): AUGE_ROL, AUGE_ROLMENU and
 /// AUGE_USUAROL (Database/SeguridadAccesos/F1-T2-ROLES.sql). Every change writes its AUGE_AUDITORIA rows (ROL_*) in
-/// the same transaction; removing a role never touches the direct permissions of AUGE_USUAMENU.
+/// the same transaction; assigning a role deactivates the user's individual permissions (AUGE_USUAMENU) outside their
+/// active roles in every system (roles-prevalecen S2/S4); removing a role restores nothing.
 /// </summary>
 public interface IRolesRepository
 {
@@ -83,10 +86,10 @@ public interface IRolesRepository
     /// <summary>The roles (active or not) of every user that holds at least one, in one query, ordered by SISU_ID.</summary>
     Task<IReadOnlyList<UsuarioConRoles>> RolesPorUsuarioAsync(CancellationToken cancellationToken);
 
-    /// <summary>Throws <see cref="SuperAdmin.SuperAdminProtegidoException"/> for a superadmin target and a non-superadmin actor.</summary>
+    /// <summary>superadmin-multisistema S5: an admin or a superadmin may assign a role to a superadmin account.</summary>
     Task<RolCambio> AsignarAsync(long sisuId, long rolId, long actorSisuId, CancellationToken cancellationToken);
 
-    /// <summary>Throws <see cref="SuperAdmin.SuperAdminProtegidoException"/> for a superadmin target and a non-superadmin actor.</summary>
+    /// <summary>superadmin-multisistema S5: an admin or a superadmin may remove a role from a superadmin account.</summary>
     Task<RolCambio> RetirarAsync(long sisuId, long rolId, long actorSisuId, CancellationToken cancellationToken);
 }
 
