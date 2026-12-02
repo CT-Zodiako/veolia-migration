@@ -31,7 +31,7 @@ import { AuditoriaFila, AuditoriaPagina, AuditoriaService } from '../../services
 import { AuthService } from '../../services/auth.service';
 import { BitacoraDiaComponent, BitacoraEventoComponent } from '../shared/bitacora/bitacora.component';
 import { agruparPorDia, agruparRafagas, relativoHoy, textoRafaga } from '../shared/bitacora/bitacora.util';
-import { CambioBitacora, EventoAcceso, cambioBitacora, claveRafagaAcceso, iconoAcceso, sistemaAcceso, verboAcceso } from '../shared/bitacora/bitacora-frases';
+import { CambioBitacora, EventoAcceso, cambioBitacora, claveRafagaAcceso, iconoAcceso, nombreSistemaAcceso, sistemaAcceso, verboAcceso } from '../shared/bitacora/bitacora-frases';
 import { descargarArchivo, mensajeDeErrorBlob } from '../../services/descarga-archivo';
 import { PanelMapaCalorComponent } from './panel-mapa-calor.component';
 import { PanelConectadosComponent } from './panel-conectados.component';
@@ -92,6 +92,10 @@ const plural = (n: number, uno: string, varios: string): string => `${fmt(n)} ${
  * auditados. Superadmin only (route guard + server 403). Read-only; password values are never shown.
  * "Actividad reciente" (with the totals of its buttons) refreshes alone every 30 s while the page is visible, keeping
  * the query and the chosen source; its relative times count from the server clock of the summary.
+ * A quick range (the default "Últimos 7 días" included) follows the server's today: every load and refresh that finds
+ * a new server day moves it to that day and reloads the panel; dates typed by the user stay fixed.
+ * (User report: the period was computed once from the browser clock, so after midnight the 30 s refresh kept asking
+ * for the previous day and the new logins never appeared.)
  * The list tabs read like Logs de acceso and Auditoría (odd/tasks/control-bitacora.md S2): Lista de accesos, Cambios
  * auditados and the latest events of Sistemas are day-grouped bitácoras; Sistemas is a list of system rows.
  * The tab area keeps at least one viewport of height so switching tabs never shortens the page under the scroll
@@ -138,15 +142,16 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
     { clave: 'fallidos', etiqueta: 'Intentos fallidos' }
   ];
 
-  /** Client "today"; the server's `generado` is the reference for times once a summary arrives. */
-  readonly hoy = aIso(new Date());
-  readonly retencion = signal(retencionDe(this.hoy));
+  /** Server "today" (client clock until the first summary gives `generado`); moves forward with the server day. */
+  readonly hoy = signal(aIso(new Date()));
+  readonly retencion = signal(retencionDe(this.hoy()));
 
-  readonly consulta = signal<PanelConsulta>({ ...rangoRapido('7d', this.hoy), horaDesde: 0, horaHasta: 23, sistema: null, tipoUsuario: 'todos' });
+  readonly consulta = signal<PanelConsulta>({ ...rangoRapido('7d', this.hoy()), horaDesde: 0, horaHasta: 23, sistema: null, tipoUsuario: 'todos' });
   /** Dates and hours being edited: applied only when valid. */
   borrador = { desde: this.consulta().desde, hasta: this.consulta().hasta, horaDesde: 0, horaHasta: 23 };
   readonly errorFiltro = signal('');
-  readonly rango = computed<RangoRapido | ''>(() => rangoRapidoDe(this.consulta().desde, this.consulta().hasta, this.hoy));
+  /** The quick range the query follows (it moves with the server day); '' = dates chosen by the user, kept fixed. */
+  readonly rango = signal<RangoRapido | ''>('7d');
 
   readonly resumen = signal<PanelResumen | null>(null);
   readonly actividad = signal<PanelActividad | null>(null);
@@ -156,7 +161,7 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
     const cal = this.calendario();
     return cal ? construirMapa(cal) : null;
   });
-  readonly diaSel = signal(this.hoy);
+  readonly diaSel = signal(this.hoy());
   readonly dia = signal<PanelDia | null>(null);
   readonly motivos = signal<PanelMotivos | null>(null);
   readonly sistemas = signal<PanelSistemas | null>(null);
@@ -232,7 +237,7 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
   });
   readonly etiqueta = computed(() => {
     const c = this.consulta();
-    return etiquetaRango(c, c.sistema === null ? null : this.nombresSistema().get(c.sistema) ?? null, this.hoy, this.horaCorte());
+    return etiquetaRango(c, c.sistema === null ? null : this.nombresSistema().get(c.sistema) ?? null, this.hoy(), this.horaCorte());
   });
   readonly periodoTexto = computed(() => periodoDe(this.etiqueta()));
   readonly filtrosActivos = computed(() => {
@@ -284,18 +289,21 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
   // ---------- query ----------
 
   elegirRango(clave: RangoRapido): void {
-    const r = rangoRapido(clave, this.hoy);
+    const r = rangoRapido(clave, this.hoy());
     const c = this.consulta();
     this.borrador = { ...r, horaDesde: c.horaDesde, horaHasta: c.horaHasta };
     this.errorFiltro.set('');
+    this.rango.set(clave);
     this.consulta.set({ ...c, ...r });
     this.aplicar();
   }
 
+  /** Typed dates matching a quick range follow it (and its button stays pressed); any other dates stay fixed. */
   cambiarFechas(): void {
-    const mensaje = validarConsulta(this.borrador, this.hoy, this.retencion());
+    const mensaje = validarConsulta(this.borrador, this.hoy(), this.retencion());
     this.errorFiltro.set(mensaje);
     if (mensaje) return;
+    this.rango.set(rangoRapidoDe(this.borrador.desde, this.borrador.hasta, this.hoy()));
     this.consulta.update((c) => ({ ...c, ...this.borrador }));
     this.aplicar();
   }
@@ -322,8 +330,12 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
     this.aplicar();
   }
 
-  /** Reloads everything the query drives; the heatmap and day only when system or user type change. */
+  /**
+   * Reloads everything the query drives; the heatmap and day only when system or user type change (or the server day).
+   * A summary from a new server day (the browser clock was behind) reloads once more with the moved period.
+   */
   private aplicar(): void {
+    this.alDiaDelServidor();
     const c = this.consulta();
     this.errorCarga.set(false);
     this.cargando.set(true);
@@ -335,6 +347,7 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
       this.resumen.set(r);
       if (r.retencion) this.retencion.set(r.retencion);
       this.cargando.set(false);
+      if (this.alDiaDelServidor()) this.aplicar();
     }, () => this.cargando.set(false));
     this.cargarActividad();
     this.cargar('motivos', this.servicio.motivos(c), (r) => this.motivos.set(r));
@@ -365,11 +378,39 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
     this.cargar('actividad', this.servicio.actividad(this.consulta(), this.fuente(), LIMITE_ACTIVIDAD, automatico), (r) => this.actividad.set(r));
   }
 
-  /** Automatic refresh with the current query and source; skipped while the previous request is pending. */
+  /**
+   * Automatic refresh with the current query and source; skipped while the previous request is pending. On a new
+   * server day the whole panel reloads instead (a quick range moves to the new day).
+   */
   private refrescarActividad(): void {
     this.ahora.set(Date.now());
+    if (this.alDiaDelServidor()) {
+      this.aplicar();
+      return;
+    }
     if (this.subs.get('actividad')?.closed === false) return;
     this.cargarActividad(true);
+  }
+
+  /**
+   * Moves "today" to the server's current day (client clock + the `generado` offset). On a new day a quick range is
+   * recomputed for it (custom dates stay), a selected today becomes the new today and the heatmap is due to reload.
+   * True when the day changed.
+   */
+  private alDiaDelServidor(): boolean {
+    const hoy = aIso(new Date(Date.now() + this.desfase()));
+    const anterior = this.hoy();
+    if (hoy === anterior) return false;
+    this.hoy.set(hoy);
+    const rango = this.rango();
+    if (rango) {
+      const r = rangoRapido(rango, hoy);
+      this.borrador = { ...this.borrador, ...r };
+      this.consulta.update((c) => ({ ...c, ...r }));
+    }
+    if (this.diaSel() === anterior) this.diaSel.set(hoy);
+    this.claveCalendario = '';
+    return true;
   }
 
   private programarSondeo(): void {
@@ -448,7 +489,7 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
     const fecha = this.diaSel();
     const celda = m?.celdas.find((x) => x.fecha === fecha);
     if (!m || !celda) return '';
-    const hoy = fecha === this.hoy ? ` hasta las ${this.horaCorte()}` : '';
+    const hoy = fecha === this.hoy() ? ` hasta las ${this.horaCorte()}` : '';
     return `${cap(fCorta(fecha))}: ${txtIngresos(celda.ingresos).toLowerCase()}${hoy} · un ${DIA_L[diaSemana(fecha)]} típico: ${tipicoDe(m, celda.dia)}`;
   }
 
@@ -729,6 +770,11 @@ export class SuperadminPanelComponent implements OnInit, OnDestroy {
 
   sistemaDe(f: LogAccesoFila | PanelEvento): string {
     return sistemaAcceso(this.eventoAcceso(f), this.nombresBitacora());
+  }
+
+  /** System of an "Actividad reciente" access row: the server's name, else "Control" (sistemaAcceso rule), else "Sin sistema". */
+  sistemaActividad(e: PanelEvento): string {
+    return e.sistemaNombre ?? nombreSistemaAcceso(this.eventoAcceso(e), this.nombresBitacora()) ?? 'Sin sistema';
   }
 
   rafaga(grupo: LogAccesoFila[]): string {

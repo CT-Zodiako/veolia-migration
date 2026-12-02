@@ -2,7 +2,9 @@ import { ApplicationRef, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { Observable, Subject, of, throwError } from 'rxjs';
+import { By } from '@angular/platform-browser';
 import { Confirmation, ConfirmationService } from 'primeng/api';
+import { Tooltip } from 'primeng/tooltip';
 import { Router } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
 import { NotificationService } from '../../services/notification.service';
@@ -309,6 +311,17 @@ describe('SuperAdminPerfilComponent', () => {
       { clave: true, desactivar: false, reactivar: true },
       { clave: false, desactivar: false, reactivar: false }
     ]);
+  });
+
+  // User report: after scrolling, the padlock tooltip at the right edge ("Activar doble factor") was squeezed one word
+  // per line. Every row action opens its tooltip to the left, where there is room.
+  it('opens every row action tooltip to the left', () => {
+    const { fixture } = setupCuentas();
+    const tooltips = fixture.debugElement.queryAll(By.directive(Tooltip)).filter((d) => (d.nativeElement as HTMLElement).closest('.acc'));
+
+    // 303 (own): retirar, doble factor, segundo factor; 304/305: + clave and desactivar/reactivar; 44: otorgar, doble factor.
+    expect(tooltips).toHaveLength(15);
+    expect(new Set(tooltips.map((d) => d.injector.get(Tooltip).tooltipPosition))).toEqual(new Set(['left']));
   });
 
   it('opens the reset dialog with the active policy hints and the strength indicator', async () => {

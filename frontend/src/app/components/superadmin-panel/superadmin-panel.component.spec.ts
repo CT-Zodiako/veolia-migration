@@ -316,6 +316,25 @@ describe('SuperadminPanelComponent', () => {
     expect(el.textContent).not.toContain('secreto');
   });
 
+  // User report: superadmin logins in Control mode showed "Sin sistema". The log stores no system for the Control mode, so a
+  // successful login or logout without system reads "Control", like Logs de acceso (sistemaAcceso); other rows keep "Sin sistema".
+  it('names the Control mode in the recent activity instead of "Sin sistema"', () => {
+    const sinSistema = { ...EVENTO_BASE, fuente: 'acceso' as const, idSistema: null, sistemaNombre: null, correo: 'root@example.com', superAdmin: true };
+    const { textos } = setup({
+      actividad: vi.fn(() => of(actividad([
+        { ...sinSistema, id: 21, fecha: '2026-11-26T10:40:00', tipo: 'LOGIN', tipoEtiqueta: 'Ingreso', resultado: 'EXITOSO' },
+        { ...sinSistema, id: 20, fecha: '2026-11-26T10:30:00', tipo: 'LOGOUT', tipoEtiqueta: 'Salida', resultado: 'EXITOSO' },
+        { ...sinSistema, id: 19, fecha: '2026-11-26T10:20:00', tipo: 'LOGIN', tipoEtiqueta: 'Intento fallido', resultado: 'FALLIDO', motivo: 'CLAVE_INCORRECTA', motivoEtiqueta: 'Contraseña incorrecta' },
+        { ...EVENTOS[0], id: 18 }
+      ])))
+    });
+    const subs = textos('.act-list .act-sub');
+    expect(subs[0]).toBe('Ingreso Control');
+    expect(subs[1]).toBe('Salida Control');
+    expect(subs[2]).toBe('Intento fallido Contraseña incorrecta · Sin sistema');
+    expect(subs[3]).toBe('Intento fallido Contraseña incorrecta · VEO-Regulator · IP 10.20.1.5');
+  });
+
   it('lists audited changes hiding password values', () => {
     const { component, refrescar, el, servicio } = setup();
     component.irATab('cambios');
@@ -653,6 +672,68 @@ describe('SuperadminPanelComponent', () => {
       refrescar();
       expect(servicio.actividad).toHaveBeenLastCalledWith(SIETE_DIAS, 'accesos', 8, false);
       expect(texto('.error-banner')).toBe('');
+    });
+
+    // User report (production): the page was opened before midnight and the logins made after it never appeared. The
+    // default "Últimos 7 días" was computed once from the browser clock (hoy) and every 30 s refresh re-sent that frozen
+    // period. A quick range now follows the server's today (resumen.generado) on every load and refresh; custom dates stay.
+    describe('period across midnight', () => {
+      const dosDigitos = (n: number) => String(n).padStart(2, '0');
+      /** The (fake) clock as the server's wall-clock `generado`. */
+      const generadoAhora = () => {
+        const d = new Date();
+        return `${d.getFullYear()}-${dosDigitos(d.getMonth() + 1)}-${dosDigitos(d.getDate())}T${dosDigitos(d.getHours())}:${dosDigitos(d.getMinutes())}:${dosDigitos(d.getSeconds())}`;
+      };
+      const SIETE_DIAS_27 = { ...SIETE_DIAS, desde: '2026-11-21', hasta: '2026-11-27' };
+
+      it('rolls the default period to the new day on the refresh after midnight and reloads the panel', () => {
+        vi.setSystemTime(new Date(2026, 10, 26, 23, 59, 50));
+        const { servicio, texto, refrescar } = setup({ resumen: vi.fn(() => of(resumen({ generado: generadoAhora() }))) });
+        expect(servicio.actividad).toHaveBeenLastCalledWith(SIETE_DIAS, 'todo', 8, false);
+
+        vi.advanceTimersByTime(30 * S);
+        refrescar();
+
+        expect(servicio.actividad).toHaveBeenLastCalledWith(SIETE_DIAS_27, 'todo', 8, false);
+        expect(servicio.resumen).toHaveBeenLastCalledWith(SIETE_DIAS_27);
+        expect(servicio.sistemas).toHaveBeenLastCalledWith(SIETE_DIAS_27);
+        expect(servicio.motivos).toHaveBeenLastCalledWith(SIETE_DIAS_27);
+        expect(servicio.calendario).toHaveBeenCalledTimes(2);
+        expect(servicio.dia).toHaveBeenLastCalledWith('2026-11-27', null, 'todos');
+        expect(texto('.rango')).toContain('Todos los sistemas · Del 21 al 27 de noviembre de 2026');
+        expect(texto('.rapidos [aria-pressed="true"]')).toBe('Últimos 7 días');
+      });
+
+      it('keeps a custom period fixed after midnight', () => {
+        vi.setSystemTime(new Date(2026, 10, 26, 23, 59, 50));
+        const { component, servicio, texto, refrescar } = setup({ resumen: vi.fn(() => of(resumen({ generado: generadoAhora() }))) });
+        component.borrador = { desde: '2026-11-02', hasta: '2026-11-20', horaDesde: 0, horaHasta: 23 };
+        component.cambiarFechas();
+        const propio = { ...SIETE_DIAS, desde: '2026-11-02', hasta: '2026-11-20' };
+
+        vi.advanceTimersByTime(30 * S);
+        refrescar();
+
+        expect(servicio.actividad).toHaveBeenLastCalledWith(propio, 'todo', 8, expect.any(Boolean));
+        expect(servicio.resumen).toHaveBeenLastCalledWith(propio);
+        expect(texto('.rango')).toContain('Del 2 al 20 de noviembre de 2026');
+        expect(texto('.rapidos [aria-pressed="true"]')).toBe('');
+      });
+
+      it('takes today from the server clock when the browser is still on the previous day', () => {
+        vi.setSystemTime(new Date(2026, 10, 26, 23, 50, 0));
+        const { servicio, texto, refrescar } = setup({ resumen: vi.fn(() => of(resumen({ generado: '2026-11-27T00:05:00' }))) });
+        refrescar();
+
+        expect(servicio.resumen).toHaveBeenCalledTimes(2);
+        expect(servicio.resumen).toHaveBeenLastCalledWith(SIETE_DIAS_27);
+        expect(servicio.actividad).toHaveBeenLastCalledWith(SIETE_DIAS_27, 'todo', 8, false);
+        expect(texto('.rango')).toContain('Del 21 al 27 de noviembre de 2026');
+
+        vi.advanceTimersByTime(30 * S);
+        expect(servicio.resumen).toHaveBeenCalledTimes(2);
+        expect(servicio.actividad).toHaveBeenLastCalledWith(SIETE_DIAS_27, 'todo', 8, true);
+      });
     });
 
     it('does not start a refresh while the previous one is still pending', () => {

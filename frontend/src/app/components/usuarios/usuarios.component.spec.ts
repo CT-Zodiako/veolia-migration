@@ -4,6 +4,7 @@ import { By } from '@angular/platform-browser';
 import { Subject, from, of, throwError } from 'rxjs';
 import { Confirmation, ConfirmationService } from 'primeng/api';
 import { Table } from 'primeng/table';
+import { Tooltip } from 'primeng/tooltip';
 import { UsuariosComponent } from './usuarios.component';
 import { AuthService, Usuario } from '../../services/auth.service';
 import { PermisosComponent } from './permisos/permisos.component';
@@ -354,6 +355,17 @@ describe('UsuariosComponent', () => {
 
     (component as any).confirmarResetPassword(2);
     expect(component.error).toBe(msg);
+  }, RENDER_TIMEOUT);
+
+  // User report: on the right edge of the table the row tooltips were squeezed one word per line. The row actions
+  // (second-factor reset and the protected-account padlock) open their tooltip to the left, where there is room.
+  it('opens the row action tooltips to the left', () => {
+    const { fixture } = render({ getAllUsers: () => of([{ ...usuarios[1], SISU_PROTEGIDO: 1 }, { ...usuarios[0] }, { ...usuarios[2] }]) });
+    const tooltips = fixture.debugElement.queryAll(By.directive(Tooltip))
+      .filter((d) => (d.nativeElement as HTMLElement).closest('.actions-cell'));
+
+    expect(tooltips.map((d) => (d.nativeElement as HTMLElement).className)).toEqual(['pi pi-lock protegido', 'accion-segundo-factor', 'accion-segundo-factor']);
+    expect(tooltips.map((d) => d.injector.get(Tooltip).tooltipPosition)).toEqual(['left', 'left', 'left']);
   }, RENDER_TIMEOUT);
 
   // Usted register in the confirmation (T4b, L16).

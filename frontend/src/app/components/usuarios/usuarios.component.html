@@ -138,7 +138,7 @@
                     <ng-container *ngIf="!protegido(usuario); else soloSuperAdmin">
                       <p-button icon="pi pi-pencil" severity="info" size="small" ariaLabel="Editar usuario" (click)="editUsuario(usuario)"></p-button>
                       <p-button icon="pi pi-key" severity="warn" size="small" ariaLabel="Reiniciar contraseña" (click)="resetPassword(usuario)"></p-button>
-                      <span class="accion-segundo-factor" [pTooltip]="motivoSinRestablecer(usuario) ?? 'Restablecer doble factor'">
+                      <span class="accion-segundo-factor" [pTooltip]="motivoSinRestablecer(usuario) ?? 'Restablecer doble factor'" tooltipPosition="left">
                         <p-button icon="pi pi-mobile" severity="secondary" size="small" [outlined]="true"
                           [ariaLabel]="etiquetaAccionSegundoFactor(usuario)"
                           [disabled]="!!motivoSinRestablecer(usuario)"
@@ -146,7 +146,7 @@
                       </span>
                     </ng-container>
                     <ng-template #soloSuperAdmin>
-                      <i class="pi pi-lock protegido" pTooltip="Esta cuenta es de superadministrador: se gestiona desde Superadministradores, en el modo Control. Desde Usuarios solo se le pueden asignar sistemas, menús y roles."></i>
+                      <i class="pi pi-lock protegido" tooltipPosition="left" pTooltip="Esta cuenta es de superadministrador: se gestiona desde Superadministradores, en el modo Control. Desde Usuarios solo se le pueden asignar sistemas, menús y roles."></i>
                     </ng-template>
                   </div>
                 </td>

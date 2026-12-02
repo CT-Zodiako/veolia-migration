@@ -225,3 +225,10 @@ body {
 .p-tabs .p-tablist-content {
   line-height: 1.2;
 }
+
+/* Tooltips (pTooltip): PrimeNG fija width: fit-content en línea, así que junto al borde derecho de la ventana el
+   tooltip se encogía al espacio libre y partía el texto casi palabra por palabra ("Acti / var / dobl / e …").
+   Con su ancho natural (tope: el max-width del tema) PrimeNG detecta que no cabe y lo abre al otro lado. */
+.p-tooltip {
+  width: max-content !important;
+}
