@@ -71,6 +71,8 @@ export class LoginComponent implements OnDestroy {
   readonly diezCodigos = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
   private bloqueoHasta = 0;
   private bloqueoTimer: ReturnType<typeof setInterval> | null = null;
+  /** Password eye: shown only while the mouse is over it, it is pressed, or Space/Enter is held on it. */
+  private readonly revelado = { encima: false, presion: false, tecla: false };
 
   @ViewChild('emailInput') private emailInput?: ElementRef<HTMLInputElement>;
   @ViewChild('passwordInput') private passwordInput?: ElementRef<HTMLInputElement>;
@@ -157,7 +159,56 @@ export class LoginComponent implements OnDestroy {
     this.focusStep();
   }
 
+  get claveVisible(): boolean {
+    return this.revelado.encima || this.revelado.presion || this.revelado.tecla;
+  }
+
+  /** Touch has no hover: a finger only reveals while pressing (pointerdown). */
+  ojoEntra(event: PointerEvent): void {
+    if (event.pointerType !== 'touch') this.cambiarRevelado({ encima: true });
+  }
+
+  ojoSale(): void {
+    this.cambiarRevelado({ encima: false, presion: false });
+  }
+
+  ojoPresion(presionado: boolean): void {
+    this.cambiarRevelado({ presion: presionado });
+  }
+
+  /** Space/Enter held on the eye reveals; preventDefault keeps them from activating anything. */
+  ojoTecla(event: KeyboardEvent, abajo: boolean): void {
+    if (event.key !== ' ' && event.key !== 'Enter') return;
+    event.preventDefault();
+    this.cambiarRevelado({ tecla: abajo });
+  }
+
+  ojoBlur(): void {
+    this.cambiarRevelado({ tecla: false, presion: false });
+  }
+
+  private ocultarClave(): void {
+    this.cambiarRevelado({ encima: false, presion: false, tecla: false });
+  }
+
+  /** Switches the field type right away, keeping the caret/selection where the user left it. */
+  private cambiarRevelado(cambio: Partial<LoginComponent['revelado']>): void {
+    Object.assign(this.revelado, cambio);
+    const input = this.passwordInput?.nativeElement;
+    const tipo = this.claveVisible ? 'text' : 'password';
+    if (input && input.type !== tipo) {
+      const enfocado = document.activeElement === input;
+      const { selectionStart, selectionEnd, selectionDirection } = input;
+      input.type = tipo;
+      if (enfocado && selectionStart !== null && selectionEnd !== null) {
+        input.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
+      }
+    }
+    this.changeDetectorRef.markForCheck();
+  }
+
   backToEmail(): void {
+    this.ocultarClave();
     this.onCredentialsChange();
     this.password = '';
     this.notaClave = '';
@@ -203,6 +254,7 @@ export class LoginComponent implements OnDestroy {
   }
 
   validateCredentials(): void {
+    this.ocultarClave();
     if (this.loading || this.validating) return;
     if (this.credentialsValidated) {
       this.showSistemasStep();

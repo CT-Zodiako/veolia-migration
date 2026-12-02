@@ -332,6 +332,165 @@ describe('LoginComponent (legacy views/Auth/Login.vue)', () => {
     expect(authService.login).not.toHaveBeenCalled();
   });
 
+  // The eye on the password step reveals the password only while the pointer is over it, it is pressed
+  // or Space/Enter is held on it — no click toggles it, and it never stays revealed after the interaction.
+  describe('password eye (reveal while hovered or held)', () => {
+    function enClave(overrides: Record<string, unknown> = {}) {
+      const ctx = setup(overrides);
+      ctx.component.email = 'ana@veolia.com';
+      ctx.component.nextFromEmail();
+      ctx.fixture.detectChanges();
+      const input = () => ctx.el.querySelector<HTMLInputElement>('#login-password')!;
+      const ojo = () => ctx.el.querySelector<HTMLButtonElement>('button.password-reveal')!;
+      const disparar = (evento: Event) => {
+        ojo().dispatchEvent(evento);
+        ctx.fixture.detectChanges();
+      };
+      return { ...ctx, input, ojo, disparar };
+    }
+    const puntero = (tipo: string, pointerType = 'mouse') => new PointerEvent(tipo, { pointerType, bubbles: true, cancelable: true });
+    const tecla = (tipo: string, key: string) => new KeyboardEvent(tipo, { key, bubbles: true, cancelable: true });
+
+    function esperarOculta(ctx: ReturnType<typeof enClave>) {
+      expect(ctx.input().type).toBe('password');
+      expect(ctx.ojo().getAttribute('aria-pressed')).toBe('false');
+      expect(ctx.ojo().querySelector('i')!.classList.contains('pi-eye')).toBe(true);
+      expect(ctx.ojo().querySelector('i')!.classList.contains('pi-eye-slash')).toBe(false);
+    }
+    function esperarVisible(ctx: ReturnType<typeof enClave>) {
+      expect(ctx.input().type).toBe('text');
+      expect(ctx.ojo().getAttribute('aria-pressed')).toBe('true');
+      expect(ctx.ojo().querySelector('i')!.classList.contains('pi-eye-slash')).toBe(true);
+      expect(ctx.ojo().querySelector('i')!.classList.contains('pi-eye')).toBe(false);
+    }
+
+    it('renders an accessible, non-submit eye button next to a hidden current-password field', () => {
+      const ctx = enClave();
+      const ojo = ctx.ojo();
+      expect(ojo).not.toBeNull();
+      expect(ojo.type).toBe('button');
+      expect(ojo.getAttribute('tabindex')).toBe('0');
+      expect(ojo.getAttribute('aria-label')).toBe('Mostrar contraseña mientras mantenés el puntero');
+      expect(ojo.getAttribute('aria-controls')).toBe('login-password');
+      expect(ctx.input().getAttribute('autocomplete')).toBe('current-password');
+      esperarOculta(ctx);
+    });
+
+    it('shows the password while the mouse is over the eye and hides it when the mouse leaves', () => {
+      const ctx = enClave();
+      ctx.disparar(puntero('pointerenter'));
+      esperarVisible(ctx);
+      ctx.disparar(puntero('pointerleave'));
+      esperarOculta(ctx);
+      expect(ctx.input().getAttribute('autocomplete')).toBe('current-password');
+    });
+
+    it('does not toggle on click: a click while hovering keeps it shown and leaving still hides it', () => {
+      const ctx = enClave();
+      ctx.component.password = 'secreta';
+      ctx.disparar(puntero('pointerenter'));
+      ctx.disparar(puntero('pointerdown'));
+      ctx.disparar(puntero('pointerup'));
+      ctx.disparar(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      esperarVisible(ctx);
+      ctx.disparar(puntero('pointerleave'));
+      esperarOculta(ctx);
+      expect(ctx.authService.validateCredentials).not.toHaveBeenCalled();
+      expect(ctx.component.password).toBe('secreta');
+      expect(ctx.component.step).toBe(2);
+    });
+
+    it('on touch it shows only while pressed (pointerdown) and hides on pointerup, pointercancel or pointerleave', () => {
+      const ctx = enClave();
+      ctx.disparar(puntero('pointerenter', 'touch'));
+      esperarOculta(ctx);
+      ctx.disparar(puntero('pointerdown', 'touch'));
+      esperarVisible(ctx);
+      ctx.disparar(puntero('pointerup', 'touch'));
+      esperarOculta(ctx);
+      ctx.disparar(puntero('pointerdown', 'touch'));
+      esperarVisible(ctx);
+      ctx.disparar(puntero('pointercancel', 'touch'));
+      esperarOculta(ctx);
+      ctx.disparar(puntero('pointerdown', 'touch'));
+      esperarVisible(ctx);
+      ctx.disparar(puntero('pointerleave', 'touch'));
+      esperarOculta(ctx);
+    });
+
+    it('with the keyboard it shows while Space or Enter is held on the eye and hides on keyup or blur', () => {
+      const ctx = enClave();
+      ctx.component.password = 'secreta';
+      ctx.ojo().focus();
+      const espacio = tecla('keydown', ' ');
+      ctx.disparar(espacio);
+      esperarVisible(ctx);
+      expect(espacio.defaultPrevented).toBe(true);
+      ctx.disparar(tecla('keyup', ' '));
+      esperarOculta(ctx);
+      const enter = tecla('keydown', 'Enter');
+      ctx.disparar(enter);
+      esperarVisible(ctx);
+      expect(enter.defaultPrevented).toBe(true);
+      ctx.disparar(tecla('keyup', 'Enter'));
+      esperarOculta(ctx);
+      ctx.disparar(tecla('keydown', ' '));
+      esperarVisible(ctx);
+      ctx.disparar(new FocusEvent('blur'));
+      esperarOculta(ctx);
+      ctx.disparar(tecla('keydown', 'a'));
+      esperarOculta(ctx);
+      expect(ctx.authService.validateCredentials).not.toHaveBeenCalled();
+      expect(ctx.component.step).toBe(2);
+    });
+
+    it('keeps the focus and the caret in the password field while revealing', async () => {
+      const ctx = enClave();
+      const input = ctx.input();
+      ctx.component.password = 'secreta';
+      ctx.fixture.detectChanges();
+      await ctx.fixture.whenStable();
+      expect(input.value).toBe('secreta');
+      input.focus();
+      input.setSelectionRange(3, 3);
+      const mousedown = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+      ctx.disparar(mousedown);
+      expect(mousedown.defaultPrevented).toBe(true);
+      ctx.disparar(puntero('pointerenter'));
+      esperarVisible(ctx);
+      expect(document.activeElement).toBe(input);
+      expect([input.selectionStart, input.selectionEnd]).toEqual([3, 3]);
+      ctx.disparar(puntero('pointerleave'));
+      esperarOculta(ctx);
+      expect(document.activeElement).toBe(input);
+      expect([input.selectionStart, input.selectionEnd]).toEqual([3, 3]);
+    });
+
+    it('hides the password when the form is submitted, even with the pointer still over the eye', () => {
+      const ctx = enClave({ validateCredentials: vi.fn(() => httpError(401, {})) });
+      ctx.component.password = 'secreta';
+      ctx.disparar(puntero('pointerenter'));
+      esperarVisible(ctx);
+      ctx.input().closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      ctx.fixture.detectChanges();
+      expect(ctx.authService.validateCredentials).toHaveBeenCalledTimes(1);
+      expect(ctx.component.step).toBe(2);
+      esperarOculta(ctx);
+    });
+
+    it('comes back hidden after leaving the step while it was shown', () => {
+      const ctx = enClave();
+      ctx.disparar(puntero('pointerdown', 'touch'));
+      esperarVisible(ctx);
+      ctx.component.backToEmail();
+      ctx.fixture.detectChanges();
+      expect(ctx.input()).toBeNull();
+      ctx.component.nextFromEmail();
+      ctx.fixture.detectChanges();
+      esperarOculta(ctx);
+    });
+  });
+
   describe('second factor — code (estado ACTIVO)', () => {
     it('asks for the app code right after the password, before any system (step 3 of 4)', () => {
       const { component, el } = validated();
