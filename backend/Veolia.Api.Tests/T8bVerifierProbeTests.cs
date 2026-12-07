@@ -61,7 +61,7 @@ public sealed class T8bVerifierProbeTests(AuthApiSmokeFactory factory) : IClassF
     public async Task P2_ActorNoLongerActiveSuperAdmin_OnLockedRows_Is403(string accion)
     {
         var db = Db([304, 305], 0, 1);
-        var (status, body) = await Post(Real(db), accion, "{\"sisuId\":304,\"password\":\"aaaaaaaaaa1#\"}", Sa);
+        var (status, body) = await Post(Real(db), accion, "{\"sisuId\":304,\"password\":\"aaaaaaaaa123#$%\"}", Sa);
         Assert.Equal(HttpStatusCode.Forbidden, status);
         Assert.Equal(NotSuperAdmin, Msg(body));
         Assert.DoesNotContain(db.Sqls, q => q.StartsWith("UPDATE", StringComparison.Ordinal));
@@ -74,7 +74,7 @@ public sealed class T8bVerifierProbeTests(AuthApiSmokeFactory factory) : IClassF
     public async Task P3_OwnAccountReset_Is400_NothingWritten()
     {
         var db = Db([Sa, 304], 1, 1);
-        var (status, body) = await Post(Real(db), "restablecerClave", $"{{\"sisuId\":{Sa},\"password\":\"aaaaaaaaaa1#\"}}", Sa);
+        var (status, body) = await Post(Real(db), "restablecerClave", $"{{\"sisuId\":{Sa},\"password\":\"aaaaaaaaa123#$%\"}}", Sa);
         Assert.Equal(HttpStatusCode.BadRequest, status);
         Assert.Equal(SuperAdminMensajes.MismaCuentaClave, Msg(body));
         Assert.DoesNotContain(db.Sqls, q => q.StartsWith("UPDATE", StringComparison.Ordinal));
@@ -89,7 +89,7 @@ public sealed class T8bVerifierProbeTests(AuthApiSmokeFactory factory) : IClassF
     public async Task P4_NormalAccountTarget_Is400_NothingWritten(string accion)
     {
         var db = Db([Sa], 1, 0);
-        var (status, body) = await Post(Real(db), accion, "{\"sisuId\":44,\"password\":\"aaaaaaaaaa1#\"}", Sa);
+        var (status, body) = await Post(Real(db), accion, "{\"sisuId\":44,\"password\":\"aaaaaaaaa123#$%\"}", Sa);
         Assert.Equal(HttpStatusCode.BadRequest, status);
         Assert.Equal(SuperAdminMensajes.ObjetivoNoSuperAdmin, Msg(body));
         Assert.DoesNotContain(db.Sqls, q => q.StartsWith("UPDATE", StringComparison.Ordinal));
@@ -100,7 +100,7 @@ public sealed class T8bVerifierProbeTests(AuthApiSmokeFactory factory) : IClassF
     [Fact]
     public async Task P5_Reset_NoSecretsOutsideTheUpdateBind()
     {
-        const string clave = "Zq9!zq9!zq9!xx";
+        const string clave = "Zq9!zq9!zq9!xxx";
         var db = Db([Sa, 304], 1, 1);
         var (status, body) = await Post(Real(db), "restablecerClave", $"{{\"sisuId\":304,\"password\":\"{clave}\"}}", Sa);
         Assert.Equal(HttpStatusCode.OK, status);

@@ -4,52 +4,83 @@ namespace Veolia.Api.Tests;
 
 /// <summary>
 /// F2 shared validator and reset generator (odd/tasks/seguridad.md S2; doc §4 RF-F2-5, RF-F2-8,
-/// D3 default: a special character is any character that is not a letter or a digit).
+/// D3 default: a special character is any character that is not a letter or a digit), with the counts of
+/// odd/tasks/politica-clave-parametrizable.md S1-S3 (defaults 15 characters, 3 numbers, 3 specials; 0 = none required)
+/// and the lockout attempts stored with the policy (S4, default 3).
 /// </summary>
 public sealed class PoliticaClaveValidatorTests
 {
     private const string Prefijo = "La contraseña no cumple la política de seguridad: ";
-    private const string ReglaNumero = "debe incluir al menos un número";
-    private const string ReglaEspecial = "debe incluir al menos un carácter especial (cualquier carácter que no sea letra ni número)";
+    private const string Especial = "(cualquier carácter que no sea letra ni número)";
 
     private static readonly PoliticaClave Defecto = PoliticaClave.PorDefecto;
 
     [Fact]
-    public void PorDefecto_IsTheDocDefaults()
+    public void PorDefecto_Is15Characters3Numbers3Specials3Attempts_WithTheS7Limits()
     {
-        Assert.Equal(new PoliticaClave(10, ExigirNumeros: true, ExigirEspecial: true), Defecto);
+        Assert.Equal(new PoliticaClave(15, MinimoNumeros: 3, MinimoEspeciales: 3, IntentosBloqueo: 3), Defecto);
         Assert.Equal(10, PoliticaClave.LongitudMinimaPiso);
         Assert.Equal(72, PoliticaClave.LongitudMinimaTecho);
+        Assert.Equal(1, PoliticaClave.IntentosBloqueoMinimo);
+        Assert.Equal(10, PoliticaClave.IntentosBloqueoMaximo);
     }
 
     [Fact]
-    public void Length_NineRejected_TenAccepted()
+    public void Length_FourteenRejected_FifteenAccepted_UnderTheDefaults()
     {
-        Assert.Equal(["debe tener al menos 10 caracteres"], PoliticaClaveValidator.Incumplimientos(TestPasswords.Compliant(9), Defecto));
-        Assert.Empty(PoliticaClaveValidator.Incumplimientos(TestPasswords.Compliant(10), Defecto));
+        Assert.Equal(["debe tener al menos 15 caracteres"], PoliticaClaveValidator.Incumplimientos(TestPasswords.Compliant(14), Defecto));
+        Assert.Empty(PoliticaClaveValidator.Incumplimientos(TestPasswords.Compliant(15), Defecto));
+    }
+
+    // The task example: 14 characters with 2 digits and 2 specials breaks the three rules of the defaults.
+    [Fact]
+    public void Example_Abcdefghij12_WithTwoSpecials_FailsEveryRule_WithTheCounts()
+    {
+        Assert.Equal(
+            Prefijo + "debe tener al menos 15 caracteres; debe incluir al menos 3 números; debe incluir al menos 3 caracteres especiales " + Especial + ".",
+            PoliticaClaveValidator.MensajeRechazo("Abcdefghij12!!", Defecto));
+    }
+
+    [Fact]
+    public void Numbers_AreCounted_TwoRejected_ThreeAccepted()
+    {
+        Assert.Equal(["debe incluir al menos 3 números"], PoliticaClaveValidator.Incumplimientos("aaaaaaaaaa12#$%", Defecto));
+        Assert.Empty(PoliticaClaveValidator.Incumplimientos("aaaaaaaaa123#$%", Defecto));
+    }
+
+    [Fact]
+    public void Specials_AreCounted_TwoRejected_ThreeAccepted()
+    {
+        Assert.Equal(["debe incluir al menos 3 caracteres especiales " + Especial], PoliticaClaveValidator.Incumplimientos("aaaaaaaaaa123#$", Defecto));
+        Assert.Empty(PoliticaClaveValidator.Incumplimientos("aaaaaaaaa123#$%", Defecto));
+    }
+
+    [Fact]
+    public void OneRequired_UsesTheSingular()
+    {
+        var politica = new PoliticaClave(10, 1, 1, 3);
+
+        Assert.Equal(["debe incluir al menos 1 número", "debe incluir al menos 1 carácter especial " + Especial],
+            PoliticaClaveValidator.Incumplimientos(TestPasswords.LettersOnly(10), politica));
+        Assert.Empty(PoliticaClaveValidator.Incumplimientos(new string('a', 8) + "1#", politica));
+    }
+
+    // S2/S3: 0 means none required.
+    [Fact]
+    public void Zero_RequiresNone()
+    {
+        Assert.Empty(PoliticaClaveValidator.Incumplimientos(TestPasswords.LettersOnly(12), new PoliticaClave(12, 0, 0, 3)));
+        Assert.Equal(["debe incluir al menos 2 caracteres especiales " + Especial],
+            PoliticaClaveValidator.Incumplimientos(TestPasswords.LettersOnly(12), new PoliticaClave(12, 0, 2, 3)));
     }
 
     [Fact]
     public void Length_UsesTheConfiguredMinimum()
     {
-        var politica = new PoliticaClave(15, false, false);
+        var politica = new PoliticaClave(20, 0, 0, 3);
 
-        Assert.Equal(["debe tener al menos 15 caracteres"], PoliticaClaveValidator.Incumplimientos(TestPasswords.LettersOnly(14), politica));
-        Assert.Empty(PoliticaClaveValidator.Incumplimientos(TestPasswords.LettersOnly(15), politica));
-    }
-
-    [Fact]
-    public void Number_RequiredOnlyWhenSwitchIsOn()
-    {
-        Assert.Equal([ReglaNumero], PoliticaClaveValidator.Incumplimientos(TestPasswords.WithoutDigit(12), Defecto));
-        Assert.Empty(PoliticaClaveValidator.Incumplimientos(TestPasswords.WithoutDigit(12), Defecto with { ExigirNumeros = false }));
-    }
-
-    [Fact]
-    public void Special_RequiredOnlyWhenSwitchIsOn()
-    {
-        Assert.Equal([ReglaEspecial], PoliticaClaveValidator.Incumplimientos(TestPasswords.WithoutSpecial(12), Defecto));
-        Assert.Empty(PoliticaClaveValidator.Incumplimientos(TestPasswords.WithoutSpecial(12), Defecto with { ExigirEspecial = false }));
+        Assert.Equal(["debe tener al menos 20 caracteres"], PoliticaClaveValidator.Incumplimientos(TestPasswords.LettersOnly(19), politica));
+        Assert.Empty(PoliticaClaveValidator.Incumplimientos(TestPasswords.LettersOnly(20), politica));
     }
 
     // D3: anything that is not a letter or a digit is special (punctuation, symbols, space);
@@ -69,49 +100,52 @@ public sealed class PoliticaClaveValidatorTests
     {
         var clave = new string('a', 10) + "1" + caracter;
 
-        Assert.Equal(esEspecial, !PoliticaClaveValidator.Incumplimientos(clave, Defecto).Contains(ReglaEspecial));
+        Assert.Equal(esEspecial, PoliticaClaveValidator.Incumplimientos(clave, new PoliticaClave(10, 1, 1, 3)).Count == 0);
     }
 
     [Fact]
     public void Null_FailsEveryActiveRule()
     {
-        Assert.Equal(["debe tener al menos 10 caracteres", ReglaNumero, ReglaEspecial], PoliticaClaveValidator.Incumplimientos(null, Defecto));
+        Assert.Equal(
+            ["debe tener al menos 15 caracteres", "debe incluir al menos 3 números", "debe incluir al menos 3 caracteres especiales " + Especial],
+            PoliticaClaveValidator.Incumplimientos(null, Defecto));
     }
 
     [Fact]
     public void MensajeRechazo_ListsUnmetRulesInOrder_OrNullWhenCompliant()
     {
-        Assert.Equal(Prefijo + "debe tener al menos 10 caracteres; " + ReglaNumero + "; " + ReglaEspecial + ".",
-            PoliticaClaveValidator.MensajeRechazo(TestPasswords.LettersOnly(3), Defecto));
-        Assert.Equal(Prefijo + ReglaEspecial + ".", PoliticaClaveValidator.MensajeRechazo(TestPasswords.WithoutSpecial(12), Defecto));
-        Assert.Null(PoliticaClaveValidator.MensajeRechazo(TestPasswords.Compliant(12), Defecto));
+        Assert.Equal(Prefijo + "debe incluir al menos 3 caracteres especiales " + Especial + ".",
+            PoliticaClaveValidator.MensajeRechazo(TestPasswords.WithoutSpecial(15), Defecto));
+        Assert.Null(PoliticaClaveValidator.MensajeRechazo(TestPasswords.Compliant(15), Defecto));
     }
 
-    public static TheoryData<int, bool, bool> Politicas => new()
+    public static TheoryData<int, int, int> Politicas => new()
     {
-        { 10, true, true },
-        { 10, false, false },
-        { 11, true, false },
-        { 25, false, true },
-        { 72, true, true }
+        { 15, 3, 3 },
+        { 10, 0, 0 },
+        { 10, 10, 0 },
+        { 10, 0, 10 },
+        { 10, 5, 5 },
+        { 25, 1, 7 },
+        { 72, 36, 36 },
+        { 72, 0, 0 }
     };
 
-    // RF-F2-5: the admin reset password always complies with the active policy; it always carries a
-    // digit and a special character so it also complies after either switch is turned on.
+    // RF-F2-5: the admin reset password has exactly the minimum length and at least the required digits and specials.
     [Theory]
     [MemberData(nameof(Politicas))]
-    public void Generador_AlwaysCompliesWithThePolicy(int longitudMinima, bool exigirNumeros, bool exigirEspecial)
+    public void Generador_AlwaysCompliesWithThePolicy(int longitudMinima, int minimoNumeros, int minimoEspeciales)
     {
-        var politica = new PoliticaClave(longitudMinima, exigirNumeros, exigirEspecial);
+        var politica = new PoliticaClave(longitudMinima, minimoNumeros, minimoEspeciales, 3);
 
         for (var i = 0; i < 200; i++)
         {
             var clave = PoliticaClaveGenerador.Generar(politica);
 
             Assert.Equal(longitudMinima, clave.Length);
-            Assert.Contains(clave, char.IsDigit);
-            Assert.Contains(clave, c => !char.IsLetter(c) && !char.IsDigit(c));
-            Assert.Empty(PoliticaClaveValidator.Incumplimientos(clave, PoliticaClave.PorDefecto with { LongitudMinima = longitudMinima }));
+            Assert.True(clave.Count(char.IsDigit) >= minimoNumeros, clave);
+            Assert.True(clave.Count(PoliticaClaveValidator.EsEspecial) >= minimoEspeciales, clave);
+            Assert.Empty(PoliticaClaveValidator.Incumplimientos(clave, politica));
         }
     }
 

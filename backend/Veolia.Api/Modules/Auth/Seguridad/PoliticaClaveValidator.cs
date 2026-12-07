@@ -5,20 +5,28 @@ namespace Veolia.Api.Modules.Auth.Seguridad;
 /// registro, setChangePass and the generator behind resetPass. The frontend mirrors these
 /// rules and messages (frontend/src/app/services/politica-clave.service.ts) but the server is
 /// the authority. A special character is any character that is not a letter or a digit (D3).
+/// odd/tasks/politica-clave-parametrizable.md S2/S3: digits and specials are counted against the configured minimums.
 /// Only new passwords are checked: login and existing hashes are never validated against it.
 /// </summary>
 public static class PoliticaClaveValidator
 {
     public const string PrefijoRechazo = "La contraseña no cumple la política de seguridad: ";
-    public const string ReglaNumero = "debe incluir al menos un número";
-    public const string ReglaEspecial = "debe incluir al menos un carácter especial (cualquier carácter que no sea letra ni número)";
+    private const string DefinicionEspecial = "(cualquier carácter que no sea letra ni número)";
 
     public static string ReglaLongitud(int longitudMinima) => $"debe tener al menos {longitudMinima} caracteres";
+
+    public static string ReglaNumeros(int minimo) => minimo == 1
+        ? "debe incluir al menos 1 número"
+        : $"debe incluir al menos {minimo} números";
+
+    public static string ReglaEspeciales(int minimo) => minimo == 1
+        ? $"debe incluir al menos 1 carácter especial {DefinicionEspecial}"
+        : $"debe incluir al menos {minimo} caracteres especiales {DefinicionEspecial}";
 
     /// <summary>D3 default: anything that is not a letter or a digit.</summary>
     public static bool EsEspecial(char caracter) => !char.IsLetter(caracter) && !char.IsDigit(caracter);
 
-    /// <summary>Unmet rules in the fixed order length, number, special character; empty when compliant.</summary>
+    /// <summary>Unmet rules in the fixed order length, numbers, special characters; empty when compliant.</summary>
     public static IReadOnlyList<string> Incumplimientos(string? clave, PoliticaClave politica)
     {
         clave ??= string.Empty;
@@ -29,14 +37,14 @@ public static class PoliticaClaveValidator
             incumplimientos.Add(ReglaLongitud(politica.LongitudMinima));
         }
 
-        if (politica.ExigirNumeros && !clave.Any(char.IsDigit))
+        if (clave.Count(char.IsDigit) < politica.MinimoNumeros)
         {
-            incumplimientos.Add(ReglaNumero);
+            incumplimientos.Add(ReglaNumeros(politica.MinimoNumeros));
         }
 
-        if (politica.ExigirEspecial && !clave.Any(EsEspecial))
+        if (clave.Count(EsEspecial) < politica.MinimoEspeciales)
         {
-            incumplimientos.Add(ReglaEspecial);
+            incumplimientos.Add(ReglaEspeciales(politica.MinimoEspeciales));
         }
 
         return incumplimientos;

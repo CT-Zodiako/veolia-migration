@@ -2,12 +2,14 @@ namespace Veolia.Api.Modules.Auth.Seguridad;
 
 /// <summary>
 /// F2 Contraseñas seguras (docs/requerimientos-seguridad-accesos.md §4, odd/tasks/seguridad.md S2):
-/// password policy configured by the administrator from the "Módulo de Seguridad" screen and
-/// stored in AUGE_POLITICACLAVE (Database/SeguridadAccesos/F2-T2-POLITICACLAVE.sql).
+/// password policy configured by the superadmin from the "Módulo de Seguridad" screen and stored in
+/// AUGE_POLITICACLAVE (Database/SeguridadAccesos/F2-T2-POLITICACLAVE.sql + F9-T1-POLITICACLAVE_CANTIDADES.sql).
+/// odd/tasks/politica-clave-parametrizable.md S1-S4: minimum length, minimum digits and minimum special characters
+/// (0 = none required) and the failed attempts before the account is locked (stored here; enforced at login by T2).
 /// </summary>
-public sealed record PoliticaClave(int LongitudMinima, bool ExigirNumeros, bool ExigirEspecial)
+public sealed record PoliticaClave(int LongitudMinima, int MinimoNumeros, int MinimoEspeciales, int IntentosBloqueo)
 {
-    /// <summary>RF-F2-2 / regla de negocio: 10 is the default and a system floor the screen cannot lower.</summary>
+    /// <summary>RF-F2-2 / S7: system floor the screen cannot lower.</summary>
     public const int LongitudMinimaPiso = 10;
 
     /// <summary>
@@ -16,8 +18,16 @@ public sealed record PoliticaClave(int LongitudMinima, bool ExigirNumeros, bool 
     /// </summary>
     public const int LongitudMinimaTecho = 72;
 
-    /// <summary>Policy applied when the table has no row yet (or does not exist): the doc defaults.</summary>
-    public static PoliticaClave PorDefecto { get; } = new(LongitudMinimaPiso, ExigirNumeros: true, ExigirEspecial: true);
+    /// <summary>S7: failed attempts before the lockout, between 1 and 10.</summary>
+    public const int IntentosBloqueoMinimo = 1;
+
+    public const int IntentosBloqueoMaximo = 10;
+
+    /// <summary>
+    /// S1-S4 defaults (15 characters, 3 digits, 3 specials, 3 attempts), also applied when the table, its row or the
+    /// F9 columns are missing.
+    /// </summary>
+    public static PoliticaClave PorDefecto { get; } = new(15, MinimoNumeros: 3, MinimoEspeciales: 3, IntentosBloqueo: 3);
 }
 
 /// <summary>

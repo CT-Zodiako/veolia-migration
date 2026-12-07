@@ -337,7 +337,7 @@ internal sealed class StubUsuariosRepository(ConcurrentQueue<string>? actores = 
 }
 
 /// <summary>
-/// AUGE_POLITICACLAVE as the API sees it: starts with the doc defaults (10, numbers, special)
+/// AUGE_POLITICACLAVE as the API sees it: starts with the defaults (15 characters, 3 numbers, 3 specials, 3 attempts)
 /// and records every call so tests can prove a rejected update never reached it.
 /// </summary>
 internal sealed class StubPoliticaClaveRepository : IPoliticaClaveRepository
@@ -360,7 +360,7 @@ internal sealed class StubPoliticaClaveRepository : IPoliticaClaveRepository
 
     public Task<PoliticaClaveCambio> UpdateAsync(PoliticaClave nueva, long sisuId, CancellationToken cancellationToken)
     {
-        Calls.Enqueue($"Update:{sisuId}:{nueva.LongitudMinima}:{nueva.ExigirNumeros}:{nueva.ExigirEspecial}");
+        Calls.Enqueue($"Update:{sisuId}:{nueva.LongitudMinima}:{nueva.MinimoNumeros}:{nueva.MinimoEspeciales}:{nueva.IntentosBloqueo}");
         var anterior = Politica;
         Politica = nueva;
         return Task.FromResult(new PoliticaClaveCambio(anterior, nueva, sisuId));
