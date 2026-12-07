@@ -95,6 +95,8 @@ Permitir agrupar funcionalidades (ítems de menú) en roles y asignarlos a los u
 ### Objetivo
 Garantizar contraseñas robustas mediante una política configurable por el administrador desde un "Módulo de Seguridad".
 
+> **Actualización (2026-12-07, `odd/tasks/politica-clave-parametrizable.md`):** la política pasa a cantidades configurables por el superadministrador desde el Módulo de Seguridad: longitud mínima (por defecto 15, entre 10 y 72), mínimo de números y mínimo de caracteres especiales (por defecto 3 cada uno; 0 = no se exige; su suma no puede superar la longitud mínima) e intentos fallidos antes del bloqueo de la cuenta (por defecto 3, entre 1 y 10). Reemplaza los interruptores de RF-F2-3 y RF-F2-4 y el valor por defecto 10 de RF-F2-2 (el piso de 10 se mantiene). Los mensajes de error indican las cantidades (por ejemplo, "debe incluir al menos 3 números"). El bloqueo por intentos fallidos, fuera de alcance en D4, se incorpora en esa funcionalidad.
+
 ### Alcance (incluye)
 - Pantalla de administración "Módulo de Seguridad".
 - Parámetro de longitud mínima (por defecto y mínimo del sistema: 10 caracteres).

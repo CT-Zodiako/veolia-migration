@@ -8,16 +8,21 @@ import { environment } from '../../environments/environment';
  * Mirrors the server rules and messages of PoliticaClaveValidator.cs so the forms can show what is
  * missing before sending (RF-F2-6) and a strength indicator (RF-F2-7). It is only a help: the server
  * validates registro, cambio and restablecimiento and is the authority.
+ * odd/tasks/politica-clave-parametrizable.md S1-S4: minimum length, minimum numbers and minimum special
+ * characters (0 = none required), plus the failed attempts before the lockout (stored with the policy).
  */
 export interface PoliticaClave {
   longitudMinima: number;
-  exigirNumeros: boolean;
-  exigirEspecial: boolean;
+  minimoNumeros: number;
+  minimoEspeciales: number;
+  intentosBloqueo: number;
   longitudMinimaPiso: number;
   longitudMinimaTecho: number;
+  intentosBloqueoMinimo: number;
+  intentosBloqueoMaximo: number;
 }
 
-export type PoliticaClaveParametros = Pick<PoliticaClave, 'longitudMinima' | 'exigirNumeros' | 'exigirEspecial'>;
+export type PoliticaClaveParametros = Pick<PoliticaClave, 'longitudMinima' | 'minimoNumeros' | 'minimoEspeciales' | 'intentosBloqueo'>;
 
 export interface RequisitoClave {
   texto: string;
@@ -29,19 +34,24 @@ export interface FortalezaClave {
   etiqueta: 'Débil' | 'Aceptable' | 'Buena' | 'Fuerte';
 }
 
-/** Doc defaults, also used when the active policy cannot be read (the server still decides). */
+/** S1-S4 defaults, also used when the active policy cannot be read (the server still decides). */
 export const POLITICA_CLAVE_POR_DEFECTO: PoliticaClave = {
-  longitudMinima: 10,
-  exigirNumeros: true,
-  exigirEspecial: true,
+  longitudMinima: 15,
+  minimoNumeros: 3,
+  minimoEspeciales: 3,
+  intentosBloqueo: 3,
   longitudMinimaPiso: 10,
-  longitudMinimaTecho: 72
+  longitudMinimaTecho: 72,
+  intentosBloqueoMinimo: 1,
+  intentosBloqueoMaximo: 10
 };
 
 const PREFIJO_RECHAZO = 'La contraseña no cumple la política de seguridad: ';
-const REGLA_NUMERO = 'debe incluir al menos un número';
-const REGLA_ESPECIAL = 'debe incluir al menos un carácter especial (cualquier carácter que no sea letra ni número)';
+const DEFINICION_ESPECIAL = '(cualquier carácter que no sea letra ni número)';
 const reglaLongitud = (n: number) => `debe tener al menos ${n} caracteres`;
+const reglaNumeros = (n: number) => (n === 1 ? 'debe incluir al menos 1 número' : `debe incluir al menos ${n} números`);
+const reglaEspeciales = (n: number) =>
+  n === 1 ? `debe incluir al menos 1 carácter especial ${DEFINICION_ESPECIAL}` : `debe incluir al menos ${n} caracteres especiales ${DEFINICION_ESPECIAL}`;
 
 // Same classification as .NET char.IsLetter / char.IsDigit, one UTF-16 unit at a time like the server.
 const LETRA = /\p{L}/u;
@@ -51,17 +61,17 @@ function caracteres(clave: string): string[] {
   return Array.from({ length: clave.length }, (_, i) => clave.charAt(i));
 }
 
-const tieneDigito = (clave: string) => caracteres(clave).some((c) => DIGITO.test(c));
+const contarDigitos = (clave: string) => caracteres(clave).filter((c) => DIGITO.test(c)).length;
 /** D3 default: anything that is not a letter or a digit. */
-const tieneEspecial = (clave: string) => caracteres(clave).some((c) => !LETRA.test(c) && !DIGITO.test(c));
+const contarEspeciales = (clave: string) => caracteres(clave).filter((c) => !LETRA.test(c) && !DIGITO.test(c)).length;
 
-/** Unmet rules in the server order (length, number, special character); empty when compliant. */
+/** Unmet rules in the server order (length, numbers, special characters); empty when compliant. */
 export function incumplimientosClave(clave: string | null | undefined, politica: PoliticaClave): string[] {
   const valor = clave ?? '';
   const incumplimientos: string[] = [];
   if (valor.length < politica.longitudMinima) incumplimientos.push(reglaLongitud(politica.longitudMinima));
-  if (politica.exigirNumeros && !tieneDigito(valor)) incumplimientos.push(REGLA_NUMERO);
-  if (politica.exigirEspecial && !tieneEspecial(valor)) incumplimientos.push(REGLA_ESPECIAL);
+  if (contarDigitos(valor) < politica.minimoNumeros) incumplimientos.push(reglaNumeros(politica.minimoNumeros));
+  if (contarEspeciales(valor) < politica.minimoEspeciales) incumplimientos.push(reglaEspeciales(politica.minimoEspeciales));
   return incumplimientos;
 }
 
@@ -71,15 +81,21 @@ export function mensajeRechazoClave(clave: string | null | undefined, politica: 
   return incumplimientos.length ? `${PREFIJO_RECHAZO}${incumplimientos.join('; ')}.` : null;
 }
 
-/** Active requirements with their current state, for the live checklist. */
+/** Active requirements with their counts and current state, for the live checklist (S8). */
 export function requisitosClave(clave: string | null | undefined, politica: PoliticaClave): RequisitoClave[] {
   const valor = clave ?? '';
   const requisitos: RequisitoClave[] = [
     { texto: `Al menos ${politica.longitudMinima} caracteres`, cumple: valor.length >= politica.longitudMinima }
   ];
-  if (politica.exigirNumeros) requisitos.push({ texto: 'Al menos un número', cumple: tieneDigito(valor) });
-  if (politica.exigirEspecial) {
-    requisitos.push({ texto: 'Al menos un carácter especial (no letra ni número)', cumple: tieneEspecial(valor) });
+  if (politica.minimoNumeros > 0) {
+    const texto = politica.minimoNumeros === 1 ? 'Al menos 1 número' : `Al menos ${politica.minimoNumeros} números`;
+    requisitos.push({ texto, cumple: contarDigitos(valor) >= politica.minimoNumeros });
+  }
+  if (politica.minimoEspeciales > 0) {
+    const texto = politica.minimoEspeciales === 1
+      ? 'Al menos 1 carácter especial (no letra ni número)'
+      : `Al menos ${politica.minimoEspeciales} caracteres especiales (no letra ni número)`;
+    requisitos.push({ texto, cumple: contarEspeciales(valor) >= politica.minimoEspeciales });
   }
   return requisitos;
 }
@@ -93,7 +109,7 @@ export function fortalezaClave(clave: string | null | undefined, politica: Polit
   const extras = [
     valor.length >= politica.longitudMinima + 4,
     /\p{Lu}/u.test(valor) && /\p{Ll}/u.test(valor),
-    tieneDigito(valor) && tieneEspecial(valor)
+    contarDigitos(valor) > 0 && contarEspeciales(valor) > 0
   ].filter(Boolean).length;
   if (extras === 0) return { nivel: 1, etiqueta: 'Aceptable' };
   if (extras === 1) return { nivel: 2, etiqueta: 'Buena' };
@@ -110,7 +126,7 @@ export class PoliticaClaveService {
     return this.http.get<PoliticaClave>(`${this.baseUrl}/politicaClave`);
   }
 
-  /** Módulo de Seguridad screen load; the server answers 403 to non-admins. */
+  /** Módulo de Seguridad screen load; the server answers 403 to non-superadmins. */
   obtenerAdmin(): Observable<PoliticaClave> {
     return this.http.get<PoliticaClave>(`${this.baseUrl}/seguridad/politicaClave`);
   }

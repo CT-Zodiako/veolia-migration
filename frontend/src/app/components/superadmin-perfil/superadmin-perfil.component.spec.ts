@@ -10,7 +10,7 @@ import { AuthService } from '../../services/auth.service';
 import { NotificationService } from '../../services/notification.service';
 import { SuperAdminPerfilComponent } from './superadmin-perfil.component';
 import { SuperAdminPerfilService, UsuarioPerfil } from '../../services/superadmin-perfil.service';
-import { PoliticaClave, PoliticaClaveService } from '../../services/politica-clave.service';
+import { POLITICA_CLAVE_POR_DEFECTO, PoliticaClave, PoliticaClaveService } from '../../services/politica-clave.service';
 
 // F6 exclusive superadmin screen (docs/requerimientos-seguridad-accesos.md §8 RF-F6-3..6;
 // odd/tasks/seguridad.md S1, S4): users with their flag, grant/revoke after a confirmation; the server
@@ -33,7 +33,7 @@ const CUENTAS: UsuarioPerfil[] = [
   { sisuId: 44, nombre: 'Ada', apellido: 'Lovelace', correo: 'ada@veolia.com', activo: true, superAdmin: false }
 ];
 
-const POLITICA: PoliticaClave = { longitudMinima: 12, exigirNumeros: true, exigirEspecial: true, longitudMinimaPiso: 10, longitudMinimaTecho: 72 };
+const POLITICA: PoliticaClave = { ...POLITICA_CLAVE_POR_DEFECTO, longitudMinima: 12, minimoNumeros: 1, minimoEspeciales: 2 };
 
 function setup(servicio: Partial<Record<keyof SuperAdminPerfilService, unknown>> = {}, politicaGet: () => unknown = () => of(POLITICA)) {
   const perfil = {
@@ -338,7 +338,7 @@ describe('SuperAdminPerfilComponent', () => {
     expect(dialogo.textContent).toContain('Restablecer contraseña');
     expect(dialogo.textContent).toContain('Sol Admin (sol@veolia.com)');
     const requisitos = Array.from(dialogo.querySelectorAll('.clave-requisitos li')).map((li) => li.textContent?.trim());
-    expect(requisitos).toEqual(['Al menos 12 caracteres', 'Al menos un número', 'Al menos un carácter especial (no letra ni número)']);
+    expect(requisitos).toEqual(['Al menos 12 caracteres', 'Al menos 1 número', 'Al menos 2 caracteres especiales (no letra ni número)']);
     expect(dialogo.textContent).toContain('Fortaleza: Débil');
   });
 
@@ -349,13 +349,13 @@ describe('SuperAdminPerfilComponent', () => {
     component.restablecer();
     expect(component.errorClave).toBe('Ingrese y confirme la nueva contraseña');
 
-    component.nuevaClave = 'aaaaaaaaaaa1#';
+    component.nuevaClave = 'aaaaaaaaaa1##';
     component.confirmarClave = 'otra';
     component.restablecer();
     expect(component.errorClave).toBe('La nueva contraseña y su confirmación no coinciden');
 
-    component.nuevaClave = 'aaaaaaa1#';
-    component.confirmarClave = 'aaaaaaa1#';
+    component.nuevaClave = 'aaaaaa1##';
+    component.confirmarClave = 'aaaaaa1##';
     component.restablecer();
     expect(component.errorClave).toBe('La contraseña no cumple la política de seguridad: debe tener al menos 12 caracteres.');
     expect(perfil.restablecerClave).not.toHaveBeenCalled();
@@ -364,12 +364,12 @@ describe('SuperAdminPerfilComponent', () => {
   it('sends the reset, closes the dialog and shows the server message', () => {
     const { component, perfil } = setupCuentas();
     component.abrirRestablecer(CUENTAS[1]);
-    component.nuevaClave = 'aaaaaaaaaa1#';
-    component.confirmarClave = 'aaaaaaaaaa1#';
+    component.nuevaClave = 'aaaaaaaaa1##';
+    component.confirmarClave = 'aaaaaaaaa1##';
 
     component.restablecer();
 
-    expect(perfil.restablecerClave).toHaveBeenCalledWith(304, 'aaaaaaaaaa1#');
+    expect(perfil.restablecerClave).toHaveBeenCalledWith(304, 'aaaaaaaaa1##');
     expect(component.dialogoClave).toBe(false);
     expect(component.nuevaClave).toBe('');
     expect(component.confirmarClave).toBe('');
@@ -378,11 +378,11 @@ describe('SuperAdminPerfilComponent', () => {
 
   // The server is the authority: its 400 (policy or target) is shown inside the dialog, which stays open.
   it('shows the server 400 message inside the dialog and keeps it open', () => {
-    const mensaje = 'La contraseña no cumple la política de seguridad: debe incluir al menos un carácter especial (cualquier carácter que no sea letra ni número).';
+    const mensaje = 'La contraseña no cumple la política de seguridad: debe incluir al menos 2 caracteres especiales (cualquier carácter que no sea letra ni número).';
     const { component } = setupCuentas({ restablecerClave: vi.fn(() => throwError(() => ({ status: 400, error: { message: mensaje } }))) });
     component.abrirRestablecer(CUENTAS[1]);
-    component.nuevaClave = 'aaaaaaaaaa1#';
-    component.confirmarClave = 'aaaaaaaaaa1#';
+    component.nuevaClave = 'aaaaaaaaa1##';
+    component.confirmarClave = 'aaaaaaaaa1##';
 
     component.restablecer();
 
@@ -396,8 +396,8 @@ describe('SuperAdminPerfilComponent', () => {
       restablecerClave: vi.fn(() => throwError(() => ({ status: 403, error: { message: 'Acceso denegado: esta opción es exclusiva del superadministrador' } })))
     });
     component.abrirRestablecer(CUENTAS[1]);
-    component.nuevaClave = 'aaaaaaaaaa1#';
-    component.confirmarClave = 'aaaaaaaaaa1#';
+    component.nuevaClave = 'aaaaaaaaa1##';
+    component.confirmarClave = 'aaaaaaaaa1##';
 
     component.restablecer();
     fixture.detectChanges();

@@ -161,7 +161,8 @@ describe('UsuariosComponent', () => {
   }, RENDER_TIMEOUT);
 
   // F2 (odd/tasks/seguridad.md S2, RF-F2-6): the new-user form mirrors the server policy before sending.
-  // Fake test values only: runs of "a" plus "1" and "#".
+  // odd/tasks/politica-clave-parametrizable.md S8: the message states the counts (defaults 15, 3, 3).
+  // Fake test values only: runs of "a" plus digits and specials.
   it('blocks a new user whose password breaks the policy, with the server message', () => {
     const { fixture, component, auth, politicaClave } = render();
     expect(politicaClave.obtenerVigente).toHaveBeenCalledTimes(1);
@@ -169,14 +170,14 @@ describe('UsuariosComponent', () => {
     component.nombre = 'Ada';
     component.apellido = 'Lovelace';
     component.correo = 'ada@veolia.com';
-    component.password = 'a'.repeat(9);
-    component.confirmPassword = 'a'.repeat(9);
+    component.password = 'Abcdefghij12!!';
+    component.confirmPassword = 'Abcdefghij12!!';
 
     component.saveUsuario();
     fixture.detectChanges();
 
-    const msg = 'La contraseña no cumple la política de seguridad: debe tener al menos 10 caracteres; '
-      + 'debe incluir al menos un número; debe incluir al menos un carácter especial (cualquier carácter que no sea letra ni número).';
+    const msg = 'La contraseña no cumple la política de seguridad: debe tener al menos 15 caracteres; '
+      + 'debe incluir al menos 3 números; debe incluir al menos 3 caracteres especiales (cualquier carácter que no sea letra ni número).';
     expect(auth.registro).not.toHaveBeenCalled();
     expect(component.error).toBe(msg);
     expect(fixture.nativeElement.querySelector('.modal-content .error-message')?.textContent?.trim()).toBe(msg);
@@ -188,12 +189,12 @@ describe('UsuariosComponent', () => {
     component.nombre = 'Ada';
     component.apellido = 'Lovelace';
     component.correo = 'ada@veolia.com';
-    component.password = 'a'.repeat(8) + '1#';
-    component.confirmPassword = 'a'.repeat(8) + '1#';
+    component.password = 'a'.repeat(9) + '123#$%';
+    component.confirmPassword = 'a'.repeat(9) + '123#$%';
 
     component.saveUsuario();
 
-    expect(auth.registro).toHaveBeenCalledWith(expect.objectContaining({ correo: 'ada@veolia.com', password: 'a'.repeat(8) + '1#' }));
+    expect(auth.registro).toHaveBeenCalledWith(expect.objectContaining({ correo: 'ada@veolia.com', password: 'a'.repeat(9) + '123#$%' }));
   }, RENDER_TIMEOUT);
 
   // RF-F2-7: strength indicator and checklist in the new-user form and in the reset dialog.
@@ -720,8 +721,8 @@ describe('UsuariosComponent in a zoneless app (roles-prevalecen L11)', () => {
     escribir('nombre', 'Ada');
     escribir('apellido', 'Lovelace');
     escribir('correo', 'ada@veolia.com');
-    escribir('password', 'a'.repeat(8) + '1#');
-    escribir('confirmPassword', 'a'.repeat(8) + '1#');
+    escribir('password', 'a'.repeat(9) + '123#$%');
+    escribir('confirmPassword', 'a'.repeat(9) + '123#$%');
     await fixture.whenStable();
     (el.querySelector('.modal-content button[type="submit"]') as HTMLButtonElement).click();
     await fixture.whenStable();

@@ -108,15 +108,15 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
     categoria: 'Seguridad',
     audiencia: 'todos',
     titulo: 'Crear una contraseña segura',
-    contenido: 'Las contraseñas nuevas tienen que cumplir la política de seguridad vigente: por defecto, al menos 10 caracteres, un número y un carácter especial. Mientras escribís, la pantalla te muestra qué requisito falta.',
+    contenido: 'Las contraseñas nuevas tienen que cumplir la política de seguridad vigente: por defecto, al menos 15 caracteres, 3 números y 3 caracteres especiales. Mientras escribís, la pantalla te muestra qué requisito falta y cuántos caracteres de cada tipo pide.',
     ruta: '/cambiar-clave',
     secciones: [
       {
         titulo: 'Qué pide la política',
         parrafos: [
-          'Una longitud mínima, que nunca es menor a 10 caracteres.',
-          'Al menos un número, si la política lo exige.',
-          'Al menos un carácter especial, si la política lo exige: cualquier carácter que no sea letra ni número, por ejemplo ! # $ % o un guion.'
+          'Una longitud mínima, que nunca es menor a 10 caracteres (por defecto 15).',
+          'Una cantidad mínima de números (por defecto 3), si la política la exige.',
+          'Una cantidad mínima de caracteres especiales (por defecto 3), si la política la exige: cualquier carácter que no sea letra ni número, por ejemplo ! # $ % o un guion.'
         ]
       }
     ],
@@ -128,7 +128,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
     ],
     notas: [
       'La política se aplica a las contraseñas nuevas: al crear un usuario, al cambiarla vos y cuando un administrador la restablece. Tu contraseña actual sigue sirviendo y nadie te obliga a cambiarla.',
-      'Si la contraseña no cumple, vas a ver un mensaje que empieza con "La contraseña no cumple la política de seguridad:" y dice qué falta.',
+      'Si la contraseña no cumple, vas a ver un mensaje que empieza con "La contraseña no cumple la política de seguridad:" y dice qué falta, por ejemplo "debe incluir al menos 3 números".',
       'Una frase larga y fácil de recordar es más segura que una palabra corta con símbolos. No reutilices la contraseña de otros servicios ni la compartas.'
     ]
   },
@@ -423,19 +423,20 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
     categoria: 'Control',
     audiencia: 'superadmin',
     titulo: 'Configurar la política de contraseñas',
-    contenido: 'En Módulo de Seguridad el superadministrador define la política de las contraseñas nuevas: la longitud mínima y si se exige al menos un número y un carácter especial.',
+    contenido: 'En Módulo de Seguridad el superadministrador define la política de contraseñas: la longitud mínima, la cantidad mínima de números y de caracteres especiales de las contraseñas nuevas, y los intentos fallidos antes de bloquear una cuenta.',
     ruta: '/seguridad',
     pasos: [
       'Abrí Módulo de Seguridad en la sección Control.',
-      'Fijá la "Longitud mínima": no puede ser menor que el mínimo del sistema (10 caracteres).',
-      'Marcá o desmarcá "Exigir al menos un número" y "Exigir al menos un carácter especial".',
-      'Tocá "Guardar".'
+      'Fijá la "Longitud mínima": entre 10 y 72 caracteres (por defecto 15).',
+      'Fijá el "Mínimo de números" y el "Mínimo de caracteres especiales" (por defecto 3 cada uno; 0 = no se exige). Su suma no puede superar la longitud mínima.',
+      'Fijá los "Intentos fallidos antes del bloqueo": entre 1 y 10 (por defecto 3), la cantidad de intentos de contraseña fallidos seguidos antes de bloquear la cuenta.',
+      'Tocá "Guardar". Si un valor está fuera de esos límites, la pantalla te dice cuál y no se guarda nada.'
     ],
     notas: [
-      'Se aplica a las contraseñas nuevas: registro de usuarios, cambio de contraseña y restablecimiento. Las contraseñas actuales no cambian y nadie es obligado a cambiarla.',
+      'La longitud y los mínimos se aplican a las contraseñas nuevas: registro de usuarios, cambio de contraseña y restablecimiento. Las contraseñas actuales no cambian y nadie es obligado a cambiarla.',
       'Carácter especial es cualquier carácter que no sea letra ni número.',
       'Si la política no se pudo cargar, "Guardar" queda deshabilitado: tocá "Reintentar".',
-      'Cada cambio de la política queda registrado en la auditoría.'
+      'Cada cambio de la política queda registrado en la auditoría, con el valor anterior y el nuevo de cada campo.'
     ]
   },
   // odd/tasks/apikeys.md T4 (S1, S3, S5, S8): llaves de API de APItarifasOCI.

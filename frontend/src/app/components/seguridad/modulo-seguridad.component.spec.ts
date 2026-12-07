@@ -1,13 +1,14 @@
 import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
 import { ModuloSeguridadComponent } from './modulo-seguridad.component';
-import { PoliticaClave, PoliticaClaveService } from '../../services/politica-clave.service';
+import { POLITICA_CLAVE_POR_DEFECTO, PoliticaClave, PoliticaClaveService } from '../../services/politica-clave.service';
 
 // F2 "Módulo de Seguridad" (docs/requerimientos-seguridad-accesos.md §4 RF-F2-1..4, odd/tasks/seguridad.md S2).
 // Superadmin-only since T9 (S2, S6): the server answers 403 to everyone else and the screen shows the denial
-// instead of the form.
+// instead of the form. odd/tasks/politica-clave-parametrizable.md S1-S4, S7: four numeric fields (minimum length,
+// minimum numbers, minimum special characters, failed attempts before lockout) with the server limits and messages.
 
-const POLITICA: PoliticaClave = { longitudMinima: 12, exigirNumeros: true, exigirEspecial: false, longitudMinimaPiso: 10, longitudMinimaTecho: 72 };
+const POLITICA: PoliticaClave = { ...POLITICA_CLAVE_POR_DEFECTO, longitudMinima: 12, minimoNumeros: 2, minimoEspeciales: 1, intentosBloqueo: 5 };
 
 function setup(servicio: Partial<Record<keyof PoliticaClaveService, unknown>> = {}) {
   const politicaClave = {
@@ -24,17 +25,40 @@ function setup(servicio: Partial<Record<keyof PoliticaClaveService, unknown>> = 
   return { fixture, component: fixture.componentInstance, politicaClave, el: fixture.nativeElement as HTMLElement };
 }
 
+const texto = (el: HTMLElement, selector: string) => el.querySelector(selector)?.textContent?.replace(/\s+/g, ' ').trim();
+
 describe('ModuloSeguridadComponent', () => {
-  it('loads the active policy into the form', () => {
+  it('loads the active policy into the four numeric fields, with their labels, limits and help text', () => {
     const { component, politicaClave, el } = setup();
 
     expect(politicaClave.obtenerAdmin).toHaveBeenCalledTimes(1);
     expect(component.longitudMinima).toBe(12);
-    expect(component.exigirNumeros).toBe(true);
-    expect(component.exigirEspecial).toBe(false);
+    expect(component.minimoNumeros).toBe(2);
+    expect(component.minimoEspeciales).toBe(1);
+    expect(component.intentosBloqueo).toBe(5);
     expect(el.querySelector('form')).not.toBeNull();
-    expect(el.querySelector('label[for="seg-numeros"]')?.textContent?.trim()).toBe('Exigir al menos un número');
-    expect(el.querySelector('label[for="seg-especial"]')?.textContent?.trim()).toBe('Exigir al menos un carácter especial');
+    expect(texto(el, 'label[for="seg-longitud"]')).toBe('Longitud mínima');
+    expect(texto(el, 'label[for="seg-numeros"]')).toBe('Mínimo de números');
+    expect(texto(el, 'label[for="seg-especiales"]')).toBe('Mínimo de caracteres especiales');
+    expect(texto(el, 'label[for="seg-intentos"]')).toBe('Intentos fallidos antes del bloqueo');
+    for (const id of ['seg-longitud', 'seg-numeros', 'seg-especiales', 'seg-intentos']) {
+      expect((el.querySelector(`#${id}`) as HTMLInputElement).type).toBe('number');
+    }
+    expect((el.querySelector('#seg-longitud') as HTMLInputElement).min).toBe('10');
+    expect((el.querySelector('#seg-longitud') as HTMLInputElement).max).toBe('72');
+    expect((el.querySelector('#seg-numeros') as HTMLInputElement).min).toBe('0');
+    expect((el.querySelector('#seg-especiales') as HTMLInputElement).min).toBe('0');
+    expect((el.querySelector('#seg-intentos') as HTMLInputElement).min).toBe('1');
+    expect((el.querySelector('#seg-intentos') as HTMLInputElement).max).toBe('10');
+    expect(texto(el, '#seg-longitud-ayuda')).toBe('Entre 10 y 72 caracteres. Por defecto 15.');
+    expect(texto(el, '#seg-numeros-ayuda')).toBe('0 = no se exige. Por defecto 3.');
+    expect(texto(el, '#seg-especiales-ayuda')).toBe('Cualquier carácter que no sea letra ni número. 0 = no se exige. Por defecto 3.');
+    expect(texto(el, '#seg-intentos-ayuda')).toBe(
+      'Entre 1 y 10. Por defecto 3. Intentos de contraseña fallidos seguidos antes de bloquear la cuenta; solo un administrador la desbloquea.'
+    );
+    expect(texto(el, '#seg-cantidades-ayuda')).toBe('La suma del mínimo de números y de caracteres especiales no puede superar la longitud mínima.');
+    // The F2 yes/no switches are gone.
+    expect(el.querySelector('p-checkbox')).toBeNull();
     // The top bar already shows "Módulo de Seguridad": the screen does not repeat it.
     expect(el.textContent).not.toContain('Módulo de Seguridad');
   });
@@ -51,37 +75,43 @@ describe('ModuloSeguridadComponent', () => {
     expect(el.querySelector('.error-message')?.textContent?.trim()).toBe('Acceso denegado: esta opción es exclusiva del superadministrador');
   });
 
-  // Criterio: "Dado un administrador, cuando intenta fijar la longitud mínima en 8, entonces el sistema lo impide."
-  it.each([8, 9, 0])('blocks a minimum length of %s before sending', (longitud) => {
+  // S7: same limits, order and messages as the server; nothing is sent when a value is out of range.
+  it.each([
+    [{ longitudMinima: 9 }, 'La longitud mínima no puede ser menor a 10 caracteres'],
+    [{ longitudMinima: 0 }, 'La longitud mínima no puede ser menor a 10 caracteres'],
+    [{ longitudMinima: 73 }, 'La longitud mínima no puede ser mayor a 72 caracteres'],
+    [{ longitudMinima: 10.5 }, 'La longitud mínima debe ser un número entero'],
+    [{ minimoNumeros: -1 }, 'El mínimo de números no puede ser negativo'],
+    [{ minimoNumeros: 1.5 }, 'El mínimo de números debe ser un número entero'],
+    [{ minimoEspeciales: -1 }, 'El mínimo de caracteres especiales no puede ser negativo'],
+    [{ minimoEspeciales: 2.5 }, 'El mínimo de caracteres especiales debe ser un número entero'],
+    [{ longitudMinima: 10, minimoNumeros: 6, minimoEspeciales: 5 }, 'La suma del mínimo de números (6) y de caracteres especiales (5) no puede ser mayor a la longitud mínima (10)'],
+    [{ intentosBloqueo: 0 }, 'Los intentos fallidos antes del bloqueo deben estar entre 1 y 10'],
+    [{ intentosBloqueo: 11 }, 'Los intentos fallidos antes del bloqueo deben estar entre 1 y 10'],
+    [{ intentosBloqueo: 2.5 }, 'Los intentos fallidos antes del bloqueo deben ser un número entero']
+  ])('blocks %o before sending with the server message', (valores, mensaje) => {
     const { component, fixture, politicaClave, el } = setup();
-    component.longitudMinima = longitud;
+    Object.assign(component, valores);
 
     component.guardar();
     fixture.detectChanges();
 
     expect(politicaClave.guardar).not.toHaveBeenCalled();
-    expect(el.querySelector('.error-message')?.textContent?.trim()).toBe('La longitud mínima no puede ser menor a 10 caracteres');
+    expect(el.querySelector('.error-message')?.textContent?.trim()).toBe(mensaje);
   });
 
-  it('blocks a minimum length above 72 before sending', () => {
+  // T2b (L9 R2): an empty or non-numeric field gets the same message as the backend's missing field.
+  it.each([
+    ['longitudMinima', null], ['longitudMinima', Number.NaN], ['minimoNumeros', null],
+    ['minimoEspeciales', undefined], ['intentosBloqueo', null]
+  ])('blocks an empty or non-numeric %s (%s) with the backend message', (campo, valor) => {
     const { component, politicaClave } = setup();
-    component.longitudMinima = 73;
+    (component as unknown as Record<string, unknown>)[campo] = valor;
 
     component.guardar();
 
     expect(politicaClave.guardar).not.toHaveBeenCalled();
-    expect(component.error).toBe('La longitud mínima no puede ser mayor a 72 caracteres');
-  });
-
-  // T2b (L9 R2): an empty or non-numeric length gets the same message as the backend's missing field.
-  it.each([null, Number.NaN, undefined])('blocks an empty or non-numeric minimum length (%s) with the backend message', (valor) => {
-    const { component, politicaClave } = setup();
-    component.longitudMinima = valor as number | null;
-
-    component.guardar();
-
-    expect(politicaClave.guardar).not.toHaveBeenCalled();
-    expect(component.error).toBe('Debe indicar longitudMinima, exigirNumeros y exigirEspecial');
+    expect(component.error).toBe('Debe indicar longitudMinima, minimoNumeros, minimoEspeciales e intentosBloqueo');
   });
 
   // T2b (L9 R3-001/R4-001): after a non-403 load failure the form never saves values the server did not
@@ -122,21 +152,25 @@ describe('ModuloSeguridadComponent', () => {
     expect((el.querySelector('.form-actions button') as HTMLButtonElement).disabled).toBe(false);
 
     component.guardar();
-    expect(politicaClave.guardar).toHaveBeenCalledWith({ longitudMinima: 12, exigirNumeros: true, exigirEspecial: false });
+    expect(politicaClave.guardar).toHaveBeenCalledWith({ longitudMinima: 12, minimoNumeros: 2, minimoEspeciales: 1, intentosBloqueo: 5 });
   });
 
-  it('saves the three parameters and shows the server confirmation', () => {
+  // Boundaries the server accepts: length 10 and 72, counts 0 and numbers + specials equal to the length, attempts 1 and 10.
+  it.each([
+    { longitudMinima: 10, minimoNumeros: 0, minimoEspeciales: 0, intentosBloqueo: 1 },
+    { longitudMinima: 72, minimoNumeros: 3, minimoEspeciales: 3, intentosBloqueo: 10 },
+    { longitudMinima: 10, minimoNumeros: 5, minimoEspeciales: 5, intentosBloqueo: 3 }
+  ])('saves the four parameters %o and shows the server confirmation', (valores) => {
     const { component, fixture, politicaClave, el } = setup();
-    component.longitudMinima = 10;
-    component.exigirNumeros = false;
-    component.exigirEspecial = true;
+    Object.assign(component, valores);
 
     component.guardar();
     fixture.detectChanges();
 
-    expect(politicaClave.guardar).toHaveBeenCalledWith({ longitudMinima: 10, exigirNumeros: false, exigirEspecial: true });
+    expect(politicaClave.guardar).toHaveBeenCalledWith(valores);
     expect(el.querySelector('.success-message')?.textContent?.trim()).toBe('Política de contraseñas actualizada');
     expect(component.error).toBe('');
+    expect(component.intentosBloqueo).toBe(valores.intentosBloqueo);
   });
 
   it('shows the server message when the save is rejected', () => {
