@@ -32,6 +32,8 @@ public sealed class SeguridadAccesosDbeaverScriptTests
         "F8-T1-SISU_DOBLEFACTOR.sql",
         // odd/tasks/politica-clave-parametrizable.md T1: counts and lockout attempts on VEOLIA_SEG.AUGE_POLITICACLAVE.
         "F9-T1-POLITICACLAVE_CANTIDADES.sql",
+        // odd/tasks/politica-clave-parametrizable.md T2: lockout columns on TARIFICADOR.AUGE_SISUSUARIO.
+        "F9-T2-SISU_BLOQUEO.sql",
     ];
 
     public static TheoryData<string> MainScripts() => new(Deployment);
