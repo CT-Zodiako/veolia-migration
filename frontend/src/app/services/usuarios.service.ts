@@ -70,11 +70,12 @@ export class UsuariosService {
 
   /**
    * odd/tasks/politica-clave-parametrizable.md T2 (S5): unlocks an account locked by failed passwords
-   * (UsuariosDesbloqueoController.cs). Audited by the server; a superadmin account answers 403 (L17).
+   * (UsuariosDesbloqueoController.cs). Audited by the server; a superadmin account answers 403 (L17), the own account 400
+   * (L8) and a database without F9-T2-SISU_BLOQUEO.sql 409 (T2b): the screen shows each server message, without a toast.
    */
   desbloquear(sisuId: number): Observable<{ message: string }> {
     return this.http.post<{ message: string }>(`${this.base}/desbloquearUsuario`, { id: sisuId }, {
-      context: new HttpContext().set(KEEP_ERROR_BODY, true).set(EXPECTED_ERROR_STATUSES, [400, 404])
+      context: new HttpContext().set(KEEP_ERROR_BODY, true).set(EXPECTED_ERROR_STATUSES, [400, 403, 404, 409])
     });
   }
 }

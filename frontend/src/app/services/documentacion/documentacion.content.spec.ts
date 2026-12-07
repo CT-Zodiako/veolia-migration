@@ -188,11 +188,17 @@ describe('Contenido del Centro de documentación: seguridad', () => {
     expect(texto('Gestionar los superadministradores')).toMatch(/No podés cambiar tu propio doble factor/);
   });
 
-  // odd/tasks/politica-clave-parametrizable.md T2 (S4, S5): the lockout by failed passwords, its message at login, the manual
-  // unlock in Usuarios (another superadmin for a superadmin account) and that a password reset does not unlock.
+  // odd/tasks/politica-clave-parametrizable.md T2 (S4, S5): the lockout by failed passwords, the manual unlock in Usuarios
+  // (another superadmin for a superadmin account, nobody their own: L8) and that a password reset does not unlock.
+  // T2b (L8): the help says the account locks and an administrator unlocks it, but never promises a locked message: the
+  // login screen keeps the generic "Usuario o Pass Incorrecto".
   it('explains the lockout by failed passwords and the manual unlock', () => {
     const texto = (titulo: string) => (articulo(titulo) ? textoDe(articulo(titulo)!) : '');
-    expect(texto('Ingresar y elegir el sistema')).toMatch(/Su cuenta está bloqueada por intentos fallidos de contraseña/);
+    expect(texto('Ingresar y elegir el sistema')).toMatch(/tu cuenta se bloquea/);
+    expect(texto('Ingresar y elegir el sistema')).toMatch(/la pantalla no avisa del bloqueo: seguís viendo "Usuario o Pass Incorrecto"/);
+    expect(texto('Crear y editar usuarios')).toMatch(/No podés desbloquear tu propia cuenta/);
+    const todo = DOCUMENTACION.map(textoDe).join(' ');
+    expect(todo).not.toMatch(/Su cuenta está bloqueada/);
     expect(texto('Crear y editar usuarios')).toMatch(/"Bloqueado"/);
     expect(texto('Crear y editar usuarios')).toMatch(/"Desbloquear"/);
     expect(texto('Crear y editar usuarios')).toMatch(/reiniciar la contraseña no la desbloquea/);

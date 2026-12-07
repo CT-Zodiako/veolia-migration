@@ -217,31 +217,28 @@ describe('LoginComponent (legacy views/Auth/Login.vue)', () => {
     expect(segundoFactor.iniciarEnrolamiento).not.toHaveBeenCalled();
   });
 
-  // odd/tasks/politica-clave-parametrizable.md T2 (S4): a locked account (or the attempt that locks it) gets 401 with
-  // codigo CUENTA_BLOQUEADA; the screen shows the server message instead of the generic one, at both steps.
-  const BLOQUEADA = 'Su cuenta está bloqueada por intentos fallidos de contraseña. Solicite a un administrador que la desbloquee.';
+  // odd/tasks/politica-clave-parametrizable.md T2b (S4, L8 "Nunca mostrarlo (siempre genérico)"): a locked account gets the
+  // generic 401 and the screen shows the generic text at both steps; even a 401 body carrying another message or a codigo
+  // (as the first T2 build sent) never reaches the screen.
+  const OTRO_CUERPO = { status: 401, message: 'Su cuenta está bloqueada por intentos fallidos de contraseña.', codigo: 'CUENTA_BLOQUEADA' };
 
-  it('shows the locked-account message when validate-credentials answers 401 CUENTA_BLOQUEADA, and reveals no systems', () => {
-    const { component, el, fixture, segundoFactor } = validated({
-      validateCredentials: vi.fn(() => httpError(401, { status: 401, message: BLOQUEADA, codigo: 'CUENTA_BLOQUEADA' }))
-    });
+  it('shows only "Usuario o Pass Incorrecto" when validate-credentials answers 401, whatever its body, and reveals no systems', () => {
+    const { component, el, fixture, segundoFactor } = validated({ validateCredentials: vi.fn(() => httpError(401, OTRO_CUERPO)) });
     fixture.detectChanges();
-    expect(component.error).toBe(BLOQUEADA);
-    expect(el.querySelector('.error-message')?.textContent?.trim()).toBe(BLOQUEADA);
+    expect(component.error).toBe('Usuario o Pass Incorrecto');
+    expect(el.querySelector('.error-message')?.textContent?.trim()).toBe('Usuario o Pass Incorrecto');
     expect(component.sistemas).toEqual([]);
     expect(component.step).toBe(2);
     expect(segundoFactor.iniciarEnrolamiento).not.toHaveBeenCalled();
   });
 
-  it('shows the locked-account message when login answers 401 CUENTA_BLOQUEADA and clears the password', () => {
-    const { fixture, component, el, router } = enSistemas({
-      login: vi.fn(() => httpError(401, { status: 401, message: BLOQUEADA, codigo: 'CUENTA_BLOQUEADA' }))
-    });
+  it('shows only "Usuario o Pass Incorrecto" when login answers 401, whatever its body, and clears the password', () => {
+    const { fixture, component, el, router } = enSistemas({ login: vi.fn(() => httpError(401, OTRO_CUERPO)) });
     component.selectSistema(1);
     fixture.detectChanges();
-    expect(component.error).toBe(BLOQUEADA);
+    expect(component.error).toBe('Usuario o Pass Incorrecto');
     expect(component.password).toBe('');
-    expect(el.querySelector('.error-message')?.textContent?.trim()).toBe(BLOQUEADA);
+    expect(el.querySelector('.error-message')?.textContent?.trim()).toBe('Usuario o Pass Incorrecto');
     expect(router.navigate).not.toHaveBeenCalled();
   });
 

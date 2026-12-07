@@ -23,17 +23,6 @@ export type GuiaTelefono = 'codigo' | 'bloqueo' | 'recuperacion' | 'instalar' | 
 const ARCHIVO_CODIGOS = 'veolia-codigos-recuperacion.txt';
 const BLOQUEO_POR_DEFECTO_SEGUNDOS = 300;
 
-/**
- * odd/tasks/politica-clave-parametrizable.md T2 (S4): a locked account (or the attempt that locks it) answers 401 with
- * codigo CUENTA_BLOQUEADA and the server message, the same whatever the typed password; any other 401 keeps the generic text.
- */
-function mensajeCuentaBloqueada(err: { status?: number; error?: { codigo?: unknown; message?: unknown } | null }): string | null {
-  const cuerpo = err?.error;
-  return err?.status === 401 && cuerpo?.codigo === 'CUENTA_BLOQUEADA' && typeof cuerpo.message === 'string' && cuerpo.message
-    ? cuerpo.message
-    : null;
-}
-
 @Component({
   selector: 'app-login',
   standalone: true,
@@ -321,7 +310,8 @@ export class LoginComponent implements OnDestroy {
           if (version !== this.validationVersion) return;
           this.validating = false;
           this.showSistemas = false;
-          this.error = mensajeCuentaBloqueada(err) ?? (err.status === 401 ? 'Usuario o Pass Incorrecto' : 'Error de conexión');
+          // odd/tasks/politica-clave-parametrizable.md L8: a locked account is one more 401, shown with the generic text.
+          this.error = err.status === 401 ? 'Usuario o Pass Incorrecto' : 'Error de conexión';
           this.changeDetectorRef.markForCheck();
           this.focusStep();
         }
@@ -761,7 +751,7 @@ export class LoginComponent implements OnDestroy {
           this.focusStep();
         } else if (err.status === 401) {
           this.onCredentialsChange();
-          this.error = mensajeCuentaBloqueada(err) ?? 'Usuario o Pass Incorrecto';
+          this.error = 'Usuario o Pass Incorrecto';
           this.password = '';
           this.focusStep();
         } else if (err.status === 404) {

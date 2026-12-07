@@ -141,7 +141,7 @@
                     <ng-container *ngIf="!protegido(usuario); else soloSuperAdmin">
                       <p-button icon="pi pi-pencil" severity="info" size="small" ariaLabel="Editar usuario" (click)="editUsuario(usuario)"></p-button>
                       <p-button icon="pi pi-key" severity="warn" size="small" ariaLabel="Reiniciar contraseña" (click)="resetPassword(usuario)"></p-button>
-                      @if (bloqueado(usuario)) {
+                      @if (puedeDesbloquear(usuario)) {
                         <span class="accion-desbloquear" pTooltip="Desbloquear" tooltipPosition="left">
                           <p-button icon="pi pi-lock-open" severity="help" size="small"
                             [ariaLabel]="'Desbloquear la cuenta de ' + usuario.SISU_NOMBRE + ' ' + usuario.SISU_APELLIDO"

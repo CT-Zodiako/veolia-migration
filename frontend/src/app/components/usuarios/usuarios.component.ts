@@ -533,9 +533,17 @@ export class UsuariosComponent implements OnInit, AfterViewInit, OnDestroy {
     return usuario.SISU_BLOQUEADO === 1;
   }
 
-  /** Unlock after a confirmation; only on locked rows the admin may change (a superadmin account is unlocked elsewhere). */
+  /**
+   * "Desbloquear" is offered on locked rows the admin may change (a superadmin account is unlocked elsewhere), never on the
+   * own account (odd/tasks/politica-clave-parametrizable.md L8: nobody unlocks themselves; the server answers 400).
+   */
+  puedeDesbloquear(usuario: Usuario): boolean {
+    return !!usuario.SISU_ID && this.bloqueado(usuario) && !this.protegido(usuario) && usuario.SISU_ID !== this.authService.sisuIdSesion();
+  }
+
+  /** Unlock after a confirmation, only where {@link puedeDesbloquear} offers it. */
   desbloquear(usuario: Usuario): void {
-    if (!usuario.SISU_ID || !this.bloqueado(usuario) || this.protegido(usuario)) return;
+    if (!usuario.SISU_ID || !this.puedeDesbloquear(usuario)) return;
     const sisuId = usuario.SISU_ID;
 
     this.confirmationService.confirm({

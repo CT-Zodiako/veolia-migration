@@ -50,8 +50,8 @@ function render(opts: {
     getMenuUserOptions: vi.fn(() => of([])),
     getMenuCatalog: vi.fn(() => of([]))
   };
-  // odd/tasks/doble-factor.md T5/T6: "Doble factor" column; by default nobody is enrolled.
-  const segundoFactor = {
+  // UsuariosService. odd/tasks/doble-factor.md T5/T6: "Doble factor" column; by default nobody is enrolled.
+  const usuariosService = {
     estadosSegundoFactor: vi.fn(opts.estadosSegundoFactor ?? (() => of([]))),
     restablecerSegundoFactor: vi.fn(opts.restablecerSegundoFactor ?? (() => of({ message: 'Doble factor restablecido: deberá activarlo de nuevo en su próximo ingreso.' }))),
     // odd/tasks/politica-clave-parametrizable.md T2 (S5): manual unlock.
@@ -71,7 +71,7 @@ function render(opts: {
       ...(opts.zoneless ? [provideZonelessChangeDetection()] : []),
       { provide: AuthService, useValue: auth },
       { provide: RolesService, useValue: roles },
-      { provide: UsuariosService, useValue: segundoFactor },
+      { provide: UsuariosService, useValue: usuariosService },
       { provide: ConfirmationService, useValue: confirmation },
       { provide: PoliticaClaveService, useValue: politicaClave }
     ]
@@ -84,7 +84,7 @@ function render(opts: {
   }
   const fixture = TestBed.createComponent(UsuariosComponent);
   fixture.detectChanges();
-  return { fixture, component: fixture.componentInstance, auth, confirmation, politicaClave, roles, segundoFactor };
+  return { fixture, component: fixture.componentInstance, auth, confirmation, politicaClave, roles, usuariosService };
 }
 
 // Sorted by surname: Arango (2), Méndez (3), Zuluaga (1).
@@ -454,11 +454,11 @@ describe('UsuariosComponent', () => {
 
   // T10 (L74): compact badge "Activo · dd/mm"; the full "Activo desde dd/mm/aaaa" stays on hover.
   it('shows the "Doble factor" column as a compact badge: Activo · dd/mm, Pendiente or Sin activar', () => {
-    const { fixture, segundoFactor } = render({ estadosSegundoFactor: () => of(ESTADOS) });
+    const { fixture, usuariosService } = render({ estadosSegundoFactor: () => of(ESTADOS) });
 
     const headers = Array.from(fixture.nativeElement.querySelectorAll('thead tr:first-child th') as NodeListOf<HTMLElement>).map((th) => th.textContent?.trim());
     expect(headers.slice(7)).toEqual(['Doble factor', 'Acciones']);
-    expect(segundoFactor.estadosSegundoFactor).toHaveBeenCalledTimes(1);
+    expect(usuariosService.estadosSegundoFactor).toHaveBeenCalledTimes(1);
     expect(celdasSegundoFactor(fixture)).toEqual(['Sin activar', 'Pendiente', 'Activo · 20/11']);
     const badges = Array.from(fixture.nativeElement.querySelectorAll('tbody .segundo-factor-cell .dfa') as NodeListOf<HTMLElement>);
     expect(badges.map((b) => b.getAttribute('title'))).toEqual(['Sin activar', 'Pendiente', 'Activo desde 20/11/2026']);
@@ -507,7 +507,7 @@ describe('UsuariosComponent', () => {
   }, RENDER_TIMEOUT);
 
   it('asks for a confirmation, then resets, shows the server message and reloads the column', () => {
-    const { fixture, component, confirmation, segundoFactor } = render({ estadosSegundoFactor: () => of(ESTADOS) });
+    const { fixture, component, confirmation, usuariosService } = render({ estadosSegundoFactor: () => of(ESTADOS) });
 
     component.restablecerSegundoFactor(component.usuarios.find((u) => u.SISU_ID === 1)!);
     const confirmacion = confirmation.confirm.mock.calls[0][0] as Confirmation;
@@ -515,19 +515,19 @@ describe('UsuariosComponent', () => {
     expect(confirmacion.message).toBe('¿Seguro que desea restablecer el doble factor de Ana Zuluaga (ana@veolia.com)? Su app autenticadora y sus '
       + 'códigos de recuperación dejarán de servir y deberá activarlo de nuevo en su próximo ingreso. La acción queda registrada en la auditoría.');
     expect(confirmacion.acceptLabel).toBe('Restablecer');
-    expect(segundoFactor.restablecerSegundoFactor).not.toHaveBeenCalled();
+    expect(usuariosService.restablecerSegundoFactor).not.toHaveBeenCalled();
 
     confirmacion.accept!();
     fixture.detectChanges();
 
-    expect(segundoFactor.restablecerSegundoFactor).toHaveBeenCalledWith(1);
+    expect(usuariosService.restablecerSegundoFactor).toHaveBeenCalledWith(1);
     expect(component.success).toBe('Doble factor restablecido: deberá activarlo de nuevo en su próximo ingreso.');
     expect(fixture.nativeElement.querySelector('.success-message')?.textContent?.trim()).toBe(component.success);
-    expect(segundoFactor.estadosSegundoFactor).toHaveBeenCalledTimes(2);
+    expect(usuariosService.estadosSegundoFactor).toHaveBeenCalledTimes(2);
   }, RENDER_TIMEOUT);
 
   it('does not reset when the confirmation is rejected, nor from a disabled row', () => {
-    const { component, confirmation, segundoFactor } = render({ estadosSegundoFactor: () => of(ESTADOS), sisuIdSesion: 1 });
+    const { component, confirmation, usuariosService } = render({ estadosSegundoFactor: () => of(ESTADOS), sisuIdSesion: 1 });
 
     component.restablecerSegundoFactor(component.usuarios.find((u) => u.SISU_ID === 1)!);
     component.restablecerSegundoFactor(component.usuarios.find((u) => u.SISU_ID === 2)!);
@@ -535,7 +535,7 @@ describe('UsuariosComponent', () => {
 
     component.restablecerSegundoFactor(component.usuarios.find((u) => u.SISU_ID === 3)!);
     (confirmation.confirm.mock.calls[0][0] as Confirmation).reject?.();
-    expect(segundoFactor.restablecerSegundoFactor).not.toHaveBeenCalled();
+    expect(usuariosService.restablecerSegundoFactor).not.toHaveBeenCalled();
   }, RENDER_TIMEOUT);
 
   it.each([
@@ -582,7 +582,7 @@ describe('UsuariosComponent', () => {
   }, RENDER_TIMEOUT);
 
   it('unlocks after a confirmation, shows the server message and reloads the list', () => {
-    const { fixture, component, confirmation, segundoFactor, auth } = render({
+    const { fixture, component, confirmation, usuariosService, auth } = render({
       getAllUsers: () => of([{ ...usuarios[1], SISU_BLOQUEADO: 1 }])
     });
 
@@ -592,30 +592,54 @@ describe('UsuariosComponent', () => {
     expect(confirmacion.message).toBe('¿Seguro que desea desbloquear la cuenta de Luis Arango (luis@otra.com)? Podrá volver a ingresar con su contraseña '
       + 'actual y el contador de intentos fallidos vuelve a cero. La acción queda registrada en la auditoría.');
     expect(confirmacion.acceptLabel).toBe('Desbloquear');
-    expect(segundoFactor.desbloquear).not.toHaveBeenCalled();
+    expect(usuariosService.desbloquear).not.toHaveBeenCalled();
 
     confirmacion.accept!();
     fixture.detectChanges();
 
-    expect(segundoFactor.desbloquear).toHaveBeenCalledWith(2);
+    expect(usuariosService.desbloquear).toHaveBeenCalledWith(2);
     expect(component.success).toBe('Usuario desbloqueado: ya puede ingresar con su contraseña.');
     expect(fixture.nativeElement.querySelector('.success-message')?.textContent?.trim()).toBe(component.success);
     expect(auth.getAllUsers).toHaveBeenCalledTimes(2);
   }, RENDER_TIMEOUT);
 
+  // T2b (review): a row that is not locked opens no dialog; a dialog that is rejected (closed without "Desbloquear")
+  // sends nothing, and only its accept sends the unlock, so the "not called" check is not vacuous.
   it('does not unlock when the confirmation is rejected, nor a row that is not locked', () => {
-    const { component, confirmation, segundoFactor } = render({ getAllUsers: () => of([{ ...usuarios[1], SISU_BLOQUEADO: 1 }, { ...usuarios[0] }]) });
+    const { component, confirmation, usuariosService } = render({ getAllUsers: () => of([{ ...usuarios[1], SISU_BLOQUEADO: 1 }, { ...usuarios[0] }]) });
+    expect(component.usuarios.map((u) => [u.SISU_ID, u.SISU_BLOQUEADO ?? 0])).toEqual([[2, 1], [1, 0]]);
 
     component.desbloquear(component.usuarios[1]);
     expect(confirmation.confirm).not.toHaveBeenCalled();
 
     component.desbloquear(component.usuarios[0]);
-    (confirmation.confirm.mock.calls[0][0] as Confirmation).reject?.();
-    expect(segundoFactor.desbloquear).not.toHaveBeenCalled();
+    expect(confirmation.confirm).toHaveBeenCalledTimes(1);
+    const dialogo = confirmation.confirm.mock.calls[0][0] as Confirmation;
+    dialogo.reject?.();
+    expect(usuariosService.desbloquear).not.toHaveBeenCalled();
+
+    dialogo.accept!();
+    expect(usuariosService.desbloquear).toHaveBeenCalledExactlyOnceWith(2);
+  }, RENDER_TIMEOUT);
+
+  // L8 ("Prohibirlo también al admin"): nobody unlocks their own account; the own locked row offers no "Desbloquear".
+  it('does not offer nor send the unlock of the own account', () => {
+    const { fixture, component, confirmation, usuariosService } = render({
+      getAllUsers: () => of([{ ...usuarios[1], SISU_BLOQUEADO: 1 }, { ...usuarios[2], SISU_BLOQUEADO: 1 }]),
+      sisuIdSesion: 2
+    });
+
+    expect(etiquetasBloqueo(fixture)).toEqual(['Bloqueado', 'Bloqueado']);
+    expect(botonesDesbloquear(fixture)).toEqual([false, true]);
+    component.desbloquear(component.usuarios[0]);
+    expect(confirmation.confirm).not.toHaveBeenCalled();
+    expect(usuariosService.desbloquear).not.toHaveBeenCalled();
   }, RENDER_TIMEOUT);
 
   it.each([
     [404, 'Usuario no encontrado'],
+    [400, 'No puede desbloquear su propia cuenta: pídaselo a otro administrador.'],
+    [409, 'El desbloqueo no está disponible: falta aplicar en la base de datos el script F9-T2-SISU_BLOQUEO.sql (bloqueo por intentos fallidos). Solicítelo al administrador de la base de datos.'],
     [403, 'Esta cuenta es de superadministrador: se gestiona desde Superadministradores, en el modo Control. Desde Usuarios solo se le pueden asignar sistemas, menús y roles.']
   ])('shows the server %s message when the unlock is refused', (status, message) => {
     const { fixture, component, confirmation } = render({
@@ -660,7 +684,7 @@ describe('UsuariosComponent in a zoneless app (roles-prevalecen L11)', () => {
 
   it('clears the previous message as soon as a second-factor reset is confirmed, then shows the new answer', async () => {
     const respuestas = [new Subject<{ message: string }>(), new Subject<{ message: string }>()];
-    const { fixture, appRef, confirmation, segundoFactor, fila, textos } = await renderZoneless({
+    const { fixture, appRef, confirmation, usuariosService, fila, textos } = await renderZoneless({
       estadosSegundoFactor: () => of(ESTADOS),
       restablecerSegundoFactor: (sisuId: number) => respuestas[sisuId === 1 ? 0 : 1]
     });
@@ -679,7 +703,7 @@ describe('UsuariosComponent in a zoneless app (roles-prevalecen L11)', () => {
     // The dialog's accept button: its click is a listener of the dialog's view, which schedules the tick.
     (confirmation.confirm.mock.calls[1][0] as Confirmation).accept!();
     appRef.tick();
-    expect(segundoFactor.restablecerSegundoFactor).toHaveBeenLastCalledWith(3);
+    expect(usuariosService.restablecerSegundoFactor).toHaveBeenLastCalledWith(3);
     expect(textos('.success-message')).toEqual([]);
 
     respuestas[1].next({ message: 'Restablecido' });
