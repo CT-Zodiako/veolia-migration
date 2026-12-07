@@ -26,6 +26,9 @@ namespace Veolia.Api.Modules.Auth.Login;
 /// issues a superadmin-mode token (<see cref="AuthJwt.IssueModoSuperAdmin"/>) without needing an assigned system;
 /// anyone else gets the unassigned-system 404. A normal system keeps requiring the assignment, superadmins included.
 /// The access log stores no system for the superadmin mode.
+/// odd/tasks/politica-clave-parametrizable.md T2 (S4): a locked account (or the wrong password that locks it) gets 401
+/// <c>{ status, message: CuentaBloqueo.Mensaje, codigo: CUENTA_BLOQUEADA }</c> from validate-credentials and login,
+/// the same whatever the typed password; the attempt that locks it also writes the BLOQUEO_CUENTA access event.
 /// </summary>
 [ApiController]
 [Route("api/v1/auth")]
@@ -62,7 +65,14 @@ public class LoginController(
             // A success here issues no session and is logged by /login instead.
             await RegistrarLoginAsync(LogAccesoResultados.Fallido, validacion.Motivo, validacion.SisuIdIntento,
                 request.correo, superAdmin: false, idSistema: null, cancellationToken);
-            return Unauthorized(contractMapper.MapLoginError(401, InvalidCredentialsMessage));
+            if (validacion.BloqueoAplicado)
+            {
+                await RegistrarBloqueoAsync(validacion.SisuIdIntento, request.correo, idSistema: null, cancellationToken);
+            }
+
+            return validacion.BloqueoAplicado || validacion.Motivo == LoginMotivoFallo.CuentaBloqueada
+                ? CuentaBloqueadaRespuesta()
+                : Unauthorized(contractMapper.MapLoginError(401, InvalidCredentialsMessage));
         }
 
         // T4: the attempt is bound to the user, so the repository must say who passed the password check.
@@ -157,6 +167,9 @@ public class LoginController(
             LoginOutcomeKind.InvalidSystem
                 => StatusCode(StatusCodes.Status404NotFound, contractMapper.MapLoginError(404, loginResult.Message)),
 
+            LoginOutcomeKind.InvalidCredentials when loginResult.BloqueoAplicado || loginResult.Motivo == LoginMotivoFallo.CuentaBloqueada
+                => CuentaBloqueadaRespuesta(),
+
             LoginOutcomeKind.InvalidCredentials
                 => Unauthorized(contractMapper.MapLoginError(401, loginResult.Message)),
 
@@ -173,10 +186,23 @@ public class LoginController(
         {
             await RegistrarLoginAsync(LogAccesoResultados.Fallido, loginResult.Motivo, loginResult.SisuIdIntento ?? sisuIdSesion,
                 request.correo, false, idSistemaLog, cancellationToken);
+            if (loginResult.BloqueoAplicado)
+            {
+                await RegistrarBloqueoAsync(loginResult.SisuIdIntento, request.correo, idSistemaLog, cancellationToken);
+            }
         }
 
         return response;
     }
+
+    // T2 (S4): same body whether the typed password was right or wrong; codigo lets the login screen show the message.
+    private IActionResult CuentaBloqueadaRespuesta()
+        => Unauthorized(new { status = StatusCodes.Status401Unauthorized, message = CuentaBloqueo.Mensaje, codigo = CuentaBloqueo.Codigo });
+
+    // T2 (S4): the lockout itself, after the failed LOGIN event of the attempt that caused it. Never throws (RF-F4-10).
+    private Task RegistrarBloqueoAsync(long? sisuId, string? correo, int? idSistema, CancellationToken cancellationToken)
+        => logAcceso.RegistrarAsync(LogAccesoCliente.Registro(HttpContext, LogAccesoEventos.BloqueoCuenta, LogAccesoResultados.Fallido,
+            LogAccesoMotivos.CuentaBloqueada, sisuId, correo, false, idSistema), cancellationToken);
 
     // T1 (S4, S6): same password/inactive checks as any login, no assigned system needed; the superadmin flag is read
     // here on the server (a lookup error propagates: the mode is never granted on doubt). Not a superadmin → the

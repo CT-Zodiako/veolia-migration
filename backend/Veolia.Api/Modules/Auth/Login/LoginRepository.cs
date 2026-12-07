@@ -1,13 +1,45 @@
 using Dapper;
 using System.Globalization;
 using System.Data.Common;
+using Microsoft.Extensions.Logging.Abstractions;
+using Oracle.ManagedDataAccess.Client;
 using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Infrastructure.Data;
+using Veolia.Api.Modules.Auth.Seguridad;
 
 namespace Veolia.Api.Modules.Auth.Login;
 
-public class LoginRepository(IOracleConnectionFactory connectionFactory, IConfiguration configuration, IVerificadorClave verificador) : ILoginRepository, ILoginMotivoRepository, ILoginDobleFactorRepository, ILoginModoSuperAdminRepository
+/// <summary>
+/// Password check of every login path (validate-credentials, login, the superadmin mode) and the session data.
+/// odd/tasks/politica-clave-parametrizable.md T2 (S4): the same check counts consecutive wrong passwords per user and locks
+/// the account at the policy's IntentosBloqueo (<see cref="CuentaBloqueo"/>); <paramref name="politicaClave"/> gives that
+/// limit (the default policy when absent). Without the F9-T2 columns the login works without lockout, warned once per
+/// process (<paramref name="avisoBloqueoFaltante"/>).
+/// </summary>
+public class LoginRepository(
+    IOracleConnectionFactory connectionFactory,
+    IConfiguration configuration,
+    IVerificadorClave verificador,
+    IPoliticaClaveRepository? politicaClave,
+    ILogger<LoginRepository> logger,
+    OnceWarningLatch avisoBloqueoFaltante) : ILoginRepository, ILoginMotivoRepository, ILoginDobleFactorRepository, ILoginModoSuperAdminRepository
 {
+    private static readonly OnceWarningLatch ProcesoAvisoBloqueoFaltante = new();
+
+    // ORA-00904 "invalid identifier": the F9-T2 lockout columns have not been added yet.
+    private const int InvalidIdentifierOraCode = 904;
+
+    /// <summary>DI: bcrypt, the stored policy and the process-wide warning latch.</summary>
+    public LoginRepository(IOracleConnectionFactory connectionFactory, IConfiguration configuration, IPoliticaClaveRepository politicaClave, ILogger<LoginRepository> logger)
+        : this(connectionFactory, configuration, new BcryptVerificadorClave(), politicaClave, logger, ProcesoAvisoBloqueoFaltante)
+    {
+    }
+
+    public LoginRepository(IOracleConnectionFactory connectionFactory, IConfiguration configuration, IVerificadorClave verificador)
+        : this(connectionFactory, configuration, verificador, null, NullLogger<LoginRepository>.Instance, ProcesoAvisoBloqueoFaltante)
+    {
+    }
+
     // superadmin-multisistema T1 (S4): the checks of LoginAsync without AUGE_USUASISTEMA; the caller decides the mode.
     public async Task<LoginRepositoryResult> ValidarUsuarioAsync(string correo, string pass, CancellationToken cancellationToken)
     {
@@ -17,7 +49,7 @@ public class LoginRepository(IOracleConnectionFactory connectionFactory, IConfig
             ? new LoginRepositoryResult(LoginOutcomeKind.Success, "OK", Usuario: user,
                 SisuIdIntento: validation.SisuIdIntento, DobleFactorRequerido: validation.DobleFactorRequerido)
             : new LoginRepositoryResult(LoginOutcomeKind.InvalidCredentials, InvalidCredentialsMessage,
-                Motivo: validation.Motivo, SisuIdIntento: validation.SisuIdIntento);
+                Motivo: validation.Motivo, SisuIdIntento: validation.SisuIdIntento, BloqueoAplicado: validation.BloqueoAplicado);
     }
 
     public async Task<bool> CorreoDelUsuarioAsync(long sisuId, string correo, CancellationToken cancellationToken)
@@ -71,7 +103,34 @@ ORDER BY s.SIST_NOMBRE";
 
     /// <summary>User after a password check plus, when rejected, why (F4 RF-F4-2, only for the access log).</summary>
     /// <param name="DobleFactorRequerido">doble-factor-por-usuario T2 (S6): SISU_DOBLEFACTOR of the user; false only for an exact 0.</param>
-    private sealed record UserValidation(Dictionary<string, object?>? User, LoginMotivoFallo? Motivo, long? SisuIdIntento, bool DobleFactorRequerido = true);
+    /// <param name="BloqueoAplicado">politica-clave-parametrizable T2 (S4): this wrong password locked the account.</param>
+    private sealed record UserValidation(Dictionary<string, object?>? User, LoginMotivoFallo? Motivo, long? SisuIdIntento, bool DobleFactorRequerido = true,
+        bool BloqueoAplicado = false);
+
+    // F4: inactive users are read too so the access log can tell "usuario inactivo" from "usuario inexistente"; they are
+    // still rejected. The active row wins when an e-mail is duplicated, as with the former SISU_ESTADO = 1 filter.
+    // doble-factor-por-usuario T2 (S6): the per-user second-factor flag is read with the same row; politica-clave-parametrizable
+    // T2 (S4): so is the lockout state (UserBloqueoSql), and UserSql is the same read before F9-T2 (ORA-00904).
+    private const string UserColumnasSql = @"
+SELECT
+    SISU_ID,
+    SISU_NOMBRES AS SISU_NOMBRE,
+    SISU_APELLIDOS AS SISU_APELLIDO,
+    SISU_CORREO,
+    SISU_PASS,
+    SISU_ESTADO,
+    SISU_DOBLEFACTOR";
+
+    private const string UserFiltroSql = @"
+FROM AUGE_SISUSUARIO
+WHERE LOWER(SISU_CORREO) = LOWER(:correo)
+ORDER BY CASE WHEN SISU_ESTADO = 1 THEN 0 ELSE 1 END";
+
+    private const string UserBloqueoSql = UserColumnasSql + @",
+    SISU_INTENTOS_FALLIDOS,
+    SISU_BLOQUEADO" + UserFiltroSql;
+
+    private const string UserSql = UserColumnasSql + UserFiltroSql;
 
     private async Task<UserValidation> ValidateUserAsync(System.Data.IDbConnection connection, string correo, string pass, CancellationToken cancellationToken)
     {
@@ -81,25 +140,7 @@ ORDER BY s.SIST_NOMBRE";
             return new(null, LoginMotivoFallo.UsuarioInexistente, null);
         }
 
-        // F4: inactive users are read too so the access log can tell "usuario inactivo" from
-        // "usuario inexistente"; they are still rejected below. The active row wins when an e-mail is
-        // duplicated, as with the former SISU_ESTADO = 1 filter.
-        // doble-factor-por-usuario T2 (S6): the per-user second-factor flag is read with the same row.
-        const string userSql = @"
-SELECT
-    SISU_ID,
-    SISU_NOMBRES AS SISU_NOMBRE,
-    SISU_APELLIDOS AS SISU_APELLIDO,
-    SISU_CORREO,
-    SISU_PASS,
-    SISU_ESTADO,
-    SISU_DOBLEFACTOR
-FROM AUGE_SISUSUARIO
-WHERE LOWER(SISU_CORREO) = LOWER(:correo)
-ORDER BY CASE WHEN SISU_ESTADO = 1 THEN 0 ELSE 1 END";
-
-        var userRow = await connection.QueryFirstOrDefaultAsync(new CommandDefinition(userSql, new { correo }, cancellationToken: cancellationToken));
-        var user = userRow is null ? null : ToDictionary(userRow);
+        var user = await LeerUsuarioAsync(connection, correo, cancellationToken);
         var sisuId = user is null ? 0 : ReadLong(user, "SISU_ID");
         if (user is null || sisuId <= 0)
         {
@@ -107,14 +148,43 @@ ORDER BY CASE WHEN SISU_ESTADO = 1 THEN 0 ELSE 1 END";
             return new(null, LoginMotivoFallo.UsuarioInexistente, null);
         }
 
-        // Exactly one bcrypt check whatever the stored hash or the typed password look like.
+        // T2 (S4): lockout applies when the row carries its columns (F9-T2 applied); they never reach the login response.
+        var conBloqueo = user.ContainsKey("SISU_BLOQUEADO");
+        var bloqueada = conBloqueo && ReadLong(user, "SISU_BLOQUEADO") != 0;
+        var intentosPrevios = conBloqueo ? ReadLong(user, "SISU_INTENTOS_FALLIDOS") : 0;
+        user.Remove("SISU_BLOQUEADO");
+        user.Remove("SISU_INTENTOS_FALLIDOS");
+
+        // Exactly one bcrypt check whatever the stored hash, the typed password or the lock look like.
         user.TryGetValue("SISU_PASS", out object? storedHashObj);
         var storedHash = storedHashObj as string;
         var hashUsable = !string.IsNullOrWhiteSpace(storedHash);
         var coincide = verificador.Verificar(pass ?? string.Empty, hashUsable ? storedHash! : HashFicticio);
+
+        // T2 (S4): a locked account is refused whatever the password, and nothing is written.
+        if (bloqueada)
+        {
+            return new(null, LoginMotivoFallo.CuentaBloqueada, sisuId);
+        }
+
         if (!hashUsable || string.IsNullOrEmpty(pass) || !coincide)
         {
-            return new(null, LoginMotivoFallo.ClaveIncorrecta, sisuId);
+            if (!conBloqueo)
+            {
+                return new(null, LoginMotivoFallo.ClaveIncorrecta, sisuId);
+            }
+
+            // null: another attempt locked the account first.
+            return await RegistrarFalloAsync(connection, sisuId, cancellationToken) is { } bloqueoAplicado
+                ? new(null, LoginMotivoFallo.ClaveIncorrecta, sisuId, BloqueoAplicado: bloqueoAplicado)
+                : new(null, LoginMotivoFallo.CuentaBloqueada, sisuId);
+        }
+
+        // T2 (S4): a correct password resets the consecutive failures; 0 rows means a concurrent failure locked it meanwhile.
+        if (intentosPrevios != 0 && await connection.ExecuteAsync(
+                new CommandDefinition(CuentaBloqueo.ReiniciarSql, new { sisuId }, cancellationToken: cancellationToken)) == 0)
+        {
+            return new(null, LoginMotivoFallo.CuentaBloqueada, sisuId);
         }
 
         if (ReadLong(user, "SISU_ESTADO") != 1)
@@ -148,6 +218,48 @@ ORDER BY CASE WHEN SISU_ESTADO = 1 THEN 0 ELSE 1 END";
 
     private void VerificarFicticio(string? pass) => _ = verificador.Verificar(pass ?? string.Empty, HashFicticio);
 
+    // T2 (S4): the user row with its lockout state; before F9-T2 (ORA-00904) the same row without it, warned once per process.
+    private async Task<Dictionary<string, object?>?> LeerUsuarioAsync(System.Data.IDbConnection connection, string correo, CancellationToken cancellationToken)
+    {
+        dynamic? row;
+        try
+        {
+            row = await connection.QueryFirstOrDefaultAsync(new CommandDefinition(UserBloqueoSql, new { correo }, cancellationToken: cancellationToken));
+        }
+        catch (OracleException ex) when (ex.Number == InvalidIdentifierOraCode)
+        {
+            row = await connection.QueryFirstOrDefaultAsync(new CommandDefinition(UserSql, new { correo }, cancellationToken: cancellationToken));
+            if (avisoBloqueoFaltante.TryFire())
+            {
+                logger.LogWarning(
+                    "Faltan las columnas de bloqueo por intentos de AUGE_SISUSUARIO (ORA-00904): aplique el script Database/SeguridadAccesos/F9-T2-SISU_BLOQUEO.sql. Mientras tanto el login funciona sin bloqueo por intentos fallidos. Este aviso se registra una sola vez por proceso.");
+            }
+        }
+
+        return row is null ? null : ToDictionary(row);
+    }
+
+    /// <summary>
+    /// T2 (S4): one wrong password, counted by <see cref="CuentaBloqueo.RegistrarFalloSql"/> and read back under its row
+    /// lock. True when this attempt locked the account, false when it is still below the limit, null when another attempt
+    /// had already locked it (nothing written).
+    /// </summary>
+    private async Task<bool?> RegistrarFalloAsync(System.Data.IDbConnection connection, long sisuId, CancellationToken cancellationToken)
+    {
+        var maximo = politicaClave is null ? PoliticaClave.PorDefecto.IntentosBloqueo : (await politicaClave.GetAsync(cancellationToken)).IntentosBloqueo;
+
+        using var transaction = connection.BeginTransaction();
+        var filas = await connection.ExecuteAsync(new CommandDefinition(CuentaBloqueo.RegistrarFalloSql, new { maximo, sisuId }, transaction, cancellationToken: cancellationToken));
+        if (filas == 0)
+        {
+            return null;
+        }
+
+        var contador = await connection.QueryFirstOrDefaultAsync(new CommandDefinition(CuentaBloqueo.LeerContadorSql, new { sisuId }, transaction, cancellationToken: cancellationToken));
+        transaction.Commit();
+        return contador is not null && ReadLong(ToDictionary(contador), "SISU_BLOQUEADO") != 0;
+    }
+
     public async Task<ValidacionCredencialesResult> ValidarCredencialesAsync(string correo, string pass, CancellationToken cancellationToken)
         => (await ValidarCredencialesDobleFactorAsync(correo, pass, cancellationToken)).Validacion;
 
@@ -155,7 +267,10 @@ ORDER BY CASE WHEN SISU_ESTADO = 1 THEN 0 ELSE 1 END";
     {
         using var connection = await OpenConnectionAsync(cancellationToken);
         var validation = await ValidateUserAsync(connection, correo, pass, cancellationToken);
-        if (validation.User is null) return new(new(null, validation.Motivo, validation.SisuIdIntento), DobleFactorRequerido: true);
+        if (validation.User is null)
+        {
+            return new(new(null, validation.Motivo, validation.SisuIdIntento, BloqueoAplicado: validation.BloqueoAplicado), DobleFactorRequerido: true);
+        }
 
         const string sql = @"
 SELECT DISTINCT s.SIST_ID, s.SIST_NOMBRE
@@ -183,7 +298,7 @@ ORDER BY s.SIST_NOMBRE";
         if (validation.User is not { } user)
         {
             return new LoginRepositoryResult(LoginOutcomeKind.InvalidCredentials, InvalidCredentialsMessage,
-                Motivo: validation.Motivo, SisuIdIntento: validation.SisuIdIntento);
+                Motivo: validation.Motivo, SisuIdIntento: validation.SisuIdIntento, BloqueoAplicado: validation.BloqueoAplicado);
         }
 
         var sisuId = validation.SisuIdIntento!.Value;

@@ -490,7 +490,7 @@ public sealed class LogAccesoContractTests(AuthApiSmokeFactory factory) : IClass
     [InlineData("horaDesde=9&horaHasta=8", "La hora inicial debe ser anterior o igual a la hora final")]
     [InlineData("sistema=0", "El sistema debe ser un número entero positivo")]
     [InlineData("tipoUsuario=admin", "El tipo de usuario debe ser todos, superadmin o normal")]
-    [InlineData("evento=BORRADO", "El evento debe ser LOGIN, LOGOUT, SEGUNDO_FACTOR, SEGUNDO_FACTOR_ACTIVADO, SEGUNDO_FACTOR_DESACTIVADO, SEGUNDO_FACTOR_RESTABLECIDO, CODIGOS_REGENERADOS, CODIGO_RECUPERACION o BLOQUEO_SEGUNDO_FACTOR")]
+    [InlineData("evento=BORRADO", "El evento debe ser LOGIN, LOGOUT, SEGUNDO_FACTOR, SEGUNDO_FACTOR_ACTIVADO, SEGUNDO_FACTOR_DESACTIVADO, SEGUNDO_FACTOR_RESTABLECIDO, CODIGOS_REGENERADOS, CODIGO_RECUPERACION, BLOQUEO_SEGUNDO_FACTOR o BLOQUEO_CUENTA")]
     [InlineData("sisuId=abc", "El usuario debe ser un número entero positivo")]
     [InlineData("sisuId=0", "El usuario debe ser un número entero positivo")]
     [InlineData("orden=ip", "El orden debe ser fecha, sistema, usuario o resultado")]

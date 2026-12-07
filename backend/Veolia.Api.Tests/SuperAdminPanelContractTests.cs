@@ -426,6 +426,8 @@ public sealed class SuperAdminPanelContractTests(AuthApiSmokeFactory factory) : 
             ("USUARIO_INACTIVO", "Usuario inactivo", 0L, 0),
             ("SISTEMA_NO_ASIGNADO", "Sistema no asignado", 0L, 0),
             ("SEGUNDO_FACTOR_INVALIDO", "Segundo factor inválido", 0L, 0),
+            // politica-clave-parametrizable T2 (S4): a LOGIN refused because the account is locked.
+            ("CUENTA_BLOQUEADA", "Cuenta bloqueada por intentos fallidos", 0L, 0),
             (null, "Sin motivo", 3L, 15)
         ], motivos);
         Assert.Equal(porHora, body.GetProperty("fallidosPorHora").EnumerateArray().Select(v => v.GetInt64()));
@@ -442,7 +444,7 @@ public sealed class SuperAdminPanelContractTests(AuthApiSmokeFactory factory) : 
         var body = await ReadJsonAsync(await GetAsync(client, Base + "/motivos?desde=2026-11-20&hasta=2026-11-26", SuperAdminToken));
 
         Assert.Equal(0L, body.GetProperty("total").GetInt64());
-        Assert.Equal(5, body.GetProperty("motivos").GetArrayLength());
+        Assert.Equal(6, body.GetProperty("motivos").GetArrayLength());
         Assert.Equal(JsonValueKind.Null, body.GetProperty("franjaPico").ValueKind);
     }
 
@@ -578,7 +580,9 @@ public sealed class SuperAdminPanelContractTests(AuthApiSmokeFactory factory) : 
     {
         Assert.Equal(
             ["Ingreso", "Salida", "Código de doble factor", "Doble factor activado", "Doble factor desactivado", "Doble factor restablecido",
-             "Códigos de recuperación regenerados", "Código de recuperación usado", "Bloqueo por códigos fallidos"],
+             "Códigos de recuperación regenerados", "Código de recuperación usado", "Bloqueo por códigos fallidos",
+             // politica-clave-parametrizable T2 (S4).
+             "Cuenta bloqueada por contraseñas fallidas"],
             LogAccesoEventos.Todos.Select(LogAccesoEventos.Etiqueta));
         Assert.Equal("Evento", LogAccesoEventos.Etiqueta(""));
     }
