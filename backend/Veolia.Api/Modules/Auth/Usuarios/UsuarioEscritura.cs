@@ -21,6 +21,10 @@ public static class UsuarioEscritura
 
     // odd/tasks/politica-clave-parametrizable.md T2 (S5): manual unlock (Database/SeguridadAccesos/F9-T2-SISU_BLOQUEO.sql);
     // only a locked row changes, and it is a change of the user (last-change date). A password reset never unlocks.
+    // T2b (L7): answer of both unlock routes (409) while F9-T2-SISU_BLOQUEO.sql is not applied (ORA-00904 on DesbloquearSql).
+    public const string DesbloqueoNoDisponible = "El desbloqueo no está disponible: falta aplicar en la base de datos el script F9-T2-SISU_BLOQUEO.sql "
+        + "(bloqueo por intentos fallidos). Solicítelo al administrador de la base de datos.";
+
     public const string DesbloquearSql = @"
 UPDATE AUGE_SISUSUARIO
 SET SISU_BLOQUEADO = 0, SISU_INTENTOS_FALLIDOS = 0, SISU_FECHA_BLOQUEO = NULL, SISU_FECHA_MODIFICACION = SYSDATE

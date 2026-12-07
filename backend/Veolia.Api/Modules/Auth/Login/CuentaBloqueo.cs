@@ -5,16 +5,11 @@ namespace Veolia.Api.Modules.Auth.Login;
 /// TARIFICADOR.AUGE_SISUSUARIO (SISU_INTENTOS_FALLIDOS, SISU_BLOQUEADO, SISU_FECHA_BLOQUEO;
 /// Database/SeguridadAccesos/F9-T2-SISU_BLOQUEO.sql). The limit is the policy's IntentosBloqueo (Módulo de Seguridad).
 /// <see cref="LoginRepository"/> runs these statements on every password check; the unlock is manual
-/// (Usuarios/UsuarioEscritura.DesbloquearAsync), never by time.
+/// (Usuarios/UsuarioEscritura.DesbloquearAsync), never by time. L8: the login answers a locked account with the generic
+/// wrong-credentials 401; only the access log records the lock.
 /// </summary>
 public static class CuentaBloqueo
 {
-    /// <summary>Answer to every attempt on a locked account and to the attempt that locks it, whatever the password.</summary>
-    public const string Mensaje = "Su cuenta está bloqueada por intentos fallidos de contraseña. Solicite a un administrador que la desbloquee.";
-
-    /// <summary><c>codigo</c> of that 401, so the login screen shows <see cref="Mensaje"/> instead of its generic text.</summary>
-    public const string Codigo = "CUENTA_BLOQUEADA";
-
     /// <summary>
     /// One wrong password. The increment is computed by the statement on the stored value under the row lock Oracle takes,
     /// so concurrent failures never lose one; the attempt that reaches <c>:maximo</c> locks the account and stamps the date.
@@ -34,7 +29,10 @@ SELECT SISU_INTENTOS_FALLIDOS, SISU_BLOQUEADO
 FROM AUGE_SISUSUARIO
 WHERE SISU_ID = :sisuId";
 
-    /// <summary>A correct password on an unlocked account: only the counter, only while unlocked (0 rows = locked meanwhile).</summary>
+    /// <summary>
+    /// Every correct password: only the counter, only while unlocked. 0 rows = locked meanwhile (T2b: run whatever counter
+    /// was read, so a lock committed after the read always refuses the login).
+    /// </summary>
     public const string ReiniciarSql = @"
 UPDATE AUGE_SISUSUARIO
 SET SISU_INTENTOS_FALLIDOS = 0

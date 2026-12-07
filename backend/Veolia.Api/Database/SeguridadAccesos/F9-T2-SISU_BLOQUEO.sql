@@ -29,11 +29,12 @@
 -- y SISU_DOBLEFACTOR: TARIFICADOR es el dueno de la tabla, no hacen
 -- falta permisos ni sinonimos.
 --
--- DESPLIEGUE: sin estas columnas la API de esta funcionalidad funciona
--- sin bloqueo por intentos (lo avisa una vez en el log tecnico, ORA-00904)
--- y no puede desbloquear cuentas; con ellas aplica el bloqueo. Se puede
--- ejecutar antes o despues de desplegar la API; recomendado antes. La
--- API anterior no las lee.
+-- DESPLIEGUE: ejecutar este script ANTES de desplegar la API de esta
+-- funcionalidad. Sin estas columnas NO HAY BLOQUEO por intentos
+-- fallidos: la API nueva funciona sin bloqueo por intentos (se pueden
+-- probar contrasenas sin limite; lo avisa una vez en el log tecnico,
+-- ORA-00904) y no puede desbloquear cuentas. Con ellas aplica el
+-- bloqueo. La API anterior no las lee.
 --
 -- Idempotente: cada columna y restriccion solo se agrega si no existe;
 -- los comentarios se pueden repetir. Puede ejecutarse varias veces.

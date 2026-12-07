@@ -182,7 +182,7 @@ public class SuperAdminController(
     /// <summary>
     /// politica-clave-parametrizable T2 (S5): body <c>{ sisuId }</c> of another superadmin account locked by failed passwords.
     /// 200 <c>{ message }</c> (also when it was not locked, nothing written); 400 own account, normal account or missing
-    /// <c>sisuId</c>; 404 unknown user; 403 not a superadmin.
+    /// <c>sisuId</c>; 404 unknown user; 403 not a superadmin; 409 before F9-T2-SISU_BLOQUEO.sql (T2b).
     /// </summary>
     [HttpPost("desbloquear")]
     public async Task<IActionResult> Desbloquear(CancellationToken cancellationToken)
@@ -193,10 +193,12 @@ public class SuperAdminController(
             return rechazo;
         }
 
-        var resultado = await desbloqueo.DesbloquearSuperAdminAsync(request!.sisuId!.Value, actorSisuId, cancellationToken);
-        return resultado == CuentaSuperAdminResultado.MismaCuenta
-            ? BadRequest(new { message = SuperAdminMensajes.DesbloqueoPropio })
-            : Mapear(resultado, SuperAdminMensajes.Desbloqueado, SuperAdminMensajes.NoBloqueado);
+        return await desbloqueo.DesbloquearSuperAdminAsync(request!.sisuId!.Value, actorSisuId, cancellationToken) switch
+        {
+            CuentaSuperAdminResultado.MismaCuenta => BadRequest(new { message = SuperAdminMensajes.DesbloqueoPropio }),
+            CuentaSuperAdminResultado.BloqueoNoDisponible => Conflict(new { message = UsuarioEscritura.DesbloqueoNoDisponible }),
+            var resultado => Mapear(resultado, SuperAdminMensajes.Desbloqueado, SuperAdminMensajes.NoBloqueado)
+        };
     }
 
     [HttpPost("desactivar")]

@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using Microsoft.Extensions.Logging.Abstractions;
+using Oracle.ManagedDataAccess.Client;
 using Veolia.Api.Infrastructure.Data;
 using Veolia.Api.Modules.Auth.SuperAdmin;
 
@@ -11,13 +12,16 @@ public enum DesbloqueoResultado
 {
     Desbloqueado,
     NoBloqueado,
-    UsuarioNoEncontrado
+    UsuarioNoEncontrado,
+    /// <summary>T2b (L7): F9-T2-SISU_BLOQUEO.sql not applied (ORA-00904 on the lockout columns); nothing written.</summary>
+    BloqueoNoDisponible
 }
 
 /// <summary>
 /// odd/tasks/politica-clave-parametrizable.md T2 (S5, "Solo manual por el admin"): the manual unlock of an account locked by
 /// failed passwords (Login/CuentaBloqueo). Each one runs in one transaction with the locks and checks of its screen, then
-/// the shared write and audit row (<see cref="UsuarioEscritura.DesbloquearAsync"/>).
+/// the shared write and audit row (<see cref="UsuarioEscritura.DesbloquearAsync"/>). T2b (L7): before F9-T2 (ORA-00904 on
+/// the lockout columns) the outcome is BloqueoNoDisponible and nothing is written.
 /// </summary>
 public interface ICuentaDesbloqueoRepository
 {
@@ -44,9 +48,12 @@ public sealed class CuentaDesbloqueoRepository(IOracleConnectionFactory connecti
             return DesbloqueoResultado.UsuarioNoEncontrado;
         }
 
-        if (!await UsuarioEscritura.DesbloquearAsync(connection, transaction, objetivoSisuId, actorSisuId, logger, cancellationToken))
+        switch (await DesbloquearAsync(connection, transaction, objetivoSisuId, actorSisuId, cancellationToken))
         {
-            return DesbloqueoResultado.NoBloqueado;
+            case null:
+                return DesbloqueoResultado.BloqueoNoDisponible;
+            case false:
+                return DesbloqueoResultado.NoBloqueado;
         }
 
         transaction.Commit();
@@ -70,13 +77,32 @@ public sealed class CuentaDesbloqueoRepository(IOracleConnectionFactory connecti
             return CuentaSuperAdminResultado.MismaCuenta;
         }
 
-        if (!await UsuarioEscritura.DesbloquearAsync(connection, transaction, objetivoSisuId, actorSisuId, logger, cancellationToken))
+        switch (await DesbloquearAsync(connection, transaction, objetivoSisuId, actorSisuId, cancellationToken))
         {
-            return CuentaSuperAdminResultado.SinCambio;
+            case null:
+                return CuentaSuperAdminResultado.BloqueoNoDisponible;
+            case false:
+                return CuentaSuperAdminResultado.SinCambio;
         }
 
         transaction.Commit();
         return CuentaSuperAdminResultado.Aplicado;
+    }
+
+    // ORA-00904 "invalid identifier".
+    private const int InvalidIdentifierOraCode = 904;
+
+    // T2b (L7): the shared unlock; null when the F9-T2 columns are missing (the caller's transaction is not committed).
+    private async Task<bool?> DesbloquearAsync(IDbConnection connection, IDbTransaction transaction, long objetivoSisuId, long actorSisuId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await UsuarioEscritura.DesbloquearAsync(connection, transaction, objetivoSisuId, actorSisuId, logger, cancellationToken);
+        }
+        catch (OracleException ex) when (ex.Number == InvalidIdentifierOraCode)
+        {
+            return null;
+        }
     }
 
     private async Task<IDbConnection> OpenConnectionAsync(CancellationToken cancellationToken)

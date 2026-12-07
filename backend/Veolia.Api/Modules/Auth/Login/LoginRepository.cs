@@ -13,8 +13,10 @@ namespace Veolia.Api.Modules.Auth.Login;
 /// Password check of every login path (validate-credentials, login, the superadmin mode) and the session data.
 /// odd/tasks/politica-clave-parametrizable.md T2 (S4): the same check counts consecutive wrong passwords per user and locks
 /// the account at the policy's IntentosBloqueo (<see cref="CuentaBloqueo"/>); <paramref name="politicaClave"/> gives that
-/// limit (the default policy when absent). Without the F9-T2 columns the login works without lockout, warned once per
-/// process (<paramref name="avisoBloqueoFaltante"/>).
+/// limit (the default policy when absent, or when it cannot be read: T2b). Without the F9-T2 columns the login works
+/// without lockout, warned once per process (<paramref name="avisoBloqueoFaltante"/>); T2b (L7): that state is remembered
+/// (<paramref name="columnasBloqueoFaltantes"/>, process-wide under DI, per instance otherwise) so the failing SELECT is
+/// not sent on every login.
 /// </summary>
 public class LoginRepository(
     IOracleConnectionFactory connectionFactory,
@@ -22,16 +24,20 @@ public class LoginRepository(
     IVerificadorClave verificador,
     IPoliticaClaveRepository? politicaClave,
     ILogger<LoginRepository> logger,
-    OnceWarningLatch avisoBloqueoFaltante) : ILoginRepository, ILoginMotivoRepository, ILoginDobleFactorRepository, ILoginModoSuperAdminRepository
+    OnceWarningLatch avisoBloqueoFaltante,
+    ColumnasBloqueoFaltantes? columnasBloqueoFaltantes = null) : ILoginRepository, ILoginMotivoRepository, ILoginDobleFactorRepository, ILoginModoSuperAdminRepository
 {
     private static readonly OnceWarningLatch ProcesoAvisoBloqueoFaltante = new();
+    private static readonly ColumnasBloqueoFaltantes ProcesoColumnasBloqueoFaltantes = new(TimeProvider.System);
+
+    private readonly ColumnasBloqueoFaltantes columnasBloqueo = columnasBloqueoFaltantes ?? new(TimeProvider.System);
 
     // ORA-00904 "invalid identifier": the F9-T2 lockout columns have not been added yet.
     private const int InvalidIdentifierOraCode = 904;
 
     /// <summary>DI: bcrypt, the stored policy and the process-wide warning latch.</summary>
     public LoginRepository(IOracleConnectionFactory connectionFactory, IConfiguration configuration, IPoliticaClaveRepository politicaClave, ILogger<LoginRepository> logger)
-        : this(connectionFactory, configuration, new BcryptVerificadorClave(), politicaClave, logger, ProcesoAvisoBloqueoFaltante)
+        : this(connectionFactory, configuration, new BcryptVerificadorClave(), politicaClave, logger, ProcesoAvisoBloqueoFaltante, ProcesoColumnasBloqueoFaltantes)
     {
     }
 
@@ -151,7 +157,6 @@ ORDER BY CASE WHEN SISU_ESTADO = 1 THEN 0 ELSE 1 END";
         // T2 (S4): lockout applies when the row carries its columns (F9-T2 applied); they never reach the login response.
         var conBloqueo = user.ContainsKey("SISU_BLOQUEADO");
         var bloqueada = conBloqueo && ReadLong(user, "SISU_BLOQUEADO") != 0;
-        var intentosPrevios = conBloqueo ? ReadLong(user, "SISU_INTENTOS_FALLIDOS") : 0;
         user.Remove("SISU_BLOQUEADO");
         user.Remove("SISU_INTENTOS_FALLIDOS");
 
@@ -181,7 +186,8 @@ ORDER BY CASE WHEN SISU_ESTADO = 1 THEN 0 ELSE 1 END";
         }
 
         // T2 (S4): a correct password resets the consecutive failures; 0 rows means a concurrent failure locked it meanwhile.
-        if (intentosPrevios != 0 && await connection.ExecuteAsync(
+        // T2b (L7): always run, whatever counter was read, so the lock is checked by what is stored when the reset commits.
+        if (conBloqueo && await connection.ExecuteAsync(
                 new CommandDefinition(CuentaBloqueo.ReiniciarSql, new { sisuId }, cancellationToken: cancellationToken)) == 0)
         {
             return new(null, LoginMotivoFallo.CuentaBloqueada, sisuId);
@@ -219,23 +225,28 @@ ORDER BY CASE WHEN SISU_ESTADO = 1 THEN 0 ELSE 1 END";
     private void VerificarFicticio(string? pass) => _ = verificador.Verificar(pass ?? string.Empty, HashFicticio);
 
     // T2 (S4): the user row with its lockout state; before F9-T2 (ORA-00904) the same row without it, warned once per process.
+    // T2b (L7): after an ORA-00904 the row is read without them until ColumnasBloqueoFaltantes.Reintento has passed.
     private async Task<Dictionary<string, object?>?> LeerUsuarioAsync(System.Data.IDbConnection connection, string correo, CancellationToken cancellationToken)
     {
-        dynamic? row;
-        try
+        if (!columnasBloqueo.Faltan)
         {
-            row = await connection.QueryFirstOrDefaultAsync(new CommandDefinition(UserBloqueoSql, new { correo }, cancellationToken: cancellationToken));
-        }
-        catch (OracleException ex) when (ex.Number == InvalidIdentifierOraCode)
-        {
-            row = await connection.QueryFirstOrDefaultAsync(new CommandDefinition(UserSql, new { correo }, cancellationToken: cancellationToken));
-            if (avisoBloqueoFaltante.TryFire())
+            try
             {
-                logger.LogWarning(
-                    "Faltan las columnas de bloqueo por intentos de AUGE_SISUSUARIO (ORA-00904): aplique el script Database/SeguridadAccesos/F9-T2-SISU_BLOQUEO.sql. Mientras tanto el login funciona sin bloqueo por intentos fallidos. Este aviso se registra una sola vez por proceso.");
+                var conBloqueo = await connection.QueryFirstOrDefaultAsync(new CommandDefinition(UserBloqueoSql, new { correo }, cancellationToken: cancellationToken));
+                return conBloqueo is null ? null : ToDictionary(conBloqueo);
+            }
+            catch (OracleException ex) when (ex.Number == InvalidIdentifierOraCode)
+            {
+                columnasBloqueo.Registrar();
+                if (avisoBloqueoFaltante.TryFire())
+                {
+                    logger.LogWarning(
+                        "Faltan las columnas de bloqueo por intentos de AUGE_SISUSUARIO (ORA-00904): aplique el script Database/SeguridadAccesos/F9-T2-SISU_BLOQUEO.sql. Mientras tanto el login funciona sin bloqueo por intentos fallidos. Este aviso se registra una sola vez por proceso.");
+                }
             }
         }
 
+        var row = await connection.QueryFirstOrDefaultAsync(new CommandDefinition(UserSql, new { correo }, cancellationToken: cancellationToken));
         return row is null ? null : ToDictionary(row);
     }
 
@@ -246,7 +257,7 @@ ORDER BY CASE WHEN SISU_ESTADO = 1 THEN 0 ELSE 1 END";
     /// </summary>
     private async Task<bool?> RegistrarFalloAsync(System.Data.IDbConnection connection, long sisuId, CancellationToken cancellationToken)
     {
-        var maximo = politicaClave is null ? PoliticaClave.PorDefecto.IntentosBloqueo : (await politicaClave.GetAsync(cancellationToken)).IntentosBloqueo;
+        var maximo = await LeerIntentosBloqueoAsync(cancellationToken);
 
         using var transaction = connection.BeginTransaction();
         var filas = await connection.ExecuteAsync(new CommandDefinition(CuentaBloqueo.RegistrarFalloSql, new { maximo, sisuId }, transaction, cancellationToken: cancellationToken));
@@ -258,6 +269,31 @@ ORDER BY CASE WHEN SISU_ESTADO = 1 THEN 0 ELSE 1 END";
         var contador = await connection.QueryFirstOrDefaultAsync(new CommandDefinition(CuentaBloqueo.LeerContadorSql, new { sisuId }, transaction, cancellationToken: cancellationToken));
         transaction.Commit();
         return contador is not null && ReadLong(ToDictionary(contador), "SISU_BLOQUEADO") != 0;
+    }
+
+    // T2b (L7): a policy that cannot be read never turns a wrong password into an error: it is counted against the default
+    // limit (warned), so the caller still answers the usual 401 and logs the failed login. A cancelled request propagates.
+    private async Task<int> LeerIntentosBloqueoAsync(CancellationToken cancellationToken)
+    {
+        if (politicaClave is null)
+        {
+            return PoliticaClave.PorDefecto.IntentosBloqueo;
+        }
+
+        try
+        {
+            return (await politicaClave.GetAsync(cancellationToken)).IntentosBloqueo;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "No se pudo leer la política de contraseñas: el intento fallido se cuenta con el límite por defecto ({IntentosBloqueo} intentos).",
+                PoliticaClave.PorDefecto.IntentosBloqueo);
+            return PoliticaClave.PorDefecto.IntentosBloqueo;
+        }
     }
 
     public async Task<ValidacionCredencialesResult> ValidarCredencialesAsync(string correo, string pass, CancellationToken cancellationToken)

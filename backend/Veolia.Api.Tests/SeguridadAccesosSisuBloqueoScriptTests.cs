@@ -173,6 +173,34 @@ public sealed class SeguridadAccesosSisuBloqueoScriptTests
         Assert.Contains("Solo manual", main);
     }
 
+    // odd/tasks/politica-clave-parametrizable.md T2b (L7): the script goes BEFORE the API, and every place that explains the
+    // deployment says plainly that without it there is no lockout (no "before or after" choice any more).
+    [Fact]
+    public void Docs_SayTheScriptRunsBeforeTheApi_AndThatWithoutItThereIsNoLockout()
+    {
+        foreach (var prose in new[] { Prose(Raw(Script)), Prose(RawDbeaver()) })
+        {
+            Assert.Contains("ANTES de desplegar la API", prose);
+            Assert.Contains("NO HAY BLOQUEO por intentos fallidos", prose);
+            Assert.DoesNotContain("antes o despues", prose);
+        }
+
+        var order = Section(Raw("README.md"), "## Orden de ejecución");
+        var paso = order[order.IndexOf($"15. `{Script}`", StringComparison.Ordinal)..];
+        Assert.Contains("**antes** de desplegar la API", paso);
+        Assert.Contains("**no hay bloqueo** por intentos fallidos", paso);
+        Assert.DoesNotContain("antes o después", paso);
+
+        var guide = RawDeploymentGuide();
+        var row = Assert.Single(guide.Split('\n'), line => line.StartsWith($"| 15 | `{Script}` |", StringComparison.Ordinal));
+        var bullet = Assert.Single(guide.Split('\n'), line => line.StartsWith("- Without the F9-T2 lockout columns", StringComparison.Ordinal));
+        foreach (var texto in new[] { row, bullet })
+        {
+            Assert.Contains("**before** deploying the API", texto);
+            Assert.Contains("there is **no lockout**", texto);
+        }
+    }
+
     [Fact]
     public void DbeaverVersion_HasTheStandardHeader_TheSameDdl_AndChecksBeforeTheFirstChange()
     {

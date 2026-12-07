@@ -19,8 +19,9 @@
 -- Si un ALTER TABLE falla con ORA-01430 (la columna ya existe) u
 -- ORA-02264 (la restriccion ya existe), ya estaba: seguir con la
 -- siguiente. Fuera del horario laboral: modifica la tabla del login.
--- Despliegue: sin estas columnas la API nueva funciona sin bloqueo por
--- intentos fallidos (lo avisa una vez, ORA-00904); con ellas lo aplica.
+-- Despliegue: ejecutarlo ANTES de desplegar la API. Sin estas columnas
+-- NO HAY BLOQUEO por intentos fallidos: la API nueva funciona sin
+-- bloqueo por intentos (lo avisa una vez, ORA-00904); con ellas lo aplica.
 -- El SQL de emergencia para desbloquear una cuenta cuando ningun
 -- administrador puede ingresar esta en docs/deployment-iis.md.
 -- Reversion: ver el script principal.

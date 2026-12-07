@@ -84,6 +84,41 @@ public sealed class CuentaDesbloqueoTests(AuthApiSmokeFactory factory) : IClassF
         Assert.Equal(["begin", "rollback"], db.TransactionEvents);
     }
 
+    // T2b (L7): before F9-T2 (ORA-00904 on the unlock) the outcome says so; nothing is written and the transaction rolls back.
+    [Fact]
+    public async Task Usuario_MissingLockoutColumns_IsBloqueoNoDisponible_AndNothingIsWritten()
+    {
+        var db = new AudRecConnection { FailWith = sql => sql == DesbloquearSql ? SuperAdminRepositoryFailClosedTests.MakeOra(904) : null }
+            .Responder(ObjetivoProtegidoSql, Tabla(["SISU_SUPERADMIN"], [0m]));
+
+        Assert.Equal(DesbloqueoResultado.BloqueoNoDisponible, await Repositorio(db).DesbloquearUsuarioAsync(44, TestJwt.AdminSisuId, default));
+        Assert.Empty(db.Auditorias);
+        Assert.Equal(["begin", "rollback"], db.TransactionEvents);
+    }
+
+    [Fact]
+    public async Task SuperAdmin_MissingLockoutColumns_IsBloqueoNoDisponible_AndNothingIsWritten()
+    {
+        var db = new AudRecConnection { FailWith = sql => sql == DesbloquearSql ? SuperAdminRepositoryFailClosedTests.MakeOra(904) : null }
+            .Responder(LockSuperAdmins, Ids("SISU_ID", 303, 304))
+            .Responder(ObjetivoSuperAdminSql, Tabla(["SISU_ESTADO", "SISU_SUPERADMIN"], [1m, 1m]));
+
+        Assert.Equal(CuentaSuperAdminResultado.BloqueoNoDisponible, await Repositorio(db).DesbloquearSuperAdminAsync(304, 303, default));
+        Assert.Empty(db.Auditorias);
+        Assert.Equal(["begin", "rollback"], db.TransactionEvents);
+    }
+
+    // Any other Oracle error still propagates (no silent fallback).
+    [Fact]
+    public async Task Usuario_OtherOracleErrors_Propagate()
+    {
+        var db = new AudRecConnection { FailWith = sql => sql == DesbloquearSql ? SuperAdminRepositoryFailClosedTests.MakeOra(3135) : null }
+            .Responder(ObjetivoProtegidoSql, Tabla(["SISU_SUPERADMIN"], [0m]));
+
+        var ex = await Assert.ThrowsAsync<Oracle.ManagedDataAccess.Client.OracleException>(() => Repositorio(db).DesbloquearUsuarioAsync(44, TestJwt.AdminSisuId, default));
+        Assert.Equal(3135, ex.Number);
+    }
+
     // ---------- repository: Superadministradores ----------
 
     [Fact]
@@ -236,6 +271,36 @@ public sealed class CuentaDesbloqueoTests(AuthApiSmokeFactory factory) : IClassF
         Assert.Equal(HttpStatusCode.Forbidden, respuesta.StatusCode);
         Assert.Equal(ObjetivoProtegidoMessage, await MessageAsync(respuesta));
         Assert.Empty(repo.Calls);
+    }
+
+    // L8 ("Prohibirlo también al admin"): nobody unlocks their own account; nothing is touched.
+    [Fact]
+    public async Task Http_Admin_OwnAccount_Is400_AndNothingIsTouched()
+    {
+        var (client, repo) = Build();
+
+        var respuesta = await PostAsync(client, "/api/v1/auth/desbloquearUsuario", new { id = TestJwt.AdminSisuId }, TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1));
+
+        Assert.Equal(HttpStatusCode.BadRequest, respuesta.StatusCode);
+        Assert.Equal("No puede desbloquear su propia cuenta: pídaselo a otro administrador.", await MessageAsync(respuesta));
+        Assert.Empty(repo.Calls);
+    }
+
+    // T2b (L7): F9-T2 not applied gives a clear 409, never a 500, on both unlock routes.
+    [Fact]
+    public async Task Http_MissingLockoutColumns_Is409_WithAClearMessage()
+    {
+        const string Mensaje = "El desbloqueo no está disponible: falta aplicar en la base de datos el script F9-T2-SISU_BLOQUEO.sql "
+            + "(bloqueo por intentos fallidos). Solicítelo al administrador de la base de datos.";
+        var (client, repo) = Build();
+        repo.ResultadoUsuario = DesbloqueoResultado.BloqueoNoDisponible;
+        repo.ResultadoSuperAdmin = CuentaSuperAdminResultado.BloqueoNoDisponible;
+
+        var usuario = await PostAsync(client, "/api/v1/auth/desbloquearUsuario", new { id = 44 }, TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1));
+        var superAdmin = await PostAsync(client, "/api/v1/auth/superadmin/desbloquear", new { sisuId = 304 }, TestJwt.BuildModoSuperAdmin());
+
+        Assert.Equal((HttpStatusCode.Conflict, Mensaje), (usuario.StatusCode, await MessageAsync(usuario)));
+        Assert.Equal((HttpStatusCode.Conflict, Mensaje), (superAdmin.StatusCode, await MessageAsync(superAdmin)));
     }
 
     [Fact]

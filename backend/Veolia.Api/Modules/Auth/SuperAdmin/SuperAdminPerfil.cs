@@ -11,7 +11,9 @@ public enum CambioPerfilResultado
     UsuarioNoEncontrado,
     UsuarioInactivo,
     UltimoSuperAdmin,
-    ActorNoSuperAdmin
+    ActorNoSuperAdmin,
+    /// <summary>politica-clave-parametrizable T2b (L7): unlock before F9-T2-SISU_BLOQUEO.sql (ORA-00904); nothing written.</summary>
+    BloqueoNoDisponible
 }
 
 /// <summary>
@@ -28,7 +30,9 @@ public enum CuentaSuperAdminResultado
     /// <summary>Password reset of the caller's own account: Cambiar contraseña (current password) applies.</summary>
     MismaCuenta,
     UltimoSuperAdmin,
-    ActorNoSuperAdmin
+    ActorNoSuperAdmin,
+    /// <summary>politica-clave-parametrizable T2b (L7): unlock before F9-T2-SISU_BLOQUEO.sql (ORA-00904); nothing written.</summary>
+    BloqueoNoDisponible
 }
 
 /// <summary>

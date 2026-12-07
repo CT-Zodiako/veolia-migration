@@ -148,8 +148,10 @@ public sealed class CuentaBloqueoLoginRepositoryTests
         Assert.Equal((1, 0), (fila.Intentos, fila.Bloqueado));
     }
 
+    // T2b (L7): a correct password always runs the reset, which only matches an unlocked row, also when the counter read
+    // was 0: the success is decided by what is stored when it commits, not by the earlier read.
     [Fact]
-    public async Task CorrectPassword_WithNoFailures_WritesNothing()
+    public async Task CorrectPassword_WithNoFailuresRead_StillConfirmsTheAccountIsUnlocked()
     {
         var db = new AudRecConnection()
             .Responder("FROM AUGE_SISUSUARIO WHERE LOWER(SISU_CORREO)", Usuario(intentos: 0, bloqueado: 0))
@@ -158,8 +160,61 @@ public sealed class CuentaBloqueoLoginRepositoryTests
         var ok = await Repository(db).LoginAsync(Correo, Pass, 1, default);
 
         Assert.Equal(LoginOutcomeKind.Success, Assert.IsType<LoginRepositoryResult>(ok).Kind);
-        Assert.DoesNotContain(db.Sqls, s => s.StartsWith("UPDATE", StringComparison.Ordinal));
+        var reset = Assert.Single(db.Commands, c => c.Sql.StartsWith("UPDATE", StringComparison.Ordinal));
+        Assert.Equal(ReiniciarSql, reset.Sql);
+        Assert.Equal(new Dictionary<string, object?> { ["sisuId"] = AnaId }, reset.Binds);
         Assert.Empty(db.TransactionEvents);
+    }
+
+    // T2b (L7): the counter was read as 0 and unlocked, then a concurrent failure locked the account before this correct
+    // password committed (the reset matches 0 rows): refused as locked on every path, and no system list is read.
+    [Fact]
+    public async Task CorrectPassword_CounterReadAsZero_AConcurrentLock_RefusesTheLogin()
+    {
+        var db = new AudRecConnection { FilasAfectadas = (sql, _) => sql == ReiniciarSql ? 0 : 1 }
+            .Responder("FROM AUGE_SISUSUARIO WHERE LOWER(SISU_CORREO)", Usuario(intentos: 0, bloqueado: 0), Usuario(intentos: 0, bloqueado: 0),
+                Usuario(intentos: 0, bloqueado: 0))
+            .Responder("FROM AUGE_USUASISTEMA", Tabla(["SIST_ID", "SIST_NOMBRE"], [1m, "Regulator"]));
+        var repository = Repository(db);
+
+        var validacion = await repository.ValidarCredencialesDobleFactorAsync(Correo, Pass, default);
+        var login = await repository.LoginAsync(Correo, Pass, 1, default);
+        var modo = await repository.ValidarUsuarioAsync(Correo, Pass, default);
+
+        Assert.Equal(new ValidacionCredencialesResult(null, LoginMotivoFallo.CuentaBloqueada, AnaId), validacion.Validacion);
+        var rechazo = new LoginRepositoryResult(LoginOutcomeKind.InvalidCredentials, "Correo o contraseña inválida",
+            Motivo: LoginMotivoFallo.CuentaBloqueada, SisuIdIntento: AnaId);
+        Assert.Equal(rechazo, login);
+        Assert.Equal(rechazo, modo);
+        Assert.Equal(3, db.Commands.Count(c => c.Sql == ReiniciarSql));
+        Assert.DoesNotContain(db.Sqls, s => s.Contains("FROM AUGE_USUASISTEMA", StringComparison.Ordinal));
+    }
+
+    // ---------- T2b (L7): the policy cannot be read ----------
+
+    // A wrong password still counts (against the default limit, 3) and keeps the normal wrong-password result, so the
+    // controller answers the usual 401 and logs LOGIN FALLIDO; the failed read is warned.
+    [Fact]
+    public async Task WrongPassword_PolicyReadFails_CountsAgainstTheDefaultLimit_AndWarns()
+    {
+        var db = new AudRecConnection()
+            .Responder("FROM AUGE_SISUSUARIO WHERE LOWER(SISU_CORREO)", Usuario(intentos: 1, bloqueado: 0))
+            .Responder(LeerContadorSql, Tabla(["SISU_INTENTOS_FALLIDOS", "SISU_BLOQUEADO"], [2m, 0m]));
+        var logger = new ListLogger();
+        var repository = new LoginRepository(new AudRecFactory(db), Configuracion(), new BcryptVerificadorClave(), new PoliticaQueFalla(),
+            logger, new OnceWarningLatch());
+
+        var resultado = await repository.ValidarCredencialesDobleFactorAsync(Correo, WrongPass, default);
+
+        Assert.Equal(new ValidacionCredencialesResult(null, LoginMotivoFallo.ClaveIncorrecta, AnaId), resultado.Validacion);
+        var update = Assert.Single(db.Commands, c => c.Sql.StartsWith("UPDATE", StringComparison.Ordinal));
+        Assert.Equal(RegistrarFalloSql, update.Sql);
+        Assert.Equal(new Dictionary<string, object?> { ["maximo"] = PoliticaClave.PorDefecto.IntentosBloqueo, ["sisuId"] = AnaId }, update.Binds);
+        Assert.Equal(3, PoliticaClave.PorDefecto.IntentosBloqueo);
+        Assert.Equal(["begin", "commit"], db.TransactionEvents);
+        var aviso = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, aviso.Level);
+        Assert.Equal("No se pudo leer la política de contraseñas: el intento fallido se cuenta con el límite por defecto (3 intentos).", aviso.Message);
     }
 
     // Reset statement: only the counter, only while unlocked. A lock that a concurrent failure committed between the
@@ -220,6 +275,43 @@ public sealed class CuentaBloqueoLoginRepositoryTests
 
     // ---------- script not applied ----------
 
+    // T2b (L7): the missing columns are remembered (shared state, like the process-wide one of DI): the failing SELECT is
+    // not sent again on every attempt, only once the re-check period has passed, and once F9-T2 is applied lockout resumes.
+    [Fact]
+    public async Task MissingLockoutColumns_AreRemembered_AndReCheckedAfterThePeriod()
+    {
+        var fila = new FilaUsuario { SinColumnas = true };
+        var reloj = new RelojManual(new DateTimeOffset(2026, 12, 7, 9, 0, 0, TimeSpan.Zero));
+        var faltantes = new ColumnasBloqueoFaltantes(reloj);
+        var logger = new ListLogger();
+        var latch = new OnceWarningLatch();
+        LoginRepository Nuevo() => new(new FilaFactory(fila), Configuracion(), new BcryptVerificadorClave(),
+            new StubPoliticaClaveRepository { Politica = PoliticaClave.PorDefecto with { IntentosBloqueo = 2 } }, logger, latch, faltantes);
+
+        for (var i = 0; i < 4; i++)
+        {
+            var fallo = await Nuevo().ValidarCredencialesDobleFactorAsync(Correo, WrongPass, default);
+            Assert.Equal(new ValidacionCredencialesResult(null, LoginMotivoFallo.ClaveIncorrecta, AnaId), fallo.Validacion);
+        }
+
+        Assert.Equal(1, fila.LecturasConBloqueo);
+        reloj.Avanzar(ColumnasBloqueoFaltantes.Reintento - TimeSpan.FromSeconds(1));
+        await Nuevo().LoginAsync(Correo, Pass, 1, default);
+        Assert.Equal(1, fila.LecturasConBloqueo);
+        Assert.Equal(TimeSpan.FromMinutes(5), ColumnasBloqueoFaltantes.Reintento);
+
+        // F9-T2 applied meanwhile: after the period the next attempt reads the columns again and counts.
+        fila.SinColumnas = false;
+        reloj.Avanzar(TimeSpan.FromSeconds(1));
+        await Nuevo().ValidarCredencialesDobleFactorAsync(Correo, WrongPass, default);
+        var bloqueo = await Nuevo().ValidarCredencialesDobleFactorAsync(Correo, WrongPass, default);
+
+        Assert.Equal(3, fila.LecturasConBloqueo);
+        Assert.True(bloqueo.Validacion.BloqueoAplicado);
+        Assert.Equal((2, 1), (fila.Intentos, fila.Bloqueado));
+        Assert.Single(logger.Entries);
+    }
+
     [Fact]
     public async Task MissingLockoutColumns_LoginWorksWithoutLockout_AndWarnsOncePerProcess()
     {
@@ -277,6 +369,13 @@ public sealed class CuentaBloqueoLoginRepositoryTests
         => Tabla(["SISU_ID", "SISU_NOMBRE", "SISU_APELLIDO", "SISU_CORREO", "SISU_PASS", "SISU_ESTADO", "SISU_DOBLEFACTOR", "SISU_INTENTOS_FALLIDOS", "SISU_BLOQUEADO"],
             [(decimal)AnaId, "Ana", "Pérez", Correo, Hash, (decimal)estado, 0m, (decimal)intentos, (decimal)bloqueado]);
 
+    private sealed class PoliticaQueFalla : IPoliticaClaveRepository
+    {
+        public Task<PoliticaClave> GetAsync(CancellationToken cancellationToken) => throw SuperAdminRepositoryFailClosedTests.MakeOra(3135);
+
+        public Task<PoliticaClaveCambio> UpdateAsync(PoliticaClave nueva, long sisuId, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
     private sealed class VerificadorContado : IVerificadorClave
     {
         private int llamadas;
@@ -316,8 +415,9 @@ public sealed class CuentaBloqueoLoginRepositoryTests
         public int Bloqueado { get; set; }
         public DateTime? FechaBloqueo { get; set; }
         public int Estado { get; set; } = 1;
-        public bool SinColumnas { get; init; }
+        public bool SinColumnas { get; set; }
         public int Escrituras { get; private set; }
+        public int LecturasConBloqueo { get; private set; }
         public int LocksPendientes => Volatile.Read(ref locksPendientes);
 
         internal void Bloquear()
@@ -340,6 +440,7 @@ public sealed class CuentaBloqueoLoginRepositoryTests
                 {
                     if (sql.Contains("SISU_BLOQUEADO", StringComparison.Ordinal))
                     {
+                        LecturasConBloqueo++;
                         if (SinColumnas) throw SuperAdminRepositoryFailClosedTests.MakeOra(904);
                         return Tabla(["SISU_ID", "SISU_NOMBRE", "SISU_APELLIDO", "SISU_CORREO", "SISU_PASS", "SISU_ESTADO", "SISU_DOBLEFACTOR", "SISU_INTENTOS_FALLIDOS", "SISU_BLOQUEADO"],
                             [(decimal)AnaId, "Ana", "Pérez", Correo, Hash, (decimal)Estado, 0m, (decimal)Intentos, (decimal)Bloqueado]);
