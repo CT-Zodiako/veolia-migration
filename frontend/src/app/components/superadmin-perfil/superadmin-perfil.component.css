@@ -220,6 +220,13 @@
   color: var(--color-text-secondary);
 }
 
+/* odd/tasks/politica-clave-parametrizable.md T2 (S5): locked by failed passwords. */
+.st.bloqueado {
+  background: var(--color-bg-danger-soft);
+  border-color: var(--color-border-danger-soft);
+  color: var(--color-brand-accent);
+}
+
 .sep {
   color: var(--color-text-secondary);
 }

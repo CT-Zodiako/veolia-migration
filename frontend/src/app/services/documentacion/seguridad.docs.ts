@@ -404,6 +404,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       'Junto a otro superadministrador, tocá "Restablecer contraseña", escribí la nueva contraseña dos veces (cumpliendo la política) y confirmá con "Restablecer".',
       'Para su doble factor, tocá el botón del celular ("Restablecer doble factor") y confirmá.',
       'Para bloquear o habilitar su cuenta, tocá "Desactivar" o "Reactivar".',
+      'Si una cuenta de otro superadministrador muestra "Bloqueado" (contraseñas incorrectas seguidas), tocá el candado abierto "Desbloquear" y confirmá. Solo otro superadministrador puede desbloquear una cuenta de superadministrador; las demás cuentas las desbloquea un administrador desde Configuración > Usuarios.',
       'Para pedirle o dejar de pedirle el doble factor a cualquier usuario, tocá el botón del candado ("Activar doble factor" o "Desactivar doble factor") y confirmá.'
     ],
     notas: [
@@ -436,6 +437,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       'La longitud y los mínimos se aplican a las contraseñas nuevas: registro de usuarios, cambio de contraseña y restablecimiento. Las contraseñas actuales no cambian y nadie es obligado a cambiarla.',
       'Carácter especial es cualquier carácter que no sea letra ni número.',
       'Si la política no se pudo cargar, "Guardar" queda deshabilitado: tocá "Reintentar".',
+      'Una cuenta bloqueada por intentos fallidos no se desbloquea sola: la desbloquea un administrador desde Configuración > Usuarios ("Desbloquear"), o otro superadministrador desde Superadministradores si es una cuenta de superadministrador. Una contraseña correcta antes de llegar al límite vuelve a cero los intentos.',
       'Cada cambio de la política queda registrado en la auditoría, con el valor anterior y el nuevo de cada campo.'
     ]
   },

@@ -69,6 +69,8 @@ export interface Usuario {
   SISU_FECHA_DESACTIVACION?: string | null;
   // T4b (L17): 1 when the row is a superadmin and the caller is not (only a superadmin may change it).
   SISU_PROTEGIDO?: number;
+  // odd/tasks/politica-clave-parametrizable.md T2 (S5): 1 = locked by failed passwords (getAllUsers / getUserbyId).
+  SISU_BLOQUEADO?: number;
 }
 
 // Usuario de sesión devuelto por /login: los campos de Usuario más las banderas que agrega el servidor.

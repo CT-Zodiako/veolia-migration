@@ -526,6 +526,49 @@ export class UsuariosComponent implements OnInit, AfterViewInit, OnDestroy {
     return usuario.SISU_PROTEGIDO === 1;
   }
 
+  // ---------- odd/tasks/politica-clave-parametrizable.md T2 (S5): accounts locked by failed passwords ----------
+
+  /** Locked by failed passwords (SISU_BLOQUEADO = 1): it stays locked until someone unlocks it by hand. */
+  bloqueado(usuario: Usuario): boolean {
+    return usuario.SISU_BLOQUEADO === 1;
+  }
+
+  /** Unlock after a confirmation; only on locked rows the admin may change (a superadmin account is unlocked elsewhere). */
+  desbloquear(usuario: Usuario): void {
+    if (!usuario.SISU_ID || !this.bloqueado(usuario) || this.protegido(usuario)) return;
+    const sisuId = usuario.SISU_ID;
+
+    this.confirmationService.confirm({
+      header: 'Desbloquear cuenta',
+      message: `¿Seguro que desea desbloquear la cuenta de ${usuario.SISU_NOMBRE} ${usuario.SISU_APELLIDO} (${usuario.SISU_CORREO})? `
+        + 'Podrá volver a ingresar con su contraseña actual y el contador de intentos fallidos vuelve a cero. La acción queda registrada en la auditoría.',
+      icon: 'pi pi-exclamation-triangle',
+      acceptLabel: 'Desbloquear',
+      rejectLabel: 'Cancelar',
+      acceptButtonStyleClass: 'p-button-warn',
+      rejectButtonStyleClass: 'p-button-secondary p-button-text',
+      accept: () => this.confirmarDesbloqueo(sisuId)
+    });
+  }
+
+  /** Runs from the dialog's `accept`: state changes are announced (zoneless app, see confirmarRestablecerSegundoFactor). */
+  private confirmarDesbloqueo(sisuId: number): void {
+    this.error = '';
+    this.success = '';
+    this.cdr.markForCheck();
+    this.usuariosService.desbloquear(sisuId).subscribe({
+      next: (respuesta) => {
+        this.success = respuesta?.message || 'Usuario desbloqueado';
+        this.loadUsuarios();
+        this.cdr.detectChanges();
+      },
+      error: (err: any) => {
+        this.error = (typeof err?.error?.message === 'string' && err.error.message) || 'No se pudo desbloquear la cuenta';
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
   resetPassword(usuario: Usuario): void {
     if (!usuario.SISU_ID) return;
     

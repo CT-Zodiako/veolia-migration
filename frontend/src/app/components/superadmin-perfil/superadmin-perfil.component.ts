@@ -61,6 +61,8 @@ export interface GrupoPerfil {
  * odd/tasks/control-bitacora.md T3 (S2, S3; artboard 02): the table becomes a list grouped by profile (superadmins first),
  * each person with avatar initials, state and second factor with icon + label; same actions and rules, loading / no results
  * ("Limpiar filtros") / load error ("Reintentar") states, ten people per page.
+ * odd/tasks/politica-clave-parametrizable.md T2 (S5): people locked by failed passwords show "Bloqueado"; on the other
+ * superadmin accounts "Desbloquear" unlocks them after a confirmation (audited).
  */
 @Component({
   selector: 'app-superadmin-perfil',
@@ -312,6 +314,24 @@ export class SuperAdminPerfilComponent implements OnInit {
       acceptButtonStyleClass: 'p-button-danger',
       rejectButtonStyleClass: 'p-button-secondary p-button-text',
       accept: () => this.aplicar(this.perfilService.desactivar(usuario.sisuId), /* propioRetiro */ false, 'No se pudo desactivar la cuenta')
+    });
+  }
+
+  /**
+   * odd/tasks/politica-clave-parametrizable.md T2 (S5): unlock of another superadmin account locked by failed passwords,
+   * after a confirmation; normal accounts are unlocked by the admins in Usuarios.
+   */
+  desbloquear(usuario: UsuarioPerfil): void {
+    this.confirmationService.confirm({
+      header: 'Desbloquear superadministrador',
+      message: `¿Seguro que desea desbloquear la cuenta de ${this.describir(usuario)}? Podrá volver a ingresar con su contraseña actual. `
+        + 'La acción queda registrada en la auditoría.',
+      icon: 'pi pi-exclamation-triangle',
+      acceptLabel: 'Desbloquear',
+      rejectLabel: 'Cancelar',
+      acceptButtonStyleClass: 'p-button-warn',
+      rejectButtonStyleClass: 'p-button-secondary p-button-text',
+      accept: () => this.aplicar(this.perfilService.desbloquear(usuario.sisuId), /* propioRetiro */ false, 'No se pudo desbloquear la cuenta')
     });
   }
 

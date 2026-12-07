@@ -30,6 +30,7 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
     ],
     notas: [
       'Si el correo o la contraseña no coinciden, vas a ver "Usuario o Pass Incorrecto".',
+      'Después de varias contraseñas incorrectas seguidas (3 por defecto; lo define un superadministrador) tu cuenta se bloquea y vas a ver "Su cuenta está bloqueada por intentos fallidos de contraseña. Solicite a un administrador que la desbloquee.", aunque escribas la contraseña correcta. No se desbloquea sola: pedile a un administrador que la desbloquee.',
       'Si tu usuario está inactivo, vas a ver "Usuario no existe o inactivo"; pedile a un administrador que lo active.',
       'Si no tenés ningún sistema asignado, vas a ver "No tiene sistemas activos asignados"; un administrador te lo asigna desde Configuración > Usuarios, pestaña Sistemas.',
       'Para salir, tocá tu nombre arriba a la derecha y elegí "Salir".',
@@ -237,7 +238,8 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
         titulo: 'Qué muestra la pestaña Usuarios',
         parrafos: [
           'Una tabla con ID, Apellido, Nombre, Correo, Estado, las fechas de creación, último cambio y desactivación, Roles y Doble factor, ordenada por apellido. Podés buscar por apellido, nombre o correo en los campos "Buscar" de cada columna.',
-          'En Acciones, el lápiz abre la edición, la llave reinicia la contraseña y el celular restablece el doble factor (ver "Restablecer el doble factor de un usuario").'
+          'En Acciones, el lápiz abre la edición, la llave reinicia la contraseña y el celular restablece el doble factor (ver "Restablecer el doble factor de un usuario").',
+          'Una cuenta bloqueada por contraseñas incorrectas seguidas muestra "Bloqueado" debajo de su estado, y en Acciones aparece el candado abierto "Desbloquear".'
         ]
       }
     ],
@@ -246,7 +248,8 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
       'Completá Nombre, Apellido, Correo, Contraseña, Confirmar Contraseña y Estado, y tocá "Guardar".',
       'Para editar, tocá el lápiz de la fila, cambiá los datos y tocá "Guardar". Al editar no se cambia la contraseña.',
       'Para activar o desactivar un usuario, tocá el botón "Activo" o "Inactivo" de su fila.',
-      'Para reiniciar la contraseña, tocá la llave y confirmá con "Reiniciar". Anotá la nueva contraseña que aparece en la ventana "Reinicio de clave" y pasásela al usuario.'
+      'Para reiniciar la contraseña, tocá la llave y confirmá con "Reiniciar". Anotá la nueva contraseña que aparece en la ventana "Reinicio de clave" y pasásela al usuario.',
+      'Para desbloquear una cuenta marcada "Bloqueado", tocá el candado abierto "Desbloquear" y confirmá. El usuario vuelve a ingresar con su contraseña actual.'
     ],
     notas: [
       'Nombre, Apellido y Correo son obligatorios; al crear, la contraseña y su confirmación también, y tienen que ser iguales.',
@@ -255,6 +258,7 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
       'La contraseña reiniciada se muestra una sola vez; al cerrar la ventana ya no se puede volver a ver. Recomendale al usuario cambiarla desde "Cambiar Clave".',
       'Un usuario nuevo no ve nada hasta que le asignes sistemas, permisos (o roles) y APS en las otras pestañas.',
       'La contraseña de un usuario nuevo tiene que cumplir la política de seguridad vigente.',
+      'Una cuenta se bloquea sola después de los intentos de contraseña fallidos seguidos que fija la política (3 por defecto) y solo se desbloquea a mano con "Desbloquear"; reiniciar la contraseña no la desbloquea. Si el usuario también olvidó la contraseña, desbloqueala y reiniciala. Cada desbloqueo queda en la auditoría.',
       'A una cuenta de superadministrador podés asignar sistemas, permisos y roles como a cualquier usuario: lo hace quien tenga acceso de administrador en este sistema, también un superadministrador que trabaje acá con ese acceso (con "Control" no hay pantallas de asignación). Lo demás sigue restringido: no podés editarla, reiniciarle la contraseña, desactivarla, cambiarle los APS ni restablecerle el doble factor; la contraseña, la activación y el doble factor los gestiona otro superadministrador desde Superadministradores.'
     ]
   },
@@ -480,6 +484,17 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
     notas: [
       'El administrador toca la llave de tu fila en la pestaña Usuarios y la aplicación genera una contraseña nueva, que se muestra una sola vez.',
       'Si recordás tu contraseña y solo querés cambiarla, hacelo vos desde tu perfil > "Cambiar Clave".'
+    ]
+  },
+  // odd/tasks/politica-clave-parametrizable.md T2 (S4, S5).
+  {
+    categoria: 'Preguntas frecuentes',
+    titulo: '¿Qué hago si mi cuenta quedó bloqueada?',
+    contenido: 'Tu cuenta se bloquea después de varias contraseñas incorrectas seguidas (3 por defecto) y no se desbloquea sola. Pedile a un administrador que la desbloquee desde Configuración > Usuarios con el botón "Desbloquear".',
+    notas: [
+      'Mientras esté bloqueada vas a ver "Su cuenta está bloqueada por intentos fallidos de contraseña. Solicite a un administrador que la desbloquee.", aunque escribas la contraseña correcta.',
+      'Una vez desbloqueada, ingresás con tu contraseña de siempre. Si tampoco la recordás, pedile además que te la reinicie.',
+      'Si tu cuenta es de superadministrador, la desbloquea otro superadministrador desde Superadministradores.'
     ]
   },
   {

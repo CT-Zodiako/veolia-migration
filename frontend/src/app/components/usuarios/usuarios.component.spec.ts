@@ -29,6 +29,7 @@ function render(opts: {
   rolesPorUsuario?: () => unknown;
   estadosSegundoFactor?: () => unknown;
   restablecerSegundoFactor?: (sisuId: number) => unknown;
+  desbloquear?: (sisuId: number) => unknown;
   getUserbyId?: () => unknown;
   sisuIdSesion?: number;
   /** Renders the real APS, Sistemas and Permisos tabs instead of stubbing them out. */
@@ -52,7 +53,9 @@ function render(opts: {
   // odd/tasks/doble-factor.md T5/T6: "Doble factor" column; by default nobody is enrolled.
   const segundoFactor = {
     estadosSegundoFactor: vi.fn(opts.estadosSegundoFactor ?? (() => of([]))),
-    restablecerSegundoFactor: vi.fn(opts.restablecerSegundoFactor ?? (() => of({ message: 'Doble factor restablecido: deberá activarlo de nuevo en su próximo ingreso.' })))
+    restablecerSegundoFactor: vi.fn(opts.restablecerSegundoFactor ?? (() => of({ message: 'Doble factor restablecido: deberá activarlo de nuevo en su próximo ingreso.' }))),
+    // odd/tasks/politica-clave-parametrizable.md T2 (S5): manual unlock.
+    desbloquear: vi.fn(opts.desbloquear ?? (() => of({ message: 'Usuario desbloqueado: ya puede ingresar con su contraseña.' })))
   };
   const confirmation = { confirm: vi.fn() };
   const politicaClave = { obtenerVigente: vi.fn(opts.obtenerVigente ?? (() => of({ ...POLITICA_CLAVE_POR_DEFECTO }))) };
@@ -546,6 +549,81 @@ describe('UsuariosComponent', () => {
     });
 
     component.restablecerSegundoFactor(component.usuarios.find((u) => u.SISU_ID === 1)!);
+    (confirmation.confirm.mock.calls[0][0] as Confirmation).accept!();
+    fixture.detectChanges();
+
+    expect(component.error).toBe(message);
+    expect(component.success).toBe('');
+    expect(fixture.nativeElement.querySelector('.error-message')?.textContent?.trim()).toBe(message);
+  }, RENDER_TIMEOUT);
+
+  // ---------- odd/tasks/politica-clave-parametrizable.md T2 (S5): accounts locked by failed passwords ----------
+
+  function botonesDesbloquear(fixture: ReturnType<typeof render>['fixture']): boolean[] {
+    const filas = fixture.nativeElement.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>;
+    return Array.from(filas).map((tr) => !!tr.querySelector('.accion-desbloquear button'));
+  }
+
+  function etiquetasBloqueo(fixture: ReturnType<typeof render>['fixture']): string[] {
+    const filas = fixture.nativeElement.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>;
+    return Array.from(filas).map((tr) => tr.querySelector('.bloqueado')?.textContent?.trim() ?? '');
+  }
+
+  // Sorted by surname: Arango (2, locked), Méndez (3), Zuluaga (1, locked superadmin row: protected).
+  it('marks locked users as "Bloqueado" and offers "Desbloquear" only on locked rows the admin may change', () => {
+    const { fixture } = render({
+      getAllUsers: () => of([{ ...usuarios[0], SISU_BLOQUEADO: 1, SISU_PROTEGIDO: 1 }, { ...usuarios[1], SISU_BLOQUEADO: 1 }, { ...usuarios[2], SISU_BLOQUEADO: 0 }])
+    });
+
+    expect(etiquetasBloqueo(fixture)).toEqual(['Bloqueado', '', 'Bloqueado']);
+    expect(botonesDesbloquear(fixture)).toEqual([true, false, false]);
+    const boton = fixture.nativeElement.querySelector('.accion-desbloquear button') as HTMLButtonElement;
+    expect(boton.getAttribute('aria-label')).toBe('Desbloquear la cuenta de Luis Arango');
+  }, RENDER_TIMEOUT);
+
+  it('unlocks after a confirmation, shows the server message and reloads the list', () => {
+    const { fixture, component, confirmation, segundoFactor, auth } = render({
+      getAllUsers: () => of([{ ...usuarios[1], SISU_BLOQUEADO: 1 }])
+    });
+
+    component.desbloquear(component.usuarios[0]);
+    const confirmacion = confirmation.confirm.mock.calls[0][0] as Confirmation;
+    expect(confirmacion.header).toBe('Desbloquear cuenta');
+    expect(confirmacion.message).toBe('¿Seguro que desea desbloquear la cuenta de Luis Arango (luis@otra.com)? Podrá volver a ingresar con su contraseña '
+      + 'actual y el contador de intentos fallidos vuelve a cero. La acción queda registrada en la auditoría.');
+    expect(confirmacion.acceptLabel).toBe('Desbloquear');
+    expect(segundoFactor.desbloquear).not.toHaveBeenCalled();
+
+    confirmacion.accept!();
+    fixture.detectChanges();
+
+    expect(segundoFactor.desbloquear).toHaveBeenCalledWith(2);
+    expect(component.success).toBe('Usuario desbloqueado: ya puede ingresar con su contraseña.');
+    expect(fixture.nativeElement.querySelector('.success-message')?.textContent?.trim()).toBe(component.success);
+    expect(auth.getAllUsers).toHaveBeenCalledTimes(2);
+  }, RENDER_TIMEOUT);
+
+  it('does not unlock when the confirmation is rejected, nor a row that is not locked', () => {
+    const { component, confirmation, segundoFactor } = render({ getAllUsers: () => of([{ ...usuarios[1], SISU_BLOQUEADO: 1 }, { ...usuarios[0] }]) });
+
+    component.desbloquear(component.usuarios[1]);
+    expect(confirmation.confirm).not.toHaveBeenCalled();
+
+    component.desbloquear(component.usuarios[0]);
+    (confirmation.confirm.mock.calls[0][0] as Confirmation).reject?.();
+    expect(segundoFactor.desbloquear).not.toHaveBeenCalled();
+  }, RENDER_TIMEOUT);
+
+  it.each([
+    [404, 'Usuario no encontrado'],
+    [403, 'Esta cuenta es de superadministrador: se gestiona desde Superadministradores, en el modo Control. Desde Usuarios solo se le pueden asignar sistemas, menús y roles.']
+  ])('shows the server %s message when the unlock is refused', (status, message) => {
+    const { fixture, component, confirmation } = render({
+      getAllUsers: () => of([{ ...usuarios[1], SISU_BLOQUEADO: 1 }]),
+      desbloquear: () => throwError(() => ({ status, error: { message } }))
+    });
+
+    component.desbloquear(component.usuarios[0]);
     (confirmation.confirm.mock.calls[0][0] as Confirmation).accept!();
     fixture.detectChanges();
 

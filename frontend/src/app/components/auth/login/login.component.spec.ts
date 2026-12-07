@@ -217,6 +217,34 @@ describe('LoginComponent (legacy views/Auth/Login.vue)', () => {
     expect(segundoFactor.iniciarEnrolamiento).not.toHaveBeenCalled();
   });
 
+  // odd/tasks/politica-clave-parametrizable.md T2 (S4): a locked account (or the attempt that locks it) gets 401 with
+  // codigo CUENTA_BLOQUEADA; the screen shows the server message instead of the generic one, at both steps.
+  const BLOQUEADA = 'Su cuenta está bloqueada por intentos fallidos de contraseña. Solicite a un administrador que la desbloquee.';
+
+  it('shows the locked-account message when validate-credentials answers 401 CUENTA_BLOQUEADA, and reveals no systems', () => {
+    const { component, el, fixture, segundoFactor } = validated({
+      validateCredentials: vi.fn(() => httpError(401, { status: 401, message: BLOQUEADA, codigo: 'CUENTA_BLOQUEADA' }))
+    });
+    fixture.detectChanges();
+    expect(component.error).toBe(BLOQUEADA);
+    expect(el.querySelector('.error-message')?.textContent?.trim()).toBe(BLOQUEADA);
+    expect(component.sistemas).toEqual([]);
+    expect(component.step).toBe(2);
+    expect(segundoFactor.iniciarEnrolamiento).not.toHaveBeenCalled();
+  });
+
+  it('shows the locked-account message when login answers 401 CUENTA_BLOQUEADA and clears the password', () => {
+    const { fixture, component, el, router } = enSistemas({
+      login: vi.fn(() => httpError(401, { status: 401, message: BLOQUEADA, codigo: 'CUENTA_BLOQUEADA' }))
+    });
+    component.selectSistema(1);
+    fixture.detectChanges();
+    expect(component.error).toBe(BLOQUEADA);
+    expect(component.password).toBe('');
+    expect(el.querySelector('.error-message')?.textContent?.trim()).toBe(BLOQUEADA);
+    expect(router.navigate).not.toHaveBeenCalled();
+  });
+
   // Legacy Login.vue:90 + 111-112: an invalid email shows "El email no es valido" and no request is sent.
   it('invalid email shows "El email no es valido" like legacy Login.vue:112', () => {
     const { component, authService } = setup();

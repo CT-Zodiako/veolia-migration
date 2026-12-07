@@ -89,4 +89,17 @@ describe('SuperAdminPerfilService', () => {
     expect(desactivar.request.context.get(EXPECTED_ERROR_STATUSES)).toEqual([400, 404, 409]);
     expect(reactivar.request.context.get(EXPECTED_ERROR_STATUSES)).toEqual([400, 404, 409]);
   });
+
+  // odd/tasks/politica-clave-parametrizable.md T2 (S5): unlock of another superadmin account (own/normal account 400, unknown 404).
+  it('unlocks a superadmin account locked by failed passwords, treating 400/404/409 as screen messages', () => {
+    const { service, http } = setup();
+    let message = '';
+    service.desbloquear(304).subscribe((r) => (message = r.message));
+
+    const req = http.expectOne(`${URL}/desbloquear`);
+    expect([req.request.method, req.request.body]).toEqual(['POST', { sisuId: 304 }]);
+    expect(req.request.context.get(EXPECTED_ERROR_STATUSES)).toEqual([400, 404, 409]);
+    req.flush({ message: 'Superadministrador desbloqueado: ya puede ingresar con su contraseña.' });
+    expect(message).toBe('Superadministrador desbloqueado: ya puede ingresar con su contraseña.');
+  });
 });

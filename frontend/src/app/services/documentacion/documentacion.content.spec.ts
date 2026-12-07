@@ -188,6 +188,21 @@ describe('Contenido del Centro de documentación: seguridad', () => {
     expect(texto('Gestionar los superadministradores')).toMatch(/No podés cambiar tu propio doble factor/);
   });
 
+  // odd/tasks/politica-clave-parametrizable.md T2 (S4, S5): the lockout by failed passwords, its message at login, the manual
+  // unlock in Usuarios (another superadmin for a superadmin account) and that a password reset does not unlock.
+  it('explains the lockout by failed passwords and the manual unlock', () => {
+    const texto = (titulo: string) => (articulo(titulo) ? textoDe(articulo(titulo)!) : '');
+    expect(texto('Ingresar y elegir el sistema')).toMatch(/Su cuenta está bloqueada por intentos fallidos de contraseña/);
+    expect(texto('Crear y editar usuarios')).toMatch(/"Bloqueado"/);
+    expect(texto('Crear y editar usuarios')).toMatch(/"Desbloquear"/);
+    expect(texto('Crear y editar usuarios')).toMatch(/reiniciar la contraseña no la desbloquea/);
+    expect(texto('Gestionar los superadministradores')).toMatch(/"Desbloquear".*otro superadministrador/);
+    expect(texto('Configurar la política de contraseñas')).toMatch(/no se desbloquea sola/);
+    const faq = articulo('¿Qué hago si mi cuenta quedó bloqueada?');
+    expect(faq?.categoria).toBe(CATEGORIA_FAQ);
+    expect(textoDe(faq!)).toMatch(/administrador.*Desbloquear/);
+  });
+
   // odd/tasks/roles-prevalecen.md T2/T3 (S7, rule S2-S5 with S4 as rewritten by L14; supersedes the union of roles.md
   // S1/S2): a user with an active role has only the options of their roles, in every system (none where the roles have
   // none); assigning it turns off every individual permission outside the roles, in all systems, and removing it does

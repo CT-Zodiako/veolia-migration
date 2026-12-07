@@ -43,6 +43,21 @@ describe('UsuariosService', () => {
     req.flush({ message: 'Doble factor restablecido: deberá activarlo de nuevo en su próximo ingreso.' });
     expect(message).toBe('Doble factor restablecido: deberá activarlo de nuevo en su próximo ingreso.');
   });
+
+  // odd/tasks/politica-clave-parametrizable.md T2 (S5): UsuariosDesbloqueoController.cs (POST desbloquearUsuario { id }).
+  it('unlocks a user locked by failed passwords, treating 400/404 as screen messages', () => {
+    const { service, http } = setup();
+    let message = '';
+    service.desbloquear(44).subscribe((r) => (message = r.message));
+
+    const req = http.expectOne(`${URL}/desbloquearUsuario`);
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({ id: 44 });
+    expect(req.request.context.get(EXPECTED_ERROR_STATUSES)).toEqual([400, 404]);
+    expect(req.request.context.get(KEEP_ERROR_BODY)).toBe(true);
+    req.flush({ message: 'Usuario desbloqueado: ya puede ingresar con su contraseña.' });
+    expect(message).toBe('Usuario desbloqueado: ya puede ingresar con su contraseña.');
+  });
 });
 
 describe('etiquetaSegundoFactor', () => {

@@ -32,6 +32,8 @@ export interface UsuarioPerfil {
    * Missing = unknown: the screen shows "—" and does not offer the on/off action.
    */
   dobleFactor?: boolean;
+  /** odd/tasks/politica-clave-parametrizable.md T2 (S5): locked by failed passwords (SISU_BLOQUEADO = 1). */
+  bloqueado?: boolean;
 }
 
 /** T8b: the screen shows these answers (policy, target, last superadmin) with the server message, without a toast. */
@@ -79,6 +81,13 @@ export class SuperAdminPerfilService {
   /** doble-factor-por-usuario T4b (S4): no second factor at login; the server deletes the user's enrolment; audited. */
   desactivarDobleFactor(sisuId: number): Observable<{ message: string }> {
     return this.http.post<{ message: string }>(`${this.url}/desactivarDobleFactor`, { sisuId }, {
+      context: new HttpContext().set(EXPECTED_ERROR_STATUSES, RESPUESTAS_DE_PANTALLA_ESTADO)
+    });
+  }
+
+  /** politica-clave-parametrizable T2 (S5): unlocks another superadmin account locked by failed passwords; audited. */
+  desbloquear(sisuId: number): Observable<{ message: string }> {
+    return this.http.post<{ message: string }>(`${this.url}/desbloquear`, { sisuId }, {
       context: new HttpContext().set(EXPECTED_ERROR_STATUSES, RESPUESTAS_DE_PANTALLA_ESTADO)
     });
   }

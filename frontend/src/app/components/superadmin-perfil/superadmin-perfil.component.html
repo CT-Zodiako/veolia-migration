@@ -102,6 +102,11 @@
                       <span class="st estado" [class.ok]="usuario.activo" [class.off]="!usuario.activo">
                         <i [class]="usuario.activo ? 'pi pi-check' : 'pi pi-minus'" aria-hidden="true"></i>{{ usuario.activo ? 'Activo' : 'Inactivo' }}
                       </span>
+                      @if (usuario.bloqueado) {
+                        <span class="st bloqueado" pTooltip="Bloqueado por intentos fallidos de contraseña" tooltipPosition="top">
+                          <i class="pi pi-lock" aria-hidden="true"></i>Bloqueado
+                        </span>
+                      }
                       <span class="segundo-factor-cell">
                         <span class="st" [class.ok]="usuario.dobleFactor === true" [class.off]="usuario.dobleFactor !== true">
                           <i [class]="usuario.dobleFactor === true ? 'pi pi-lock' : usuario.dobleFactor === false ? 'pi pi-lock-open' : 'pi pi-minus'" aria-hidden="true"></i>Doble factor:
@@ -139,6 +144,8 @@
                         <p-button class="accion-clave" icon="pi pi-key" severity="secondary" size="small"
                           pTooltip="Restablecer contraseña" tooltipPosition="left" ariaLabel="Restablecer contraseña" [disabled]="procesando"
                           (onClick)="abrirRestablecer(usuario)"></p-button>
+                        <p-button *ngIf="usuario.bloqueado" class="accion-desbloquear" icon="pi pi-lock-open" severity="help" size="small"
+                          pTooltip="Desbloquear" tooltipPosition="left" ariaLabel="Desbloquear" [disabled]="procesando" (onClick)="desbloquear(usuario)"></p-button>
                         <p-button *ngIf="usuario.activo" class="accion-desactivar" icon="pi pi-ban" severity="danger" size="small" [outlined]="true"
                           pTooltip="Desactivar" tooltipPosition="left" ariaLabel="Desactivar" [disabled]="procesando" (onClick)="desactivar(usuario)"></p-button>
                         <p-button *ngIf="!usuario.activo" class="accion-reactivar" icon="pi pi-check-circle" severity="success" size="small" [outlined]="true"

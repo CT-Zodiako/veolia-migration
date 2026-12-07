@@ -46,6 +46,7 @@ function setup(servicio: Partial<Record<keyof SuperAdminPerfilService, unknown>>
     reactivar: vi.fn(() => of({ message: 'Superadministrador reactivado' })),
     activarDobleFactor: vi.fn(() => of({ message: 'Doble factor activado: se pedirá en el próximo ingreso del usuario (si no está enrolado, deberá escanear el código QR).' })),
     desactivarDobleFactor: vi.fn(() => of({ message: 'Doble factor desactivado: se borró su enrolamiento; si se activa de nuevo deberá escanear un nuevo código QR.' })),
+    desbloquear: vi.fn(() => of({ message: 'Superadministrador desbloqueado: ya puede ingresar con su contraseña.' })),
     ...servicio
   };
   const politica = { obtenerVigente: vi.fn(politicaGet) };
@@ -455,6 +456,40 @@ describe('SuperAdminPerfilComponent', () => {
 
     expect(el.querySelector('.error-message')?.textContent?.trim()).toBe(mensaje);
     expect(component.accesoDenegado).toBe(false);
+  });
+
+  // odd/tasks/politica-clave-parametrizable.md T2 (S5): accounts locked by failed passwords. Every locked person shows it; only
+  // another superadmin account is unlocked here (normal accounts are unlocked by the admins in Usuarios).
+  it('marks locked people and offers "Desbloquear" only on the other locked superadmin accounts', () => {
+    const bloqueadas = CUENTAS.map((u) => ({ ...u, bloqueado: u.sisuId !== 305 }));
+    const { el } = setupCuentas({ listar: vi.fn(() => of(bloqueadas)) });
+
+    const personas = Array.from(el.querySelectorAll('.person'));
+    expect(personas.map((p) => texto(p.querySelector('.st.bloqueado')))).toEqual(['Bloqueado', 'Bloqueado', '', 'Bloqueado']);
+    expect(personas.map((p) => !!p.querySelector('.accion-desbloquear button'))).toEqual([false, true, false, false]);
+  });
+
+  it('unlocks another superadmin account after a confirmation and reloads the list', () => {
+    const { component, perfil, confirmation } = setupCuentas();
+
+    component.desbloquear({ ...CUENTAS[1], bloqueado: true });
+
+    expect(confirmation.confirm).toHaveBeenCalledWith(expect.objectContaining({ header: 'Desbloquear superadministrador', acceptLabel: 'Desbloquear' }));
+    expect(confirmation.confirm.mock.calls[0][0].message).toBe('¿Seguro que desea desbloquear la cuenta de Sol Admin (sol@veolia.com)? '
+      + 'Podrá volver a ingresar con su contraseña actual. La acción queda registrada en la auditoría.');
+    expect(perfil.desbloquear).toHaveBeenCalledWith(304);
+    expect(component.exito).toBe('Superadministrador desbloqueado: ya puede ingresar con su contraseña.');
+    expect(perfil.listar).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the server 400 message when the unlock is refused', () => {
+    const mensaje = 'No puede desbloquear su propia cuenta: pídaselo a otro superadministrador.';
+    const { fixture, component, el } = setupCuentas({ desbloquear: vi.fn(() => throwError(() => ({ status: 400, error: { message: mensaje } }))) });
+
+    component.desbloquear({ ...CUENTAS[1], bloqueado: true });
+    fixture.detectChanges();
+
+    expect(el.querySelector('.error-message')?.textContent?.trim()).toBe(mensaje);
   });
 
   it('does not deactivate when the confirmation is rejected', () => {

@@ -131,6 +131,8 @@ describe('AuditoriaComponent', () => {
       [{ tipo: 'USUARIO_CREADO', campo: 'Usuario', valorAnterior: null, valorNuevo: 'Ada L <ada@veolia.com> (Activo)' }, 'admin@veolia.com creó la cuenta de ada@veolia.com', 'pi-user-plus'],
       [{ tipo: 'USUARIO_MODIFICADO', campo: 'Nombre' }, 'admin@veolia.com modificó los datos de ada@veolia.com', 'pi-user-edit'],
       [{ tipo: 'USUARIO_ACTIVADO' }, 'admin@veolia.com activó la cuenta de ada@veolia.com', 'pi-check-circle'],
+      // odd/tasks/politica-clave-parametrizable.md T2 (S5): manual unlock of an account locked by failed passwords.
+      [{ tipo: 'USUARIO_DESBLOQUEADO', campo: 'Bloqueo por intentos fallidos', valorAnterior: 'Sí', valorNuevo: 'No' }, 'admin@veolia.com desbloqueó la cuenta de ada@veolia.com', 'pi-lock-open'],
       [{ tipo: 'CLAVE_CAMBIADA', actorSisuId: 44, actorCorreo: 'ada@veolia.com', valorAnterior: null, valorNuevo: null }, 'ada@veolia.com cambió su contraseña', 'pi-key'],
       [{ tipo: 'ASIGNACION_SISTEMAS', campo: 'Sistemas', valorAnterior: '1', valorNuevo: '1, 2' }, 'admin@veolia.com cambió los sistemas de ada@veolia.com', 'pi-list'],
       [{ tipo: 'ASIGNACION_MENUS', campo: 'Menús del sistema 1', valorAnterior: '11', valorNuevo: '11, 12' }, 'admin@veolia.com cambió los menús de ada@veolia.com', 'pi-list'],
