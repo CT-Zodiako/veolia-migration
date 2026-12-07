@@ -38,8 +38,10 @@
 -- nueva los mantiene sincronizados al guardar la politica (1 si el
 -- minimo de numeros o de especiales es mayor que 0, 0 si es 0), asi
 -- que despues de un rollback la API anterior exige lo que configuro
--- el superadministrador. Se pueden borrar mas adelante, cuando ya no
--- haga falta volver a la API anterior.
+-- el superadministrador. Solo se pueden borrar junto con un cambio de
+-- la API que deje de escribirlos: la API de esta funcionalidad los
+-- escribe en cada guardado, asi que sin ellos guardar la politica
+-- fallaria (ORA-00904).
 --
 -- No cambia permisos ni sinonimos: los permisos SELECT, INSERT y
 -- UPDATE de TARIFICADOR sobre la tabla (F2) cubren las columnas

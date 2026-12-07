@@ -79,8 +79,28 @@ public sealed class PoliticaClaveRepositoryTests
         var warning = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Warning, warning.Level);
         Assert.Equal(
-            $"La política guardada en AUGE_POLITICACLAVE exige {numeros} números y {especiales} caracteres especiales con longitud mínima {longitud}: la suma supera la longitud. Se aplican {numerosLeidos} números y {especialesLeidos} caracteres especiales con longitud mínima {longitudLeida}; corríjala en el Módulo de Seguridad.",
+            $"La política guardada en AUGE_POLITICACLAVE exige {numeros} números y {especiales} caracteres especiales con longitud mínima {longitud}: la suma supera la longitud. Se aplican {numerosLeidos} números y {especialesLeidos} caracteres especiales con longitud mínima {longitudLeida}; corríjala en el Módulo de Seguridad. Este aviso se registra una sola vez por proceso.",
             warning.Message);
+    }
+
+    // T2 (L6 follow-up of T1b): the reduced-counts warning repeats on every read until the policy is corrected, so it is
+    // logged once per process (latch shared by every repository instance), apart from the missing-script warning.
+    [Fact]
+    public async Task Get_StoredCountsAboveTheLength_WarnOncePerProcess_NotOnEveryRead()
+    {
+        var logger = new ListLogger();
+        var suma = new OnceWarningLatch();
+        PoliticaClaveRepository Nuevo() => new(new RecFactory(new PoliticaRecConnection { Result = Row(10, 8, 5, 3) }), logger, new OnceWarningLatch(), suma);
+        var repository = Nuevo();
+
+        await repository.GetAsync(default);
+        await repository.GetAsync(default);
+        var politica = await Nuevo().GetAsync(default);
+
+        Assert.Equal(new PoliticaClave(10, 8, 2, 3), politica);
+        var warning = Assert.Single(logger.Entries);
+        Assert.Contains("la suma supera la longitud", warning.Message);
+        Assert.Contains("Este aviso se registra una sola vez por proceso.", warning.Message);
     }
 
     // T1b: a compliant stored row is read as is, without any warning.

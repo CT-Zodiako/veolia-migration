@@ -8,13 +8,18 @@ namespace Veolia.Api.Modules.Auth.Seguridad;
 /// the policy's minimum length, grown when the counts consume most of it so at least 8 positions come from the full
 /// alphabet (T1b), never beyond the 72 ceiling; one of those free positions is always a letter. Letters and digits
 /// exclude the look-alikes I, O, l, o, 0 and 1; specials avoid quotes, slashes and spaces.
+/// Exception: 72 characters with 72 digits and 0 specials (72/72/0), the only legal policy that leaves no free position,
+/// gives a password of 72 digits drawn from all ten (0 and 1 included) and no letter.
 /// </summary>
 public static class PoliticaClaveGenerador
 {
     private const string Letras = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz";
     private const string Digitos = "23456789";
     private const string Especiales = "#$%*+=?@";
-    /// <summary>Every character a generated password can contain.</summary>
+    /// <summary>
+    /// Every character a generated password can contain, except under the 72/72/0 policy, whose all-digit password may also
+    /// contain 0 and 1.
+    /// </summary>
     public const string Alfabeto = Letras + Digitos + Especiales;
 
     /// <summary>T1b: positions drawn from the full alphabet on top of the required digits and specials.</summary>

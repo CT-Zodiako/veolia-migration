@@ -15,12 +15,20 @@ namespace Veolia.Api.Modules.Auth.Seguridad;
 /// switch columns are no longer read, but every save keeps them in sync with the counts (1 when above 0, T1b) so a
 /// rolled-back API enforces what the administrator set.
 /// </summary>
-public class PoliticaClaveRepository(IOracleConnectionFactory connectionFactory, ILogger<PoliticaClaveRepository> logger, OnceWarningLatch missingTableWarning) : IPoliticaClaveRepository
+public class PoliticaClaveRepository(IOracleConnectionFactory connectionFactory, ILogger<PoliticaClaveRepository> logger, OnceWarningLatch missingTableWarning,
+    OnceWarningLatch reducedCountsWarning) : IPoliticaClaveRepository
 {
     private static readonly OnceWarningLatch ProcessMissingTableWarning = new();
+    private static readonly OnceWarningLatch ProcessReducedCountsWarning = new();
 
     public PoliticaClaveRepository(IOracleConnectionFactory connectionFactory, ILogger<PoliticaClaveRepository> logger)
-        : this(connectionFactory, logger, ProcessMissingTableWarning)
+        : this(connectionFactory, logger, ProcessMissingTableWarning, ProcessReducedCountsWarning)
+    {
+    }
+
+    /// <summary>Tests: their own missing-script latch and a reduced-counts latch of this instance.</summary>
+    public PoliticaClaveRepository(IOracleConnectionFactory connectionFactory, ILogger<PoliticaClaveRepository> logger, OnceWarningLatch missingTableWarning)
+        : this(connectionFactory, logger, missingTableWarning, new OnceWarningLatch())
     {
     }
 
@@ -179,9 +187,11 @@ VALUES (1, :longitudMinima, :minimoNumeros, :minimoEspeciales, :intentosBloqueo,
         return row is null ? PoliticaClave.PorDefecto : ToPolitica(row);
     }
 
-    // Defensive: the CHECK constraints keep the S7 limits, but a stored value outside them never weakens the policy.
-    // T1b (S7): digits + specials never exceed the length, so the policy is always satisfiable: digits are capped at
-    // the length, then specials at what is left (same rule as the generator), with a warning.
+    // Defensive: the CHECK constraints keep the S7 limits, and a stored value outside them is clamped into them (length
+    // 10..72, attempts 1..10, counts >= 0). T1b (S7): when digits + specials exceed the length (only possible without
+    // CK_POCL_CANTIDADES), the counts are lowered so the policy stays satisfiable: digits capped at the length, then
+    // specials at what is left (same rule as the generator). That does weaken the stored counts, so it is warned once per
+    // process (T2, L6) until the policy is corrected in the Módulo de Seguridad.
     private PoliticaClave ToPolitica(dynamic row)
     {
         var values = (IDictionary<string, object?>)row;
@@ -192,10 +202,10 @@ VALUES (1, :longitudMinima, :minimoNumeros, :minimoEspeciales, :intentosBloqueo,
         var longitud = Math.Clamp(longitudGuardada, PoliticaClave.LongitudMinimaPiso, PoliticaClave.LongitudMinimaTecho);
         var numeros = Math.Clamp(numerosGuardados, 0, longitud);
         var especiales = Math.Clamp(especialesGuardados, 0, longitud - numeros);
-        if ((long)Math.Max(0, numerosGuardados) + Math.Max(0, especialesGuardados) > longitud)
+        if ((long)Math.Max(0, numerosGuardados) + Math.Max(0, especialesGuardados) > longitud && reducedCountsWarning.TryFire())
         {
             logger.LogWarning(
-                "La política guardada en AUGE_POLITICACLAVE exige {NumerosGuardados} números y {EspecialesGuardados} caracteres especiales con longitud mínima {LongitudGuardada}: la suma supera la longitud. Se aplican {Numeros} números y {Especiales} caracteres especiales con longitud mínima {Longitud}; corríjala en el Módulo de Seguridad.",
+                "La política guardada en AUGE_POLITICACLAVE exige {NumerosGuardados} números y {EspecialesGuardados} caracteres especiales con longitud mínima {LongitudGuardada}: la suma supera la longitud. Se aplican {Numeros} números y {Especiales} caracteres especiales con longitud mínima {Longitud}; corríjala en el Módulo de Seguridad. Este aviso se registra una sola vez por proceso.",
                 numerosGuardados, especialesGuardados, longitudGuardada, numeros, especiales, longitud);
         }
 

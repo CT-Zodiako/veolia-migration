@@ -154,6 +154,18 @@ public sealed class SeguridadAccesosPoliticaClaveCantidadesScriptTests
         }
     }
 
+    // T2 (L6 follow-up of T1b): the new API writes the F2 switches on every policy save, so dropping them is only safe
+    // together with an API change that stops writing them; the header must not suggest dropping them on its own.
+    [Fact]
+    public void FlagColumns_CanOnlyBeDroppedWithAnApiChangeThatStopsWritingThem()
+    {
+        var prose = Prose(Raw(Script));
+
+        Assert.DoesNotContain("cuando ya no haga falta volver a la API anterior", prose);
+        Assert.Contains("Solo se pueden borrar junto con un cambio de la API que deje de escribirlos", prose);
+        Assert.Contains("guardar la politica fallaria (ORA-00904)", prose);
+    }
+
     // The table-level grants of F2 (SELECT, INSERT, UPDATE) and the synonym already cover new columns.
     [Fact]
     public void NoGrantsOrSynonyms_InBothVersions()
