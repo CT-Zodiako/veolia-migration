@@ -17,6 +17,15 @@ public static class UsuarioEscritura
 
     public const string CampoContrasena = "Contraseña";
     public const string CampoEstado = "Estado";
+    public const string CampoBloqueo = "Bloqueo por intentos fallidos";
+
+    // odd/tasks/politica-clave-parametrizable.md T2 (S5): manual unlock (Database/SeguridadAccesos/F9-T2-SISU_BLOQUEO.sql);
+    // only a locked row changes, and it is a change of the user (last-change date). A password reset never unlocks.
+    public const string DesbloquearSql = @"
+UPDATE AUGE_SISUSUARIO
+SET SISU_BLOQUEADO = 0, SISU_INTENTOS_FALLIDOS = 0, SISU_FECHA_BLOQUEO = NULL, SISU_FECHA_MODIFICACION = SYSDATE
+WHERE SISU_ID = :id
+  AND SISU_BLOQUEADO = 1";
 
     // F5 RF-F5-3: a reset is a change of the user (last-change date).
     public const string RestablecerClaveSql = @"
@@ -41,6 +50,24 @@ WHERE SISU_ID = :id";
         }
 
         return rowsAffected;
+    }
+
+    /// <summary>
+    /// T2 (S5): unlocks the account (counter and lock date cleared) and audits USUARIO_DESBLOQUEADO "Sí" -> "No", in the
+    /// caller's transaction after its own locks and checks. False when the account was not locked (nothing written).
+    /// </summary>
+    public static async Task<bool> DesbloquearAsync(IDbConnection connection, IDbTransaction transaction, long id, long actorSisuId, ILogger logger, CancellationToken cancellationToken)
+    {
+        var rowsAffected = await connection.ExecuteAsync(new CommandDefinition(DesbloquearSql, new { id }, transaction, cancellationToken: cancellationToken));
+        if (rowsAffected == 0)
+        {
+            return false;
+        }
+
+        await AuditoriaEscritura.InsertarAsync(connection, transaction,
+            new RegistroAuditoria(AuditoriaTipos.UsuarioDesbloqueado, actorSisuId, id, CampoBloqueo, AuditoriaEscritura.SiNo(true), AuditoriaEscritura.SiNo(false)),
+            logger, cancellationToken);
+        return true;
     }
 
     /// <summary>

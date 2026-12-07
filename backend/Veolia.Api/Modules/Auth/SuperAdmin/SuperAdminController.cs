@@ -3,6 +3,7 @@ using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Modules.Auth.LogAcceso;
 using Veolia.Api.Modules.Auth.SegundoFactor;
 using Veolia.Api.Modules.Auth.Seguridad;
+using Veolia.Api.Modules.Auth.Usuarios;
 
 namespace Veolia.Api.Modules.Auth.SuperAdmin;
 
@@ -19,6 +20,8 @@ namespace Veolia.Api.Modules.Auth.SuperAdmin;
 /// odd/tasks/doble-factor-por-usuario.md T3 (S4, S5, S7): the list also carries <c>dobleFactor</c> (SISU_DOBLEFACTOR = 1:
 /// the login asks this user for the second factor), and only here a superadmin turns it on or off for any user but
 /// themselves (activarDobleFactor / desactivarDobleFactor); admins have no such endpoint.
+/// odd/tasks/politica-clave-parametrizable.md T2 (S5): the list carries <c>bloqueado</c> (locked by failed passwords) and a
+/// superadmin unlocks another superadmin account here (desbloquear; audited); normal accounts are unlocked in Usuarios.
 /// </summary>
 [ApiController]
 [Route("api/v1/auth/superadmin")]
@@ -29,7 +32,8 @@ public class SuperAdminController(
     IPoliticaClaveRepository politicaClaveRepository,
     ISegundoFactorService segundoFactor,
     ILogAccesoRegistrador logAcceso,
-    SegundoFactorSesiones sesiones) : ControllerBase
+    SegundoFactorSesiones sesiones,
+    ICuentaDesbloqueoRepository desbloqueo) : ControllerBase
 {
     /// <summary>
     /// Every user: <c>{ sisuId, nombre, apellido, correo, activo, superAdmin, segundoFactor, segundoFactorActivoDesde,
@@ -173,6 +177,26 @@ public class SuperAdminController(
             CuentaSuperAdminResultado.MismaCuenta => BadRequest(new { message = SuperAdminMensajes.DobleFactorPropio }),
             _ => StatusCode(StatusCodes.Status403Forbidden, new { message = SuperAdminAuthorization.NotSuperAdminMessage })
         };
+    }
+
+    /// <summary>
+    /// politica-clave-parametrizable T2 (S5): body <c>{ sisuId }</c> of another superadmin account locked by failed passwords.
+    /// 200 <c>{ message }</c> (also when it was not locked, nothing written); 400 own account, normal account or missing
+    /// <c>sisuId</c>; 404 unknown user; 403 not a superadmin.
+    /// </summary>
+    [HttpPost("desbloquear")]
+    public async Task<IActionResult> Desbloquear(CancellationToken cancellationToken)
+    {
+        var (rechazo, actorSisuId, request) = await AutorizarAsync<SuperAdminCambioRequest>(r => r.sisuId, cancellationToken);
+        if (rechazo is not null)
+        {
+            return rechazo;
+        }
+
+        var resultado = await desbloqueo.DesbloquearSuperAdminAsync(request!.sisuId!.Value, actorSisuId, cancellationToken);
+        return resultado == CuentaSuperAdminResultado.MismaCuenta
+            ? BadRequest(new { message = SuperAdminMensajes.DesbloqueoPropio })
+            : Mapear(resultado, SuperAdminMensajes.Desbloqueado, SuperAdminMensajes.NoBloqueado);
     }
 
     [HttpPost("desactivar")]

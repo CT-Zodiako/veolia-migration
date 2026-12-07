@@ -39,12 +39,17 @@ public sealed class SuperAdminProtegidoFilterAttribute : ExceptionFilterAttribut
 public static class SuperAdminProteccion
 {
     public const string ObjetivoSql = "SELECT SISU_SUPERADMIN FROM AUGE_SISUSUARIO WHERE SISU_ID = :objetivo FOR UPDATE";
-    public static async Task ExigirPermisoSobreObjetivoAsync(IDbConnection connection, IDbTransaction transaction, long objetivoSisuId, CancellationToken cancellationToken)
+
+    /// <summary>Throws for a superadmin target; otherwise true when the target row exists (and is now locked).</summary>
+    public static async Task<bool> ExigirPermisoSobreObjetivoAsync(IDbConnection connection, IDbTransaction transaction, long objetivoSisuId, CancellationToken cancellationToken)
     {
-        if (await LeerObjetivoBloqueadoAsync(connection, transaction, objetivoSisuId, cancellationToken) == 1)
+        var superAdmin = await LeerObjetivoBloqueadoAsync(connection, transaction, objetivoSisuId, cancellationToken);
+        if (superAdmin == 1)
         {
             throw new SuperAdminProtegidoException();
         }
+
+        return superAdmin is not null;
     }
 
     /// <summary>

@@ -1,0 +1,105 @@
+using System.Data;
+using System.Data.Common;
+using Microsoft.Extensions.Logging.Abstractions;
+using Veolia.Api.Infrastructure.Data;
+using Veolia.Api.Modules.Auth.SuperAdmin;
+
+namespace Veolia.Api.Modules.Auth.Usuarios;
+
+/// <summary>odd/tasks/politica-clave-parametrizable.md T2 (S5): outcome of an unlock from the users screen.</summary>
+public enum DesbloqueoResultado
+{
+    Desbloqueado,
+    NoBloqueado,
+    UsuarioNoEncontrado
+}
+
+/// <summary>
+/// odd/tasks/politica-clave-parametrizable.md T2 (S5, "Solo manual por el admin"): the manual unlock of an account locked by
+/// failed passwords (Login/CuentaBloqueo). Each one runs in one transaction with the locks and checks of its screen, then
+/// the shared write and audit row (<see cref="UsuarioEscritura.DesbloquearAsync"/>).
+/// </summary>
+public interface ICuentaDesbloqueoRepository
+{
+    /// <summary>Usuarios (admins): any account but a superadmin one, which throws <see cref="SuperAdminProtegidoException"/> (L17).</summary>
+    Task<DesbloqueoResultado> DesbloquearUsuarioAsync(long objetivoSisuId, long actorSisuId, CancellationToken cancellationToken);
+
+    /// <summary>Superadministradores: another superadmin account only (T8b rule: the actor re-checked on the locked rows).</summary>
+    Task<CuentaSuperAdminResultado> DesbloquearSuperAdminAsync(long objetivoSisuId, long actorSisuId, CancellationToken cancellationToken);
+}
+
+public sealed class CuentaDesbloqueoRepository(IOracleConnectionFactory connectionFactory, ILogger<CuentaDesbloqueoRepository> logger) : ICuentaDesbloqueoRepository
+{
+    public CuentaDesbloqueoRepository(IOracleConnectionFactory connectionFactory)
+        : this(connectionFactory, NullLogger<CuentaDesbloqueoRepository>.Instance)
+    {
+    }
+
+    public async Task<DesbloqueoResultado> DesbloquearUsuarioAsync(long objetivoSisuId, long actorSisuId, CancellationToken cancellationToken)
+    {
+        using var connection = await OpenConnectionAsync(cancellationToken);
+        using var transaction = connection.BeginTransaction();
+        if (!await SuperAdminProteccion.ExigirPermisoSobreObjetivoAsync(connection, transaction, objetivoSisuId, cancellationToken))
+        {
+            return DesbloqueoResultado.UsuarioNoEncontrado;
+        }
+
+        if (!await UsuarioEscritura.DesbloquearAsync(connection, transaction, objetivoSisuId, actorSisuId, logger, cancellationToken))
+        {
+            return DesbloqueoResultado.NoBloqueado;
+        }
+
+        transaction.Commit();
+        return DesbloqueoResultado.Desbloqueado;
+    }
+
+    // Same lock order and checks as the password reset of another superadmin account (SuperAdminPerfilRepository).
+    public async Task<CuentaSuperAdminResultado> DesbloquearSuperAdminAsync(long objetivoSisuId, long actorSisuId, CancellationToken cancellationToken)
+    {
+        using var connection = await OpenConnectionAsync(cancellationToken);
+        using var transaction = connection.BeginTransaction();
+        var (rechazo, _, _) = await SuperAdminPerfilRepository.BloquearCuentaAsync(connection, transaction, objetivoSisuId, actorSisuId, cancellationToken);
+        if (rechazo is not null)
+        {
+            return rechazo.Value;
+        }
+
+        // S5: a superadmin account is unlocked by another superadmin.
+        if (objetivoSisuId == actorSisuId)
+        {
+            return CuentaSuperAdminResultado.MismaCuenta;
+        }
+
+        if (!await UsuarioEscritura.DesbloquearAsync(connection, transaction, objetivoSisuId, actorSisuId, logger, cancellationToken))
+        {
+            return CuentaSuperAdminResultado.SinCambio;
+        }
+
+        transaction.Commit();
+        return CuentaSuperAdminResultado.Aplicado;
+    }
+
+    private async Task<IDbConnection> OpenConnectionAsync(CancellationToken cancellationToken)
+    {
+        var connection = connectionFactory.CreateConnection();
+
+        try
+        {
+            if (connection is DbConnection dbConnection)
+            {
+                await dbConnection.OpenAsync(cancellationToken);
+            }
+            else
+            {
+                connection.Open();
+            }
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+
+        return connection;
+    }
+}

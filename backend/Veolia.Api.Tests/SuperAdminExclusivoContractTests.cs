@@ -87,6 +87,8 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
             "POST api/v1/auth/superadmin/activarDobleFactor",
             "POST api/v1/auth/superadmin/desactivar",
             "POST api/v1/auth/superadmin/desactivarDobleFactor",
+            // odd/tasks/politica-clave-parametrizable.md T2 (S5): unlock of another superadmin account.
+            "POST api/v1/auth/superadmin/desbloquear",
             "POST api/v1/auth/superadmin/otorgar",
             "POST api/v1/auth/superadmin/reactivar",
             "POST api/v1/auth/superadmin/restablecerClave",

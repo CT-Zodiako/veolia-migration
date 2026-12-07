@@ -38,6 +38,8 @@ public sealed class SuperAdminCuerpoTrasGuardiaTests(SuperAdminCuerpoTrasGuardia
         // odd/tasks/doble-factor-por-usuario.md T3 (S5).
         "/api/v1/auth/superadmin/activarDobleFactor",
         "/api/v1/auth/superadmin/desactivarDobleFactor",
+        // odd/tasks/politica-clave-parametrizable.md T2 (S5).
+        "/api/v1/auth/superadmin/desbloquear",
     ];
 
     // Broken JSON; valid JSON with the wrong types for every route's fields; a non-JSON content type.

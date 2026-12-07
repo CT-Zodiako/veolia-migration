@@ -93,7 +93,8 @@ public sealed class DobleFactorUsuarioSuperAdminTests(AuthApiSmokeFactory factor
              new UsuarioPerfil(44, "Ada", "Lovelace", "ada@veolia.com", true, false, DobleFactor: false)],
             usuarios);
         Assert.Equal(
-            "SELECT SISU_ID, SISU_NOMBRES, SISU_APELLIDOS, SISU_CORREO, SISU_ESTADO, SISU_SUPERADMIN, SISU_DOBLEFACTOR FROM AUGE_SISUSUARIO ORDER BY SISU_APELLIDOS, SISU_NOMBRES, SISU_ID",
+            // politica-clave-parametrizable T2 (S5): the lockout flag is listed too.
+            "SELECT SISU_ID, SISU_NOMBRES, SISU_APELLIDOS, SISU_CORREO, SISU_ESTADO, SISU_SUPERADMIN, SISU_DOBLEFACTOR, SISU_BLOQUEADO FROM AUGE_SISUSUARIO ORDER BY SISU_APELLIDOS, SISU_NOMBRES, SISU_ID",
             Assert.Single(db.Sqls));
     }
 

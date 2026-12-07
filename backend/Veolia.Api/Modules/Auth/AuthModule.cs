@@ -42,6 +42,8 @@ public static class AuthModule
         services.AddScoped<ILogAccesoRegistrador, LogAccesoRegistrador>();
         services.AddScoped<IAuditoriaRepository, AuditoriaRepository>();
         services.AddScoped<ISuperAdminPerfilRepository, SuperAdminPerfilRepository>();
+        // odd/tasks/politica-clave-parametrizable.md T2 (S5): manual unlock of accounts locked by failed passwords.
+        services.AddScoped<ICuentaDesbloqueoRepository, CuentaDesbloqueoRepository>();
         services.AddScoped<IPanelRepository, PanelRepository>();
         services.AddScoped<IRolesRepository, RolesRepository>();
         services.AddScoped<IApiKeysRepository, ApiKeysRepository>();

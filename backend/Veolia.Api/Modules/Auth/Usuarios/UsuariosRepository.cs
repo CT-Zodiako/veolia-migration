@@ -51,7 +51,7 @@ WHERE SISU_ID = :id
 FOR UPDATE";
 
     // RF-F5-6: the three dates are returned as is; NULL ("No disponible", D10) for users created before F5.
-    private const string UsuarioColumnas = @"
+    private const string UsuarioColumnasF5 = @"
     SISU_ID,
     SISU_NOMBRES AS SISU_NOMBRE,
     SISU_APELLIDOS AS SISU_APELLIDO,
@@ -60,6 +60,14 @@ FOR UPDATE";
     SISU_FECHA_CREACION,
     SISU_FECHA_MODIFICACION,
     SISU_FECHA_DESACTIVACION";
+
+    // odd/tasks/politica-clave-parametrizable.md T2 (S5): SISU_BLOQUEADO (1 = locked by failed passwords) for the
+    // "Bloqueado" badge and the unlock action; 0 before F9-T2-SISU_BLOQUEO.sql (ORA-00904, UsuarioColumnasSinBloqueo).
+    private const string UsuarioColumnas = UsuarioColumnasF5 + @",
+    SISU_BLOQUEADO";
+
+    private const string UsuarioColumnasSinBloqueo = UsuarioColumnasF5 + @",
+    0 AS SISU_BLOQUEADO";
 
     // T4b (L16): same response shape before the F5 scripts (ORA-00904), with the dates NULL.
     private const string UsuarioColumnasSinF5 = @"
@@ -70,7 +78,8 @@ FOR UPDATE";
     SISU_ESTADO,
     NULL AS SISU_FECHA_CREACION,
     NULL AS SISU_FECHA_MODIFICACION,
-    NULL AS SISU_FECHA_DESACTIVACION";
+    NULL AS SISU_FECHA_DESACTIVACION,
+    0 AS SISU_BLOQUEADO";
 
     // T4b (L17): rows the caller may not change (superadmins, for a caller who is not superadmin), so the
     // screen can hide the actions the server refuses anyway.
@@ -149,6 +158,7 @@ WHERE SISU_ID = :sisuId
     public Task<IReadOnlyList<object>> GetAllUsersAsync(bool marcarProtegidos, CancellationToken cancellationToken)
         => LeerUsuariosAsync(
             "SELECT" + UsuarioColumnas + (marcarProtegidos ? ProtegidoColumna : NoProtegidoColumna) + ListaOrden,
+            "SELECT" + UsuarioColumnasSinBloqueo + (marcarProtegidos ? ProtegidoColumna : NoProtegidoColumna) + ListaOrden,
             "SELECT" + UsuarioColumnasSinF5 + NoProtegidoColumna + ListaOrden,
             null, cancellationToken);
 
@@ -251,15 +261,35 @@ WHERE SISU_ID = :id";
     }
 
     public Task<IReadOnlyList<object>> GetUserByIdAsync(long id, CancellationToken cancellationToken)
-        => LeerUsuariosAsync("SELECT" + UsuarioColumnas + DetalleFiltro, "SELECT" + UsuarioColumnasSinF5 + DetalleFiltro, new { id }, cancellationToken);
+        => LeerUsuariosAsync("SELECT" + UsuarioColumnas + DetalleFiltro, "SELECT" + UsuarioColumnasSinBloqueo + DetalleFiltro,
+            "SELECT" + UsuarioColumnasSinF5 + DetalleFiltro, new { id }, cancellationToken);
 
-    /// <summary>T4b (L16): the users screen keeps working before the F5 scripts, without dates; warned once per process.</summary>
-    private async Task<IReadOnlyList<object>> LeerUsuariosAsync(string sql, string sqlSinF5, object? parameters, CancellationToken cancellationToken)
+    /// <summary>
+    /// T4b (L16): the users screen keeps working before the F5 scripts, without dates; politica-clave-parametrizable T2:
+    /// before F9-T2 only the lockout flag is missing (read as 0). The script that is missing is warned once per process.
+    /// </summary>
+    private async Task<IReadOnlyList<object>> LeerUsuariosAsync(string sql, string sqlSinBloqueo, string sqlSinF5, object? parameters, CancellationToken cancellationToken)
     {
         using var connection = await OpenConnectionAsync(cancellationToken);
         try
         {
             var rows = await connection.QueryAsync(new CommandDefinition(sql, parameters, cancellationToken: cancellationToken));
+            return rows.Select(ToDictionaryObject).ToList();
+        }
+        catch (OracleException ex) when (ex.Number == InvalidIdentifierOraCode)
+        {
+            // A missing column: read again without the F9-T2 flag, then without the F5 dates.
+        }
+
+        try
+        {
+            var rows = await connection.QueryAsync(new CommandDefinition(sqlSinBloqueo, parameters, cancellationToken: cancellationToken));
+            if (missingColumnsWarning.TryFire())
+            {
+                logger.LogWarning(
+                    "La columna de bloqueo por intentos de AUGE_SISUSUARIO no existe (ORA-00904): aplique el script Database/SeguridadAccesos/F9-T2-SISU_BLOQUEO.sql. Mientras tanto la lista y el detalle de usuarios no muestran cuentas bloqueadas. Este aviso se registra una sola vez por proceso.");
+            }
+
             return rows.Select(ToDictionaryObject).ToList();
         }
         catch (OracleException ex) when (ex.Number == InvalidIdentifierOraCode)

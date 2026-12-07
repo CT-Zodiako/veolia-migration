@@ -36,9 +36,11 @@ public enum CuentaSuperAdminResultado
 /// SIN_ENROLAR) and its activation date are filled by the controller from the second-factor store.
 /// odd/tasks/doble-factor-por-usuario.md T3 (S1, S5): <see cref="DobleFactor"/> is AUGE_SISUSUARIO.SISU_DOBLEFACTOR = 1, i.e.
 /// whether the login asks this user for the second factor (decided by the superadmin).
+/// odd/tasks/politica-clave-parametrizable.md T2 (S5): <see cref="Bloqueado"/> is SISU_BLOQUEADO = 1 (locked by failed
+/// passwords; false before F9-T2-SISU_BLOQUEO.sql).
 /// </summary>
 public sealed record UsuarioPerfil(long SisuId, string Nombre, string Apellido, string Correo, bool Activo, bool SuperAdmin,
-    string? SegundoFactor = null, DateTime? SegundoFactorActivoDesde = null, bool DobleFactor = false);
+    string? SegundoFactor = null, DateTime? SegundoFactorActivoDesde = null, bool DobleFactor = false, bool Bloqueado = false);
 
 /// <summary>
 /// odd/tasks/doble-factor-por-usuario.md T3: outcome of turning a user's second factor on or off (Aplicado, SinCambio,
@@ -107,6 +109,11 @@ public static class SuperAdminMensajes
     public const string DobleFactorYaActivo = "El usuario ya tenía el doble factor activado";
     public const string DobleFactorYaInactivo = "El usuario ya tenía el doble factor desactivado";
     public const string DobleFactorPropio = "No puede cambiar su propio doble factor: pídaselo a otro superadministrador.";
+
+    // odd/tasks/politica-clave-parametrizable.md T2 (S5): a superadmin account locked by failed passwords.
+    public const string Desbloqueado = "Superadministrador desbloqueado: ya puede ingresar con su contraseña.";
+    public const string NoBloqueado = "El superadministrador no estaba bloqueado";
+    public const string DesbloqueoPropio = "No puede desbloquear su propia cuenta: pídaselo a otro superadministrador.";
 }
 
 /// <summary>
