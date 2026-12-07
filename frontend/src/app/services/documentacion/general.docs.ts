@@ -214,7 +214,7 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
     ],
     notas: [
       'Los tres campos son obligatorios, y la nueva contraseña y su confirmación tienen que ser iguales.',
-      'La nueva contraseña tiene que cumplir la política de seguridad vigente (por defecto, al menos 10 caracteres, un número y un carácter especial); mientras escribís ves qué requisito falta. Ver "Crear una contraseña segura".',
+      'La nueva contraseña tiene que cumplir la política de seguridad vigente (por defecto, al menos 15 caracteres, 3 números y 3 caracteres especiales; un superadministrador puede cambiar estas cantidades); mientras escribís ves qué requisito falta y cuántos caracteres de cada tipo pide. Ver "Crear una contraseña segura".',
       'Si la contraseña actual no es correcta, vas a ver "Clave Actual Erronea" y tenés que escribirla de nuevo.'
     ]
   },
