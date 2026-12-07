@@ -68,6 +68,16 @@ describe('política de contraseñas (reglas compartidas con el servidor)', () =>
     expect(incumplimientosClave(a(10) + '1' + caracter, pol(10, 1, 1)).length === 0).toBe(especial);
   });
 
+  // T1b: digits and specials are counted per code point, like the server (Rune): an emoji is 1 special, a
+  // supplementary digit (U+1D7D8) is 1 digit, and a lone surrogate is 1 special.
+  it.each([
+    ['😀', 0, 1, true], ['😀', 0, 2, false], ['😀😀', 0, 2, true], ['😀😀', 0, 3, false],
+    ['\u{1D7D8}', 1, 0, true], ['\u{1D7D8}', 0, 1, false], ['\u{1D7D8}#', 1, 1, true],
+    ['\uD83D', 0, 1, true], ['\uD83D', 0, 2, false]
+  ])('counts "%s" per code point (numbers %i, specials %i): complies %s', (sufijo, numeros, especiales, cumple) => {
+    expect(incumplimientosClave(a(10) + sufijo, pol(10, numeros as number, especiales as number)).length === 0).toBe(cumple);
+  });
+
   it('builds the same Spanish message as the server, listing unmet rules in order with the counts', () => {
     expect(mensajeRechazoClave('Abcdefghij12!!', DEFECTO)).toBe(`${PREFIJO}${LONGITUD_15}; ${NUMEROS_3}; ${ESPECIALES_3}.`);
     expect(mensajeRechazoClave(a(12) + '123', DEFECTO)).toBe(`${PREFIJO}${ESPECIALES_3}.`);

@@ -25,6 +25,7 @@ namespace Veolia.Api.Tests;
 public sealed class PoliticaClaveRepositoryTests
 {
     private const string SelectSql = "SELECT POCL_LONGMIN, POCL_MINNUMEROS, POCL_MINESPECIALES, POCL_INTENTOS FROM AUGE_POLITICACLAVE WHERE POCL_ID = 1";
+    private const string SelectLongitudSql = "SELECT POCL_LONGMIN FROM AUGE_POLITICACLAVE WHERE POCL_ID = 1";
 
     [Fact]
     public async Task Get_ReadsTheSingleRow()
@@ -58,6 +59,41 @@ public sealed class PoliticaClaveRepositoryTests
         Assert.Equal(10, (await Repository(new PoliticaRecConnection { Result = Row(15, 3, 3, 11) }).GetAsync(default)).IntentosBloqueo);
     }
 
+    // T1b (S7): a stored row whose counts exceed the length (no CK_POCL_CANTIDADES yet) is reduced on read so the
+    // policy is always satisfiable: digits capped at the length, then specials at what is left; a warning is logged.
+    [Theory]
+    [InlineData(10, 8, 5, 10, 8, 2)]
+    [InlineData(10, 12, 4, 10, 10, 0)]
+    [InlineData(6, 9, 3, 10, 9, 1)]
+    [InlineData(80, 70, 70, 72, 70, 2)]
+    public async Task Get_StoredCountsAboveTheLength_AreReducedDeterministically_AndLogged(
+        int longitud, int numeros, int especiales, int longitudLeida, int numerosLeidos, int especialesLeidos)
+    {
+        var logger = new ListLogger();
+        var repository = new PoliticaClaveRepository(new RecFactory(new PoliticaRecConnection { Result = Row(longitud, numeros, especiales, 3) }), logger, new OnceWarningLatch());
+
+        var politica = await repository.GetAsync(default);
+
+        Assert.Equal(new PoliticaClave(longitudLeida, numerosLeidos, especialesLeidos, 3), politica);
+        Assert.True(politica.MinimoNumeros + politica.MinimoEspeciales <= politica.LongitudMinima);
+        var warning = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.Equal(
+            $"La política guardada en AUGE_POLITICACLAVE exige {numeros} números y {especiales} caracteres especiales con longitud mínima {longitud}: la suma supera la longitud. Se aplican {numerosLeidos} números y {especialesLeidos} caracteres especiales con longitud mínima {longitudLeida}; corríjala en el Módulo de Seguridad.",
+            warning.Message);
+    }
+
+    // T1b: a compliant stored row is read as is, without any warning.
+    [Fact]
+    public async Task Get_StoredCountsWithinTheLength_LogNothing()
+    {
+        var logger = new ListLogger();
+        var repository = new PoliticaClaveRepository(new RecFactory(new PoliticaRecConnection { Result = Row(10, 5, 5, 3) }), logger, new OnceWarningLatch());
+
+        Assert.Equal(new PoliticaClave(10, 5, 5, 3), await repository.GetAsync(default));
+        Assert.Empty(logger.Entries);
+    }
+
     [Fact]
     public async Task Get_Ora942TableMissing_ReturnsTheDefaults_AndLogsWarning()
     {
@@ -75,7 +111,44 @@ public sealed class PoliticaClaveRepositoryTests
         Assert.Contains("15 caracteres, 3 números, 3 caracteres especiales y 3 intentos", warning.Message);
     }
 
-    // F9 not applied yet: the API reads the new columns, Oracle answers ORA-00904, and the defaults apply (logged once).
+    // T1b: F9 not applied yet, the query answers ORA-00904: POCL_LONGMIN (F2) is read alone and the stored length is
+    // kept when stricter than the default 15 (never lowered), with the default counts and attempts; warned once.
+    [Theory]
+    [InlineData(20, 20)]
+    [InlineData(72, 72)]
+    [InlineData(15, 15)]
+    [InlineData(12, 15)]
+    [InlineData(10, 15)]
+    public async Task Get_Ora904FromTheQuery_ReadsTheStoredLengthAlone_AndNeverLowersIt(int guardada, int aplicada)
+    {
+        var logger = new ListLogger();
+        var latch = new OnceWarningLatch();
+        PoliticaRecConnection Db() => new() { Result = LongitudRow(guardada), FailWith = sql => sql == SelectSql ? SuperAdminRepositoryFailClosedTests.MakeOra(904) : null };
+        var db = Db();
+
+        var politica = await new PoliticaClaveRepository(new RecFactory(db), logger, latch).GetAsync(default);
+
+        Assert.Equal(new PoliticaClave(aplicada, 3, 3, 3), politica);
+        Assert.Equal(new[] { SelectSql, SelectLongitudSql }, db.Commands.Select(c => c.Sql).ToArray());
+        Assert.Equal(politica, await new PoliticaClaveRepository(new RecFactory(Db()), logger, latch).GetAsync(default));
+        var warning = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.Contains("ORA-00904", warning.Message);
+        Assert.Contains("F9-T1-POLITICACLAVE_CANTIDADES.sql", warning.Message);
+        Assert.Contains("15 caracteres, 3 números, 3 caracteres especiales y 3 intentos", warning.Message);
+        Assert.Contains("la longitud mínima guardada si es mayor", warning.Message);
+    }
+
+    // T1b: ORA-00904 and no row yet: the defaults.
+    [Fact]
+    public async Task Get_Ora904FromTheQuery_NoRow_ReturnsTheDefaults()
+    {
+        var db = new PoliticaRecConnection { FailWith = sql => sql == SelectSql ? SuperAdminRepositoryFailClosedTests.MakeOra(904) : null };
+
+        Assert.Equal(PoliticaClave.PorDefecto, await new PoliticaClaveRepository(new RecFactory(db), new ListLogger(), new OnceWarningLatch()).GetAsync(default));
+    }
+
+    // ORA-00904 before any row can be read (e.g. on open): the defaults apply (logged once).
     [Fact]
     public async Task Get_Ora904ColumnsMissing_ReturnsTheDefaults_AndLogsWarningOnce()
     {
@@ -163,12 +236,15 @@ public sealed class PoliticaClaveRepositoryTests
         Assert.Equal(6, db.Commands.Count);
         Assert.Equal(SelectSql + " FOR UPDATE", db.Commands[0].Sql);
         Assert.Equal(
-            "UPDATE AUGE_POLITICACLAVE SET POCL_LONGMIN = :longitudMinima, POCL_MINNUMEROS = :minimoNumeros, POCL_MINESPECIALES = :minimoEspeciales, POCL_INTENTOS = :intentosBloqueo, POCL_SISU_MOD = :sisuId, POCL_FECHA_MOD = SYSDATE WHERE POCL_ID = 1",
+            "UPDATE AUGE_POLITICACLAVE SET POCL_LONGMIN = :longitudMinima, POCL_MINNUMEROS = :minimoNumeros, POCL_MINESPECIALES = :minimoEspeciales, POCL_INTENTOS = :intentosBloqueo, POCL_NUMEROS = :exigirNumeros, POCL_ESPECIAL = :exigirEspecial, POCL_SISU_MOD = :sisuId, POCL_FECHA_MOD = SYSDATE WHERE POCL_ID = 1",
             db.Commands[1].Sql);
         Assert.Equal(16, Convert.ToInt32(db.Commands[1].Binds["longitudMinima"]));
         Assert.Equal(0, Convert.ToInt32(db.Commands[1].Binds["minimoNumeros"]));
         Assert.Equal(4, Convert.ToInt32(db.Commands[1].Binds["minimoEspeciales"]));
         Assert.Equal(5, Convert.ToInt32(db.Commands[1].Binds["intentosBloqueo"]));
+        // T1b: the F2 switches follow the counts (1 when above 0) so a rolled-back API enforces what the admin set.
+        Assert.Equal(0, Convert.ToInt32(db.Commands[1].Binds["exigirNumeros"]));
+        Assert.Equal(1, Convert.ToInt32(db.Commands[1].Binds["exigirEspecial"]));
         Assert.Equal(101L, Convert.ToInt64(db.Commands[1].Binds["sisuId"]));
         // S8 / RF-F2-9 / RF-F5-9: one audit row per changed field (previous and new value), same transaction.
         Assert.Equal(
@@ -222,12 +298,14 @@ public sealed class PoliticaClaveRepositoryTests
 
         Assert.Equal(PoliticaClave.PorDefecto, cambio.Anterior);
         Assert.Equal(
-            "INSERT INTO AUGE_POLITICACLAVE (POCL_ID, POCL_LONGMIN, POCL_MINNUMEROS, POCL_MINESPECIALES, POCL_INTENTOS, POCL_SISU_MOD, POCL_FECHA_MOD) VALUES (1, :longitudMinima, :minimoNumeros, :minimoEspeciales, :intentosBloqueo, :sisuId, SYSDATE)",
+            "INSERT INTO AUGE_POLITICACLAVE (POCL_ID, POCL_LONGMIN, POCL_MINNUMEROS, POCL_MINESPECIALES, POCL_INTENTOS, POCL_NUMEROS, POCL_ESPECIAL, POCL_SISU_MOD, POCL_FECHA_MOD) VALUES (1, :longitudMinima, :minimoNumeros, :minimoEspeciales, :intentosBloqueo, :exigirNumeros, :exigirEspecial, :sisuId, SYSDATE)",
             db.Commands[1].Sql);
         Assert.Equal(12, Convert.ToInt32(db.Commands[1].Binds["longitudMinima"]));
         Assert.Equal(1, Convert.ToInt32(db.Commands[1].Binds["minimoNumeros"]));
         Assert.Equal(0, Convert.ToInt32(db.Commands[1].Binds["minimoEspeciales"]));
         Assert.Equal(4, Convert.ToInt32(db.Commands[1].Binds["intentosBloqueo"]));
+        Assert.Equal(1, Convert.ToInt32(db.Commands[1].Binds["exigirNumeros"]));
+        Assert.Equal(0, Convert.ToInt32(db.Commands[1].Binds["exigirEspecial"]));
         Assert.Equal(["begin", "commit"], db.TransactionEvents);
     }
 
@@ -310,6 +388,14 @@ public sealed class PoliticaClaveRepositoryTests
         return table;
     }
 
+    private static DataTable LongitudRow(decimal longitud)
+    {
+        var table = new DataTable();
+        table.Columns.Add("POCL_LONGMIN", typeof(decimal));
+        table.Rows.Add(longitud);
+        return table;
+    }
+
     private sealed class ListLogger : ILogger<PoliticaClaveRepository>
     {
         public ConcurrentQueue<(LogLevel Level, string Message)> Entries { get; } = new();
@@ -342,7 +428,7 @@ public sealed class PoliticaClaveRepositoryTests
         internal DataTable Result { get; set; } = new();
         /// <summary>Per-query results, consumed in order before falling back to <see cref="Result"/>.</summary>
         internal Queue<DataTable> Results { get; } = new();
-        /// <summary>Exception to throw (after recording) for a non-query whose collapsed SQL matches.</summary>
+        /// <summary>Exception to throw (after recording) for a command whose collapsed SQL matches.</summary>
         internal Func<string, Exception?>? FailWith { get; set; }
         internal Exception? OpenError { get; init; }
 
@@ -449,6 +535,11 @@ public sealed class PoliticaClaveRepositoryTests
         protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
         {
             owner.Record(this);
+            if (owner.FailWith?.Invoke(owner.Commands[^1].Sql) is { } error)
+            {
+                throw error;
+            }
+
             return (owner.Results.Count > 0 ? owner.Results.Dequeue() : owner.Result).CreateDataReader();
         }
     }

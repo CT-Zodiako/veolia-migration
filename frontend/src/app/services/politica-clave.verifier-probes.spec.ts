@@ -30,6 +30,12 @@ describe('F2 verifier probes', () => {
     expect(mensajeRechazoClave('a'.repeat(10) + c, pol(10, 0, 1)) === null).toBe(especial);
   });
 
+  // T1b: one emoji (surrogate pair) is one special code point, like the backend P3b probe.
+  it('emoji counts as one special', () => {
+    expect(mensajeRechazoClave('a'.repeat(10) + '😀', pol(10, 0, 2))).not.toBeNull();
+    expect(mensajeRechazoClave('a'.repeat(10) + '😀😀', pol(10, 0, 2))).toBeNull();
+  });
+
   function screen(obtenerAdmin: () => unknown = () => of({ ...POLITICA_CLAVE_POR_DEFECTO })) {
     const svc = { obtenerAdmin: vi.fn(obtenerAdmin), guardar: vi.fn(() => of({ message: 'Política de contraseñas actualizada', politica: pol(12, 0, 2) })) };
     TestBed.configureTestingModule({ imports: [ModuloSeguridadComponent], providers: [{ provide: PoliticaClaveService, useValue: svc }] });

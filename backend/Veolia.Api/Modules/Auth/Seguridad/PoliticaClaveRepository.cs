@@ -12,7 +12,8 @@ namespace Veolia.Api.Modules.Auth.Seguridad;
 /// Reads and writes the single-row F2 policy table created by
 /// Database/SeguridadAccesos/F2-T2-POLITICACLAVE.sql (POCL_ID = 1), with the counts and lockout attempts columns
 /// added by F9-T1-POLITICACLAVE_CANTIDADES.sql (odd/tasks/politica-clave-parametrizable.md T1). The F2 yes/no
-/// switch columns are no longer read or written (kept in the table for the previous API).
+/// switch columns are no longer read, but every save keeps them in sync with the counts (1 when above 0, T1b) so a
+/// rolled-back API enforces what the administrator set.
 /// </summary>
 public class PoliticaClaveRepository(IOracleConnectionFactory connectionFactory, ILogger<PoliticaClaveRepository> logger, OnceWarningLatch missingTableWarning) : IPoliticaClaveRepository
 {
@@ -37,19 +38,27 @@ SELECT POCL_LONGMIN, POCL_MINNUMEROS, POCL_MINESPECIALES, POCL_INTENTOS
 FROM AUGE_POLITICACLAVE
 WHERE POCL_ID = 1";
 
+    // T1b: F2 column only, read when the F9 columns are missing (ORA-00904) so a stricter stored length is kept.
+    private const string SelectLongitudSql = @"
+SELECT POCL_LONGMIN
+FROM AUGE_POLITICACLAVE
+WHERE POCL_ID = 1";
+
     private const string UpdateSql = @"
 UPDATE AUGE_POLITICACLAVE
 SET POCL_LONGMIN = :longitudMinima,
     POCL_MINNUMEROS = :minimoNumeros,
     POCL_MINESPECIALES = :minimoEspeciales,
     POCL_INTENTOS = :intentosBloqueo,
+    POCL_NUMEROS = :exigirNumeros,
+    POCL_ESPECIAL = :exigirEspecial,
     POCL_SISU_MOD = :sisuId,
     POCL_FECHA_MOD = SYSDATE
 WHERE POCL_ID = 1";
 
     private const string InsertSql = @"
-INSERT INTO AUGE_POLITICACLAVE (POCL_ID, POCL_LONGMIN, POCL_MINNUMEROS, POCL_MINESPECIALES, POCL_INTENTOS, POCL_SISU_MOD, POCL_FECHA_MOD)
-VALUES (1, :longitudMinima, :minimoNumeros, :minimoEspeciales, :intentosBloqueo, :sisuId, SYSDATE)";
+INSERT INTO AUGE_POLITICACLAVE (POCL_ID, POCL_LONGMIN, POCL_MINNUMEROS, POCL_MINESPECIALES, POCL_INTENTOS, POCL_NUMEROS, POCL_ESPECIAL, POCL_SISU_MOD, POCL_FECHA_MOD)
+VALUES (1, :longitudMinima, :minimoNumeros, :minimoEspeciales, :intentosBloqueo, :exigirNumeros, :exigirEspecial, :sisuId, SYSDATE)";
 
     private const string DefaultsDescription = "15 caracteres, 3 números, 3 caracteres especiales y 3 intentos";
 
@@ -58,23 +67,47 @@ VALUES (1, :longitudMinima, :minimoNumeros, :minimoEspeciales, :intentosBloqueo,
         try
         {
             using var connection = await OpenConnectionAsync(cancellationToken);
-            var row = await connection.QueryFirstOrDefaultAsync(
-                new CommandDefinition(SelectSql, cancellationToken: cancellationToken));
-            return row is null ? PoliticaClave.PorDefecto : ToPolitica(row);
+            try
+            {
+                var row = await connection.QueryFirstOrDefaultAsync(
+                    new CommandDefinition(SelectSql, cancellationToken: cancellationToken));
+                return row is null ? PoliticaClave.PorDefecto : ToPolitica(row);
+            }
+            catch (OracleException ex) when (ex.Number == InvalidIdentifierOraCode)
+            {
+                // T1b: only the F9 columns are missing; the F2 length is still read so a stricter one is never lowered.
+                AdvertirFaltante(ex.Number);
+                var row = await connection.QueryFirstOrDefaultAsync(
+                    new CommandDefinition(SelectLongitudSql, cancellationToken: cancellationToken));
+                return row is null ? PoliticaClave.PorDefecto : PorDefectoConLongitud(row);
+            }
         }
         catch (OracleException ex) when (ex.Number is TableOrViewDoesNotExistOraCode or InvalidIdentifierOraCode)
         {
             // The defaults keep new passwords protected until the scripts are applied.
-            // Logged once per process (L9 R4-003): the condition persists until the script is applied.
-            if (missingTableWarning.TryFire())
-            {
-                logger.LogWarning(ex.Number == TableOrViewDoesNotExistOraCode
-                    ? $"La tabla AUGE_POLITICACLAVE no existe (ORA-00942): aplique los scripts Database/SeguridadAccesos/F2-T2-POLITICACLAVE.sql y F9-T1-POLITICACLAVE_CANTIDADES.sql. Mientras tanto se aplica la política por defecto ({DefaultsDescription}). Este aviso se registra una sola vez por proceso."
-                    : $"Faltan las columnas de cantidades e intentos de AUGE_POLITICACLAVE (ORA-00904): aplique el script Database/SeguridadAccesos/F9-T1-POLITICACLAVE_CANTIDADES.sql. Mientras tanto se aplica la política por defecto ({DefaultsDescription}). Este aviso se registra una sola vez por proceso.");
-            }
-
+            AdvertirFaltante(ex.Number);
             return PoliticaClave.PorDefecto;
         }
+    }
+
+    // Logged once per process (L9 R4-003): the condition persists until the script is applied.
+    private void AdvertirFaltante(int oraNumber)
+    {
+        if (missingTableWarning.TryFire())
+        {
+            logger.LogWarning(oraNumber == TableOrViewDoesNotExistOraCode
+                ? $"La tabla AUGE_POLITICACLAVE no existe (ORA-00942): aplique los scripts Database/SeguridadAccesos/F2-T2-POLITICACLAVE.sql y F9-T1-POLITICACLAVE_CANTIDADES.sql. Mientras tanto se aplica la política por defecto ({DefaultsDescription}). Este aviso se registra una sola vez por proceso."
+                : $"Faltan las columnas de cantidades e intentos de AUGE_POLITICACLAVE (ORA-00904): aplique el script Database/SeguridadAccesos/F9-T1-POLITICACLAVE_CANTIDADES.sql. Mientras tanto se aplica la política por defecto ({DefaultsDescription}), con la longitud mínima guardada si es mayor. Este aviso se registra una sola vez por proceso.");
+        }
+    }
+
+    private static PoliticaClave PorDefectoConLongitud(dynamic row)
+    {
+        var guardada = Convert.ToInt32(((IDictionary<string, object?>)row)["POCL_LONGMIN"]);
+        return PoliticaClave.PorDefecto with
+        {
+            LongitudMinima = Math.Clamp(Math.Max(guardada, PoliticaClave.PorDefecto.LongitudMinima), PoliticaClave.LongitudMinimaPiso, PoliticaClave.LongitudMinimaTecho)
+        };
     }
 
     public async Task<PoliticaClaveCambio> UpdateAsync(PoliticaClave nueva, long sisuId, CancellationToken cancellationToken)
@@ -88,6 +121,9 @@ VALUES (1, :longitudMinima, :minimoNumeros, :minimoEspeciales, :intentosBloqueo,
             minimoNumeros = nueva.MinimoNumeros,
             minimoEspeciales = nueva.MinimoEspeciales,
             intentosBloqueo = nueva.IntentosBloqueo,
+            // T1b: F2 switches in sync with the counts, for the previous API after a rollback.
+            exigirNumeros = nueva.MinimoNumeros > 0 ? 1 : 0,
+            exigirEspecial = nueva.MinimoEspeciales > 0 ? 1 : 0,
             sisuId
         };
 
@@ -132,7 +168,7 @@ VALUES (1, :longitudMinima, :minimoNumeros, :minimoEspeciales, :intentosBloqueo,
     }
 
     /// <summary>Locks the row (or finds it missing), then updates or inserts it; returns the previous values.</summary>
-    private static async Task<PoliticaClave> WriteAsync(IDbConnection connection, IDbTransaction transaction, object parameters, CancellationToken cancellationToken)
+    private async Task<PoliticaClave> WriteAsync(IDbConnection connection, IDbTransaction transaction, object parameters, CancellationToken cancellationToken)
     {
         var row = await connection.QueryFirstOrDefaultAsync(
             new CommandDefinition(SelectSql + "\nFOR UPDATE", transaction: transaction, cancellationToken: cancellationToken));
@@ -144,13 +180,29 @@ VALUES (1, :longitudMinima, :minimoNumeros, :minimoEspeciales, :intentosBloqueo,
     }
 
     // Defensive: the CHECK constraints keep the S7 limits, but a stored value outside them never weakens the policy.
-    private static PoliticaClave ToPolitica(dynamic row)
+    // T1b (S7): digits + specials never exceed the length, so the policy is always satisfiable: digits are capped at
+    // the length, then specials at what is left (same rule as the generator), with a warning.
+    private PoliticaClave ToPolitica(dynamic row)
     {
         var values = (IDictionary<string, object?>)row;
+        var longitudGuardada = Convert.ToInt32(values["POCL_LONGMIN"]);
+        var numerosGuardados = Convert.ToInt32(values["POCL_MINNUMEROS"]);
+        var especialesGuardados = Convert.ToInt32(values["POCL_MINESPECIALES"]);
+
+        var longitud = Math.Clamp(longitudGuardada, PoliticaClave.LongitudMinimaPiso, PoliticaClave.LongitudMinimaTecho);
+        var numeros = Math.Clamp(numerosGuardados, 0, longitud);
+        var especiales = Math.Clamp(especialesGuardados, 0, longitud - numeros);
+        if ((long)Math.Max(0, numerosGuardados) + Math.Max(0, especialesGuardados) > longitud)
+        {
+            logger.LogWarning(
+                "La política guardada en AUGE_POLITICACLAVE exige {NumerosGuardados} números y {EspecialesGuardados} caracteres especiales con longitud mínima {LongitudGuardada}: la suma supera la longitud. Se aplican {Numeros} números y {Especiales} caracteres especiales con longitud mínima {Longitud}; corríjala en el Módulo de Seguridad.",
+                numerosGuardados, especialesGuardados, longitudGuardada, numeros, especiales, longitud);
+        }
+
         return new PoliticaClave(
-            Math.Clamp(Convert.ToInt32(values["POCL_LONGMIN"]), PoliticaClave.LongitudMinimaPiso, PoliticaClave.LongitudMinimaTecho),
-            MinimoNumeros: Math.Max(0, Convert.ToInt32(values["POCL_MINNUMEROS"])),
-            MinimoEspeciales: Math.Max(0, Convert.ToInt32(values["POCL_MINESPECIALES"])),
+            longitud,
+            MinimoNumeros: numeros,
+            MinimoEspeciales: especiales,
             IntentosBloqueo: Math.Clamp(Convert.ToInt32(values["POCL_INTENTOS"]), PoliticaClave.IntentosBloqueoMinimo, PoliticaClave.IntentosBloqueoMaximo));
     }
 

@@ -19,10 +19,11 @@
 -- especiales <= longitud minima). CK_POCL_LONGMIN (10 a 72) ya existe
 -- desde F2.
 --
--- Migracion de la fila existente, una sola vez: longitud 15, 3
--- numeros, 3 especiales y 3 intentos. Las columnas nuevas son NOT NULL
--- con DEFAULT 3, asi que Oracle completa la fila existente con 3; el
--- UPDATE pone POCL_LONGMIN = 15. POCL_INTENTOS se agrega al final y
+-- Migracion de la fila existente, una sola vez: longitud 15 (si ya era
+-- mayor, la conserva: GREATEST), 3 numeros, 3 especiales y 3 intentos.
+-- Las columnas nuevas son NOT NULL con DEFAULT 3, asi que Oracle
+-- completa la fila existente con 3; el UPDATE pone POCL_LONGMIN =
+-- GREATEST(POCL_LONGMIN, 15). POCL_INTENTOS se agrega al final y
 -- marca que la migracion ya se hizo: el UPDATE solo corre si
 -- POCL_INTENTOS no existia al empezar, asi que repetir el script nunca
 -- pisa una politica que un superadministrador cambio despues. Si el
@@ -30,12 +31,15 @@
 -- ejecucion vuelve a migrar la fila.
 --
 -- POCL_NUMEROS y POCL_ESPECIAL (interruptores si/no de F2) se
--- conservan, no se borran: la API nueva ya no los lee ni los escribe,
--- pero la API anterior si. Asi la API anterior sigue funcionando
--- mientras se despliega la nueva y despues de un rollback de la API.
--- La migracion los pone en 1, coherentes con 3 numeros y 3
--- especiales. Se pueden borrar mas adelante, cuando ya no haga falta
--- volver a la API anterior.
+-- conservan, no se borran: la API nueva no los lee, pero la API
+-- anterior si. Asi la API anterior sigue funcionando mientras se
+-- despliega la nueva y despues de un rollback de la API. La migracion
+-- los pone en 1, coherentes con 3 numeros y 3 especiales, y la API
+-- nueva los mantiene sincronizados al guardar la politica (1 si el
+-- minimo de numeros o de especiales es mayor que 0, 0 si es 0), asi
+-- que despues de un rollback la API anterior exige lo que configuro
+-- el superadministrador. Se pueden borrar mas adelante, cuando ya no
+-- haga falta volver a la API anterior.
 --
 -- No cambia permisos ni sinonimos: los permisos SELECT, INSERT y
 -- UPDATE de TARIFICADOR sobre la tabla (F2) cubren las columnas
@@ -107,8 +111,9 @@ BEGIN
 
     -- Migracion de la fila existente (una sola vez, ver encabezado).
     IF v_migrado = 0 THEN
-        EXECUTE IMMEDIATE 'UPDATE VEOLIA_SEG.AUGE_POLITICACLAVE SET POCL_LONGMIN = 15, POCL_MINNUMEROS = 3, POCL_MINESPECIALES = 3, POCL_NUMEROS = 1, POCL_ESPECIAL = 1 WHERE POCL_ID = 1';
-        DBMS_OUTPUT.PUT_LINE('Fila de la politica migrada a 15 / 3 / 3: ' || SQL%ROWCOUNT || ' fila(s).');
+        -- Mismo UPDATE protegido que la version DBeaver (NOT EXISTS sobre POCL_INTENTOS).
+        EXECUTE IMMEDIATE q'[UPDATE VEOLIA_SEG.AUGE_POLITICACLAVE SET POCL_LONGMIN = GREATEST(POCL_LONGMIN, 15), POCL_MINNUMEROS = 3, POCL_MINESPECIALES = 3, POCL_NUMEROS = 1, POCL_ESPECIAL = 1 WHERE POCL_ID = 1 AND NOT EXISTS (SELECT 1 FROM ALL_TAB_COLUMNS WHERE OWNER = 'VEOLIA_SEG' AND TABLE_NAME = 'AUGE_POLITICACLAVE' AND COLUMN_NAME = 'POCL_INTENTOS')]';
+        DBMS_OUTPUT.PUT_LINE('Fila de la politica migrada a 15 (o la longitud mayor que ya tenia) / 3 / 3: ' || SQL%ROWCOUNT || ' fila(s).');
         COMMIT;
     ELSE
         DBMS_OUTPUT.PUT_LINE('La fila ya estaba migrada (POCL_INTENTOS existia); no se modifico.');
@@ -163,8 +168,8 @@ BEGIN
     EXECUTE IMMEDIATE q'[COMMENT ON COLUMN VEOLIA_SEG.AUGE_POLITICACLAVE.POCL_MINNUMEROS IS 'Minimo de numeros de una contrasena nueva; por defecto 3, 0 = no exige.']';
     EXECUTE IMMEDIATE q'[COMMENT ON COLUMN VEOLIA_SEG.AUGE_POLITICACLAVE.POCL_MINESPECIALES IS 'Minimo de caracteres que no son letra ni numero (D3); por defecto 3, 0 = no exige.']';
     EXECUTE IMMEDIATE q'[COMMENT ON COLUMN VEOLIA_SEG.AUGE_POLITICACLAVE.POCL_INTENTOS IS 'Intentos fallidos de contrasena antes de bloquear la cuenta: 1 a 10, por defecto 3.']';
-    EXECUTE IMMEDIATE q'[COMMENT ON COLUMN VEOLIA_SEG.AUGE_POLITICACLAVE.POCL_NUMEROS IS 'F2, en desuso desde F9 (ver POCL_MINNUMEROS): solo lo lee la API anterior.']';
-    EXECUTE IMMEDIATE q'[COMMENT ON COLUMN VEOLIA_SEG.AUGE_POLITICACLAVE.POCL_ESPECIAL IS 'F2, en desuso desde F9 (ver POCL_MINESPECIALES): solo lo lee la API anterior.']';
+    EXECUTE IMMEDIATE q'[COMMENT ON COLUMN VEOLIA_SEG.AUGE_POLITICACLAVE.POCL_NUMEROS IS 'F2: lo lee la API anterior; la API nueva lo mantiene sincronizado al guardar (1 si POCL_MINNUMEROS > 0).']';
+    EXECUTE IMMEDIATE q'[COMMENT ON COLUMN VEOLIA_SEG.AUGE_POLITICACLAVE.POCL_ESPECIAL IS 'F2: lo lee la API anterior; la API nueva lo mantiene sincronizado al guardar (1 si POCL_MINESPECIALES > 0).']';
 END;
 /
 
@@ -184,15 +189,18 @@ ORDER BY CONSTRAINT_NAME;
 
 -- Verificacion 3: una fila; despues de la primera ejecucion
 -- 1 | 15 | 3 | 3 | 3 | 1 | 1 (longitud, numeros, especiales, intentos y
--- los interruptores de F2).
+-- los interruptores de F2; la longitud queda mayor si ya lo era).
 SELECT POCL_ID, POCL_LONGMIN, POCL_MINNUMEROS, POCL_MINESPECIALES, POCL_INTENTOS, POCL_NUMEROS, POCL_ESPECIAL, POCL_SISU_MOD, POCL_FECHA_MOD
 FROM VEOLIA_SEG.AUGE_POLITICACLAVE;
 
 -- Reversion (solo si se requiere deshacer el despliegue): revertir
 -- primero la API (y el frontend) de esta funcionalidad; sin las
 -- columnas, la API nueva aplica la politica por defecto y no puede
--- guardar cambios (ORA-00904). La fila conserva la longitud 15 y los
--- interruptores en 1; la API anterior los sigue usando.
+-- guardar cambios (ORA-00904). La fila conserva la longitud y los
+-- interruptores POCL_NUMEROS y POCL_ESPECIAL; como la API nueva los
+-- mantiene sincronizados al guardar (1 si el minimo es mayor que 0),
+-- la API anterior exige un numero y un especial segun lo que
+-- configuro el superadministrador.
 -- ALTER TABLE VEOLIA_SEG.AUGE_POLITICACLAVE DROP CONSTRAINT CK_POCL_CANTIDADES;
 -- ALTER TABLE VEOLIA_SEG.AUGE_POLITICACLAVE DROP CONSTRAINT CK_POCL_INTENTOS;
 -- ALTER TABLE VEOLIA_SEG.AUGE_POLITICACLAVE DROP CONSTRAINT CK_POCL_MINESPECIALES;

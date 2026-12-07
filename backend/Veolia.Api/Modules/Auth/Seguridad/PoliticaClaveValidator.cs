@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Veolia.Api.Modules.Auth.Seguridad;
 
 /// <summary>
@@ -5,7 +7,8 @@ namespace Veolia.Api.Modules.Auth.Seguridad;
 /// registro, setChangePass and the generator behind resetPass. The frontend mirrors these
 /// rules and messages (frontend/src/app/services/politica-clave.service.ts) but the server is
 /// the authority. A special character is any character that is not a letter or a digit (D3).
-/// odd/tasks/politica-clave-parametrizable.md S2/S3: digits and specials are counted against the configured minimums.
+/// odd/tasks/politica-clave-parametrizable.md S2/S3: digits and specials are counted against the configured minimums,
+/// one per Unicode code point (T1b: an emoji is 1 special; a lone surrogate reads as U+FFFD, also 1 special).
 /// Only new passwords are checked: login and existing hashes are never validated against it.
 /// </summary>
 public static class PoliticaClaveValidator
@@ -24,7 +27,7 @@ public static class PoliticaClaveValidator
         : $"debe incluir al menos {minimo} caracteres especiales {DefinicionEspecial}";
 
     /// <summary>D3 default: anything that is not a letter or a digit.</summary>
-    public static bool EsEspecial(char caracter) => !char.IsLetter(caracter) && !char.IsDigit(caracter);
+    public static bool EsEspecial(Rune caracter) => !Rune.IsLetter(caracter) && !Rune.IsDigit(caracter);
 
     /// <summary>Unmet rules in the fixed order length, numbers, special characters; empty when compliant.</summary>
     public static IReadOnlyList<string> Incumplimientos(string? clave, PoliticaClave politica)
@@ -37,12 +40,12 @@ public static class PoliticaClaveValidator
             incumplimientos.Add(ReglaLongitud(politica.LongitudMinima));
         }
 
-        if (clave.Count(char.IsDigit) < politica.MinimoNumeros)
+        if (clave.EnumerateRunes().Count(Rune.IsDigit) < politica.MinimoNumeros)
         {
             incumplimientos.Add(ReglaNumeros(politica.MinimoNumeros));
         }
 
-        if (clave.Count(EsEspecial) < politica.MinimoEspeciales)
+        if (clave.EnumerateRunes().Count(EsEspecial) < politica.MinimoEspeciales)
         {
             incumplimientos.Add(ReglaEspeciales(politica.MinimoEspeciales));
         }

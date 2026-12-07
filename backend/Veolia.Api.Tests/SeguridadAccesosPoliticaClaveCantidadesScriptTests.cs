@@ -6,9 +6,10 @@ namespace Veolia.Api.Tests;
 /// odd/tasks/politica-clave-parametrizable.md T1 (S1-S3, S4 storage only, S7). The versioned script (never executed by
 /// the tests) adds to VEOLIA_SEG.AUGE_POLITICACLAVE the minimum digits, minimum specials and lockout attempts columns
 /// (NOT NULL, default 3), moves the POCL_LONGMIN default to 15, adds the S7 CHECK constraints and migrates the existing
-/// row to 15/3/3/3 exactly once (POCL_INTENTOS, added last, marks the migration as done). The F2 switches POCL_NUMEROS
-/// and POCL_ESPECIAL are kept (set to 1 by the migration) so the previous API keeps working during the deployment
-/// and after an API rollback. Same statements in the single-statement DBeaver version.
+/// row to 15/3/3/3 exactly once (POCL_INTENTOS, added last, marks the migration as done), keeping a stricter stored
+/// length (GREATEST, T1b). The F2 switches POCL_NUMEROS and POCL_ESPECIAL are kept (set to 1 by the migration and kept
+/// in sync by the new API on every save) so the previous API keeps working during the deployment and after an API
+/// rollback. Same statements in the single-statement DBeaver version, whose UPDATE guards itself (T1b).
 /// </summary>
 public sealed class SeguridadAccesosPoliticaClaveCantidadesScriptTests
 {
@@ -20,7 +21,9 @@ public sealed class SeguridadAccesosPoliticaClaveCantidadesScriptTests
     private const string AddEspeciales = "ALTER TABLE VEOLIA_SEG.AUGE_POLITICACLAVE ADD (POCL_MINESPECIALES NUMBER(2,0) DEFAULT 3 NOT NULL)";
     private const string AddIntentos = "ALTER TABLE VEOLIA_SEG.AUGE_POLITICACLAVE ADD (POCL_INTENTOS NUMBER(2,0) DEFAULT 3 NOT NULL)";
     private const string DefaultLongitud = "ALTER TABLE VEOLIA_SEG.AUGE_POLITICACLAVE MODIFY (POCL_LONGMIN DEFAULT 15)";
-    private const string Migracion = "UPDATE VEOLIA_SEG.AUGE_POLITICACLAVE SET POCL_LONGMIN = 15, POCL_MINNUMEROS = 3, POCL_MINESPECIALES = 3, POCL_NUMEROS = 1, POCL_ESPECIAL = 1 WHERE POCL_ID = 1";
+    // T1b: a stricter stored length is kept (GREATEST), never lowered to 15; the UPDATE only touches the row while
+    // POCL_INTENTOS (added after it) does not exist yet, so the DBeaver version guards itself (same statement in both).
+    private const string Migracion = "UPDATE VEOLIA_SEG.AUGE_POLITICACLAVE SET POCL_LONGMIN = GREATEST(POCL_LONGMIN, 15), POCL_MINNUMEROS = 3, POCL_MINESPECIALES = 3, POCL_NUMEROS = 1, POCL_ESPECIAL = 1 WHERE POCL_ID = 1 AND NOT EXISTS (SELECT 1 FROM ALL_TAB_COLUMNS WHERE OWNER = 'VEOLIA_SEG' AND TABLE_NAME = 'AUGE_POLITICACLAVE' AND COLUMN_NAME = 'POCL_INTENTOS')";
 
     private static readonly string[] Checks =
     [
@@ -119,11 +122,11 @@ public sealed class SeguridadAccesosPoliticaClaveCantidadesScriptTests
 
         var marker = sql.IndexOf("COLUMN_NAME = 'POCL_INTENTOS'", StringComparison.Ordinal);
         var especiales = sql.IndexOf($"EXECUTE IMMEDIATE '{AddEspeciales}';", StringComparison.Ordinal);
-        var update = sql.IndexOf($"EXECUTE IMMEDIATE '{Migracion}';", StringComparison.Ordinal);
+        var update = sql.IndexOf($"EXECUTE IMMEDIATE q'[{Migracion}]';", StringComparison.Ordinal);
         var intentos = sql.IndexOf($"EXECUTE IMMEDIATE '{AddIntentos}';", StringComparison.Ordinal);
         Assert.True(marker >= 0 && especiales > marker && update > especiales && intentos > update,
             "order: read the POCL_INTENTOS marker, add the count columns, migrate, then add POCL_INTENTOS");
-        Assert.Matches(@"IF v_migrado = 0 THEN EXECUTE IMMEDIATE 'UPDATE ", sql);
+        Assert.Matches(@"IF v_migrado = 0 THEN EXECUTE IMMEDIATE q'\[UPDATE ", sql);
         Assert.Contains("COMMIT;", sql[update..intentos]);
         Assert.Single(Regex.Matches(sql, @"\bUPDATE VEOLIA_SEG\.AUGE_POLITICACLAVE\b"));
         Assert.DoesNotMatch(@"\b(INSERT INTO|DELETE FROM|MERGE INTO|TRUNCATE|DROP|REVOKE|GRANT)\b", sql);
@@ -136,16 +139,19 @@ public sealed class SeguridadAccesosPoliticaClaveCantidadesScriptTests
     }
 
     // The F2 switches stay (the previous API reads them during the deployment and after an API rollback); never dropped.
+    // T1b: the new API keeps them in sync on every save (1 when the count is above 0), documented in both versions.
     [Fact]
-    public void FlagColumns_AreKept_AndDocumentedAsUnusedByTheNewApi()
+    public void FlagColumns_AreKept_AndDocumentedAsKeptInSyncByTheNewApi()
     {
-        var sql = Sql();
-
-        Assert.DoesNotContain("DROP (POCL_NUMEROS", sql);
-        Assert.DoesNotContain("DROP COLUMN POCL_NUMEROS", sql);
-        Assert.Contains("COMMENT ON COLUMN VEOLIA_SEG.AUGE_POLITICACLAVE.POCL_NUMEROS IS", sql);
-        Assert.Contains("COMMENT ON COLUMN VEOLIA_SEG.AUGE_POLITICACLAVE.POCL_ESPECIAL IS", sql);
-        Assert.Contains("API anterior", Prose(Raw(Script)));
+        foreach (var (raw, sql) in new[] { (Raw(Script), Sql()), (RawDbeaver(), Dbeaver()) })
+        {
+            Assert.DoesNotContain("DROP (POCL_NUMEROS", sql);
+            Assert.DoesNotContain("DROP COLUMN POCL_NUMEROS", sql);
+            Assert.Contains("COMMENT ON COLUMN VEOLIA_SEG.AUGE_POLITICACLAVE.POCL_NUMEROS IS 'F2: lo lee la API anterior; la API nueva lo mantiene sincronizado al guardar (1 si POCL_MINNUMEROS > 0).'", sql);
+            Assert.Contains("COMMENT ON COLUMN VEOLIA_SEG.AUGE_POLITICACLAVE.POCL_ESPECIAL IS 'F2: lo lee la API anterior; la API nueva lo mantiene sincronizado al guardar (1 si POCL_MINESPECIALES > 0).'", sql);
+            Assert.Contains("API anterior", Prose(raw));
+            Assert.Contains("los mantiene sincronizados", Prose(raw));
+        }
     }
 
     // The table-level grants of F2 (SELECT, INSERT, UPDATE) and the synonym already cover new columns.
@@ -172,8 +178,9 @@ public sealed class SeguridadAccesosPoliticaClaveCantidadesScriptTests
         Assert.Contains("POCL_MINNUMEROS", used);
         Assert.Contains("POCL_MINESPECIALES", used);
         Assert.Contains("POCL_INTENTOS", used);
-        Assert.DoesNotContain("POCL_NUMEROS", used);
-        Assert.DoesNotContain("POCL_ESPECIAL", used);
+        // T1b: written (never read) so a rolled-back API enforces what the admin set.
+        Assert.Contains("POCL_NUMEROS", used);
+        Assert.Contains("POCL_ESPECIAL", used);
         foreach (var column in used)
         {
             Assert.True(Regex.IsMatch(create, $@"\b{column}\s+(NUMBER|VARCHAR2|TIMESTAMP|DATE)") || sql.Contains($"ADD ({column} NUMBER", StringComparison.Ordinal),
@@ -201,7 +208,10 @@ public sealed class SeguridadAccesosPoliticaClaveCantidadesScriptTests
         var longitud = comments.IndexOf("-- ALTER TABLE VEOLIA_SEG.AUGE_POLITICACLAVE MODIFY (POCL_LONGMIN DEFAULT 10);", StringComparison.Ordinal);
 
         Assert.True(constraint >= 0 && columns > constraint && longitud > columns, "rollback: constraints, then columns, then the length default");
-        Assert.Contains("revertir primero la API", Prose(Raw(Script)));
+        var prose = Prose(Raw(Script));
+        Assert.Contains("revertir primero la API", prose);
+        // T1b: after an API rollback the previous API enforces the switches the new API kept in sync.
+        Assert.Contains("los mantiene sincronizados", prose[prose.IndexOf("Reversion (", StringComparison.Ordinal)..]);
     }
 
     [Fact]
@@ -226,8 +236,10 @@ public sealed class SeguridadAccesosPoliticaClaveCantidadesScriptTests
         Assert.All(positions, position => Assert.True(position >= 0));
         Assert.Equal(positions.Order(), positions);
 
-        // The UPDATE is only for the first run: the note says to skip it when POCL_INTENTOS already exists.
-        Assert.Contains("POCL_INTENTOS ya existe", Prose(raw));
+        // T1b: the UPDATE guards itself (no manual skip): repeating it once POCL_INTENTOS exists changes no row.
+        Assert.Single(Regex.Matches(sql, @"\bUPDATE VEOLIA_SEG\.AUGE_POLITICACLAVE\b"));
+        Assert.DoesNotContain("no ejecutar el UPDATE", Prose(raw));
+        Assert.DoesNotContain("omitir el UPDATE", Prose(raw));
     }
 
     [Fact]
@@ -243,6 +255,10 @@ public sealed class SeguridadAccesosPoliticaClaveCantidadesScriptTests
         Assert.Contains($"dbeaver/{DbeaverScript}", order);
         Assert.Contains("15", order[step..]);
         Assert.Contains("ORA-00904", order[step..]);
+        // T1b: stricter stored length kept, self-guarded DBeaver UPDATE, flags kept in sync for an API rollback.
+        Assert.Contains("si ya era mayor, la conserva", order[step..]);
+        Assert.DoesNotContain("omita el `UPDATE`", order[step..]);
+        Assert.Contains("los mantiene sincronizados", order[step..]);
 
         var errors = Section(readme, "## Si aparece un error ORA-");
         Assert.Matches(@"(?m)^\| (?:[^|\n]*, )?ORA-20950[ ,|]", errors);
@@ -256,6 +272,9 @@ public sealed class SeguridadAccesosPoliticaClaveCantidadesScriptTests
         var row = Assert.Single(guide.Split('\n'), line => line.StartsWith($"| 14 | `{Script}` |", StringComparison.Ordinal));
         Assert.Contains("15", row);
         Assert.Contains("ORA-00904", row);
+        // T1b: a longer stored minimum is kept; the new API keeps the F2 switches in sync for an API rollback.
+        Assert.Contains("a longer stored minimum length is kept", row);
+        Assert.Contains("keeps the F2 switch columns in sync", row);
     }
 
     // Not run yet: a Pendiente step, no run row (rows are only real executions).

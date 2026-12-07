@@ -103,6 +103,33 @@ public sealed class PoliticaClaveValidatorTests
         Assert.Equal(esEspecial, PoliticaClaveValidator.Incumplimientos(clave, new PoliticaClave(10, 1, 1, 3)).Count == 0);
     }
 
+    // T1b: specials and digits are counted per Unicode code point (Rune), so an emoji (surrogate pair) is 1 special
+    // and a supplementary digit (U+1D7D8) is 1 digit, not 2 specials. The frontend counts the same way.
+    [Theory]
+    [InlineData("😀", 0, 1, true)]
+    [InlineData("😀", 0, 2, false)]
+    [InlineData("😀😀", 0, 2, true)]
+    [InlineData("😀😀", 0, 3, false)]
+    [InlineData("\U0001D7D8", 1, 0, true)]
+    [InlineData("\U0001D7D8", 0, 1, false)]
+    [InlineData("\U0001D7D8#", 1, 1, true)]
+    public void Counts_ArePerCodePoint(string sufijo, int minimoNumeros, int minimoEspeciales, bool cumple)
+    {
+        var clave = new string('a', 10) + sufijo;
+
+        Assert.Equal(cumple, PoliticaClaveValidator.Incumplimientos(clave, new PoliticaClave(10, minimoNumeros, minimoEspeciales, 3)).Count == 0);
+    }
+
+    // T1b: a lone surrogate is one special (Rune enumeration reads it as U+FFFD), like the frontend.
+    [Fact]
+    public void LoneSurrogate_IsOneSpecial()
+    {
+        var clave = new string('a', 10) + "\uD83D";
+
+        Assert.Empty(PoliticaClaveValidator.Incumplimientos(clave, new PoliticaClave(10, 0, 1, 3)));
+        Assert.NotEmpty(PoliticaClaveValidator.Incumplimientos(clave, new PoliticaClave(10, 0, 2, 3)));
+    }
+
     [Fact]
     public void Null_FailsEveryActiveRule()
     {
@@ -131,7 +158,8 @@ public sealed class PoliticaClaveValidatorTests
         { 72, 0, 0 }
     };
 
-    // RF-F2-5: the admin reset password has exactly the minimum length and at least the required digits and specials.
+    // RF-F2-5: the admin reset password has at least the required digits and specials; T1b: it has the minimum length,
+    // grown (up to 72) so at least 8 positions come from the full alphabet when the counts consume most of the length.
     [Theory]
     [MemberData(nameof(Politicas))]
     public void Generador_AlwaysCompliesWithThePolicy(int longitudMinima, int minimoNumeros, int minimoEspeciales)
@@ -142,11 +170,40 @@ public sealed class PoliticaClaveValidatorTests
         {
             var clave = PoliticaClaveGenerador.Generar(politica);
 
-            Assert.Equal(longitudMinima, clave.Length);
+            Assert.Equal(Math.Min(72, Math.Max(longitudMinima, minimoNumeros + minimoEspeciales + 8)), clave.Length);
             Assert.True(clave.Count(char.IsDigit) >= minimoNumeros, clave);
-            Assert.True(clave.Count(PoliticaClaveValidator.EsEspecial) >= minimoEspeciales, clave);
+            Assert.True(clave.Count(c => !char.IsLetterOrDigit(c)) >= minimoEspeciales, clave);
             Assert.Empty(PoliticaClaveValidator.Incumplimientos(clave, politica));
         }
+    }
+
+    // T1b: 10 required digits in 10 characters used to give a password of only the reduced digit set (about 30 bits);
+    // now it grows to 18 characters and always carries a letter (one free position is always a letter).
+    [Fact]
+    public void Generador_AllDigitsPolicy_GrowsAndIsNeverDigitsOnly()
+    {
+        var politica = new PoliticaClave(10, 10, 0, 3);
+
+        for (var i = 0; i < 500; i++)
+        {
+            var clave = PoliticaClaveGenerador.Generar(politica);
+
+            Assert.Equal(18, clave.Length);
+            Assert.Contains(clave, char.IsLetter);
+            Assert.Empty(PoliticaClaveValidator.Incumplimientos(clave, politica));
+        }
+    }
+
+    // T1b: 72/72/0 is the only legal policy whose password must be all digits (the 72 ceiling leaves no other
+    // position); its digits come from all ten, not only the reduced set 2-9.
+    [Fact]
+    public void Generador_72DigitsPolicy_UsesAllTenDigits()
+    {
+        var politica = new PoliticaClave(72, 72, 0, 3);
+        var claves = Enumerable.Range(0, 50).Select(_ => PoliticaClaveGenerador.Generar(politica)).ToList();
+
+        Assert.All(claves, clave => Assert.Matches("^[0-9]{72}$", clave));
+        Assert.Contains(claves, clave => clave.IndexOfAny(['0', '1']) >= 0);
     }
 
     [Fact]

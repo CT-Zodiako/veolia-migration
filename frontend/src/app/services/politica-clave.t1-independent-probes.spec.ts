@@ -17,12 +17,14 @@ describe('T1 independent probes: frontend mirrors server', () => {
     expect(mensajeRechazoClave('abcdefghij', pol(10, 0, 0))).toBeNull();
   });
 
-  it('counts like .NET char.IsDigit / non-letter-non-digit', () => {
+  it('counts like .NET Rune.IsDigit / non-letter-non-digit (per code point)', () => {
     expect(mensajeRechazoClave('ñÉßabcdefghijkl', pol(10, 0, 1))).toContain('1 carácter especial');
     expect(mensajeRechazoClave('abc def_ghi-jk!', pol(10, 0, 4))).toBeNull();
     expect(mensajeRechazoClave('abc def_ghi-jk!', pol(10, 0, 5))).not.toBeNull();
     expect(mensajeRechazoClave('١٢٣abcdefghijkl', pol(10, 3, 0))).toBeNull();
-    expect(mensajeRechazoClave('😀😀abcdefghijk', pol(10, 0, 4))).toBeNull(); // two surrogate pairs = 4 UTF-16 specials, like the server
+    // T1b: per code point, like the server's Rune enumeration: two emoji are 2 specials, not 4.
+    expect(mensajeRechazoClave('😀😀abcdefghijk', pol(10, 0, 2))).toBeNull();
+    expect(mensajeRechazoClave('😀😀abcdefghijk', pol(10, 0, 3))).not.toBeNull();
   });
 
   it('checklist states counts; 0 = not listed', () => {

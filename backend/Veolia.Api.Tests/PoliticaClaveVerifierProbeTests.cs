@@ -73,6 +73,14 @@ public sealed class PoliticaClaveVerifierProbeTests : IClassFixture<AuthApiSmoke
     public void P3_SpecialClassification(string c, bool especial)
         => Assert.Equal(especial, PoliticaClaveValidator.Incumplimientos(A(10) + c, new PoliticaClave(10, 0, 1, 3)).Count == 0);
 
+    // T1b: one emoji (surrogate pair) is one special code point, not two (frontend probe asserts the same).
+    [Fact]
+    public void P3b_EmojiCountsAsOneSpecial()
+    {
+        Assert.NotEmpty(PoliticaClaveValidator.Incumplimientos(A(10) + "😀", new PoliticaClave(10, 0, 2, 3)));
+        Assert.Empty(PoliticaClaveValidator.Incumplimientos(A(10) + "😀😀", new PoliticaClave(10, 0, 2, 3)));
+    }
+
     // RF-F2-2 / AC4, S7: out-of-range and malformed bodies never reach UpdateAsync.
     [Theory]
     [InlineData("{\"longitudMinima\":8,\"minimoNumeros\":3,\"minimoEspeciales\":3,\"intentosBloqueo\":3}", "La longitud mínima no puede ser menor a 10 caracteres")]

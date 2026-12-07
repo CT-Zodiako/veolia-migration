@@ -53,12 +53,14 @@ const reglaNumeros = (n: number) => (n === 1 ? 'debe incluir al menos 1 número'
 const reglaEspeciales = (n: number) =>
   n === 1 ? `debe incluir al menos 1 carácter especial ${DEFINICION_ESPECIAL}` : `debe incluir al menos ${n} caracteres especiales ${DEFINICION_ESPECIAL}`;
 
-// Same classification as .NET char.IsLetter / char.IsDigit, one UTF-16 unit at a time like the server.
+// Same classification as .NET Rune.IsLetter / Rune.IsDigit, one code point at a time like the server (T1b: an emoji
+// is 1 special; a lone surrogate is 1 special, as the server reads it as U+FFFD). The length stays in UTF-16 units
+// like the server's string.Length.
 const LETRA = /\p{L}/u;
 const DIGITO = /\p{Nd}/u;
 
 function caracteres(clave: string): string[] {
-  return Array.from({ length: clave.length }, (_, i) => clave.charAt(i));
+  return Array.from(clave);
 }
 
 const contarDigitos = (clave: string) => caracteres(clave).filter((c) => DIGITO.test(c)).length;

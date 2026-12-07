@@ -27,7 +27,8 @@ public sealed class PoliticaClaveT1IndependentProbeTests : IClassFixture<AuthApi
     public void Defaults_Are_15_3_3_3()
         => Assert.Equal(new PoliticaClave(15, 3, 3, 3), PoliticaClave.PorDefecto);
 
-    // S2/S3/S7: every legal policy yields a compliant password of exactly the minimum length.
+    // S2/S3/S7: every legal policy yields a compliant password of the minimum length, grown (T1b, up to 72) so at
+    // least 8 positions come from the full alphabet.
     [Fact]
     public void Generator_EveryLegalPolicy_SatisfiesCounts()
     {
@@ -38,9 +39,9 @@ public sealed class PoliticaClaveT1IndependentProbeTests : IClassFixture<AuthApi
         {
             var p = new PoliticaClave(l, n, e, 3);
             var clave = PoliticaClaveGenerador.Generar(p);
-            Assert.Equal(l, clave.Length);
+            Assert.Equal(Math.Min(72, Math.Max(l, n + e + 8)), clave.Length);
             Assert.True(clave.Count(char.IsDigit) >= n, $"{l}/{n}/{e}: {clave}");
-            Assert.True(clave.Count(PoliticaClaveValidator.EsEspecial) >= e, $"{l}/{n}/{e}: {clave}");
+            Assert.True(clave.Count(c => !char.IsLetterOrDigit(c)) >= e, $"{l}/{n}/{e}: {clave}");
             Assert.Empty(PoliticaClaveValidator.Incumplimientos(clave, p));
             checkedPolicies++;
         }
@@ -71,7 +72,7 @@ public sealed class PoliticaClaveT1IndependentProbeTests : IClassFixture<AuthApi
     public void Validator_CountsDigitsAndSpecials(string clave, int digits, int specials)
     {
         Assert.Equal(digits, clave.Count(char.IsDigit));
-        Assert.Equal(specials, clave.Count(PoliticaClaveValidator.EsEspecial));
+        Assert.Equal(specials, clave.Count(c => !char.IsLetterOrDigit(c)));
         var exact = new PoliticaClave(10, digits, specials, 3);
         Assert.Empty(PoliticaClaveValidator.Incumplimientos(clave, exact));
         var more = new PoliticaClave(10, digits + 1, specials + 1, 3);
