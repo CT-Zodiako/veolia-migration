@@ -127,6 +127,7 @@ The scripts and their full instructions are in [`backend/Veolia.Api/Database/Seg
 - Without `SISU_SUPERADMIN` readable, the superadmin check fails closed and the normal API answers 503.
 - Without the F3 tables, no user with two-factor on can pass the two-factor step, and F8 stops before any change.
 - Without the F8 column `SISU_DOBLEFACTOR`, every login fails (ORA-00904): the API reads it on every login.
+- Without the F9 policy columns, the API applies the default password policy (15 characters, 3 numbers, 3 special characters, 3 attempts) and saving the policy in Módulo de Seguridad fails (ORA-00904).
 - Without the F5 scripts, every user, assignment or policy change fails without being applied.
 
 Rules:
@@ -151,6 +152,7 @@ Rules:
 | 11 | `F7-T2-APIKEYS.sql` | API keys table `VEOLIA_SEG.AUGE_APIKEY`. **Case A** (APItarifasOCI connects as `TARIFICADOR`, as in the test installation): in the main script replace `<USUARIO_APITARIFAS>` in `c_usuario_apitarifas` with `TARIFICADOR`; in DBeaver run only the case A statement `GRANT UPDATE (APIK_ULTIMOUSO) ON VEOLIA_SEG.AUGE_APIKEY TO TARIFICADOR` and skip case B. Verification 4b then shows 5 rows. APItarifasOCI production Oracle user: `<APITARIFAS_ORACLE_USER>`. If it is another user, follow case B in the README. |
 | 12 | `F6-T1-SEED_SUPERADMIN.sql` | First superadmin: `DEFINE SUPERADMIN_SISU_ID = <SISU_ID>`. SQL Developer/SQL*Plus only (no DBeaver version). It works only while no superadmin exists, and the user must be active. |
 | 13 | `F8-T1-SISU_DOBLEFACTOR.sql` | Per-user two-factor flag `SISU_DOBLEFACTOR` in `AUGE_SISUSUARIO` (README step 13): 0 by default, 1 for users whose two-factor is already active. Explicit `COMMIT` after its `UPDATE`. **Order: this script, then the API and frontend together.** The API reads the column on every login, so without it every login fails (ORA-00904); for flag-0 users validate-credentials returns a new response (`segundoFactor.requerido: false`) that only the new frontend understands. Run it right before the merge (rerun it if time passed): while the current API is live, a user can enroll with the flag at 0. |
+| 14 | `F9-T1-POLITICACLAVE_CANTIDADES.sql` | Password policy counts (README step 14): minimum numbers, minimum special characters and failed attempts before lockout on `VEOLIA_SEG.AUGE_POLITICACLAVE`, 3 by default; the existing policy row becomes 15 characters, 3 numbers, 3 specials, 3 attempts (only on the first run). Run it before the merge: without it the new API applies those defaults and cannot save the policy (ORA-00904). The current API keeps working with it (the F2 switch columns are kept). |
 
 Not before the merge:
 
@@ -206,7 +208,7 @@ Rollback:
 
 - `.\deploy\deploy.ps1 -Rollback` restores the API and frontend files and their configuration from the latest snapshot. It **does not undo the Oracle scripts**, machine environment variables (`SegundoFactor__ClaveCifrado` stays) or IIS settings.
 - The previous release has no two-factor step, so users sign in with the password only until the release is deployed again. Enrolments stay in Oracle and remain valid on redeployment as long as the same `SegundoFactor__ClaveCifrado` is kept.
-- Leave the Oracle objects in place after an application rollback. Each script ends with a **commented rollback section**. Run it only as a deliberate decision, in reverse order (`F8` … `F0`; `F0` drops `VEOLIA_SEG` with everything in it, so it goes last). Back up any table that has rows first. Reverting F3, F7, F4 or F5 deletes enrolments, keys, access logs or audit history. The menu 205 deactivation is reverted with `MENU_ESTADO = 1`.
+- Leave the Oracle objects in place after an application rollback. Each script ends with a **commented rollback section**. Run it only as a deliberate decision, in reverse order (`F9` … `F0`; `F0` drops `VEOLIA_SEG` with everything in it, so it goes last). Back up any table that has rows first. Reverting F3, F7, F4 or F5 deletes enrolments, keys, access logs or audit history. The menu 205 deactivation is reverted with `MENU_ESTADO = 1`.
 - If APItarifasOCI is already reading database keys, set `ApiKeys:BaseDeDatos:Habilitada=false` there before reverting F7.
 - Never revert F8 (drop `SISU_DOBLEFACTOR`) while the API of this release is live: every login would fail (ORA-00904). Roll back the API and frontend first.
 
