@@ -77,6 +77,9 @@ public class LoginController(
     public async Task<IActionResult> ValidateCredentials([FromBody] ValidateCredentialsRequest request, CancellationToken cancellationToken)
     {
         Response.Headers.CacheControl = "no-store";
+        // politica-clave-parametrizable T3d (L12): taken before the flag is read, so a change token issued below without the
+        // second factor is refused if the second factor is turned on for the user meanwhile (CambioClaveSesiones).
+        var marcaCambioClave = cambiosClave.MarcaRevocacion();
         // doble-factor-por-usuario T2 (S6): a repository that cannot report the flag means "second factor required".
         var (validacion, dobleFactorRequerido) = loginRepository switch
         {
@@ -118,7 +121,7 @@ public class LoginController(
             if (!dobleFactorRequerido)
             {
                 return Ok(new CambioClaveRequeridoResponse(new CambioClavePasoResponse(
-                    cambiosClave.Emitir(sisuId), CambioClaveSesiones.VigenciaSegundos, SeguridadController.ToResponse(politica))));
+                    cambiosClave.EmitirSinSegundoFactor(sisuId, marcaCambioClave), CambioClaveSesiones.VigenciaSegundos, SeguridadController.ToResponse(politica))));
             }
         }
 
@@ -254,6 +257,9 @@ public class LoginController(
     /// T3c (L11 items 1, 2): only a failure before the commit (nothing stored) gives the token back, without a replay mark, so
     /// the current password typed next is 400 CLAVE_REPETIDA. A stored password, or a commit that failed and may have stored
     /// it, keeps the token claimed and marked: another password is 401 CAMBIO_CLAVE_VENCIDO, the identical request the 200.
+    /// T3d (L12): a token issued without the second factor whose user had the second factor turned on after validate-credentials
+    /// read the flag (even while that request was still in flight) is 401 CAMBIO_CLAVE_VENCIDO before anything is claimed:
+    /// it is dropped and nothing is written or logged. Tokens issued after a valid code are unaffected.
     /// </summary>
     [HttpPost("cambioClaveObligatorio")]
     public async Task<IActionResult> CambioClaveObligatorio([FromBody] CambioClaveObligatorioRequest request, CancellationToken cancellationToken)

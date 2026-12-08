@@ -135,6 +135,32 @@ public sealed class CambioClaveSesionesTests
         Assert.Equal(202L, cambios.Leer(ajeno));
     }
 
+    // T3d (L12): a token issued without the second factor whose mark predates turning the second factor on is dropped, also
+    // when it was issued after the activation; a mark taken after it, other users and tokens issued after a code are unaffected.
+    [Fact]
+    public void TokenWithoutSecondFactor_MarkedBeforeActivation_IsDropped_OthersAreNot()
+    {
+        var (cambios, _, _) = Nuevas();
+        var marcaAntes = cambios.MarcaRevocacion();
+        var ajeno = cambios.EmitirSinSegundoFactor(202, marcaAntes);
+
+        cambios.RevocarDeUsuario(101);
+
+        var tardio = cambios.EmitirSinSegundoFactor(101, marcaAntes); // request in flight during the activation
+        Assert.Null(cambios.Leer(tardio));
+        Assert.False(cambios.Consumir(tardio, 101));
+        Assert.Null(cambios.DuenoTrasEscritura(tardio));
+
+        var posterior = cambios.EmitirSinSegundoFactor(101, cambios.MarcaRevocacion());
+        var conCodigo = cambios.Emitir(101);
+        Assert.Equal(101L, cambios.Leer(posterior));
+        Assert.Equal(101L, cambios.Leer(conCodigo));
+        Assert.Equal(202L, cambios.Leer(ajeno));
+        Assert.True(cambios.Consumir(posterior, 101));
+        Assert.True(cambios.Consumir(conCodigo, 101));
+        Assert.True(cambios.Consumir(ajeno, 202));
+    }
+
     // T3b (L10 item 1): a second-factor step started for a password that must be changed never yields a proof; a valid code
     // completes it once, for the change only.
     [Fact]

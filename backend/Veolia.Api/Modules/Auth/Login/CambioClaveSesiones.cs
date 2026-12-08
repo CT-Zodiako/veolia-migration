@@ -22,6 +22,11 @@ namespace Veolia.Api.Modules.Auth.Login;
 /// set once the commit returned or failed), not "a write was attempted": a claim given back after a definite pre-write failure
 /// carries no mark, and a claim whose commit is in doubt is never given back (only the identical request is answered again).
 /// Turning the second factor on for a user drops that user's tokens (<see cref="RevocarDeUsuario"/>).
+/// T3d (L12): a token issued without the second-factor step (<see cref="EmitirSinSegundoFactor"/>) carries the revocation
+/// mark (<see cref="MarcaRevocacion"/>) its request took before reading the second-factor flag; once the second factor was
+/// turned on for the user after that mark, the token is dropped at its next use and honoured nowhere (also when it was issued
+/// after the activation by a request that read the flag before it). Tokens issued after a valid code (<see cref="Emitir"/>)
+/// carry no mark.
 /// </summary>
 public sealed class CambioClaveSesiones(IConfiguration configuration, TimeProvider reloj)
 {
@@ -36,18 +41,40 @@ public sealed class CambioClaveSesiones(IConfiguration configuration, TimeProvid
 
     /// <param name="Reclamado">Claimed for a write in progress or done (<see cref="Consumir"/>).</param>
     /// <param name="EscrituraPosible">T3c: a write with it committed or may have committed (<see cref="MarcarEscritura"/>).</param>
-    private sealed record Cambio(long SisuId, DateTimeOffset Expira, bool Reclamado = false, bool EscrituraPosible = false);
+    /// <param name="MarcaSinSegundoFactor">T3d: issued without the second-factor step, with the revocation mark taken before
+    /// the flag was read; null when issued after a valid code.</param>
+    private sealed record Cambio(long SisuId, DateTimeOffset Expira, bool Reclamado = false, bool EscrituraPosible = false,
+        long? MarcaSinSegundoFactor = null);
 
     private readonly ConcurrentDictionary<string, Cambio> cambios = new(StringComparer.Ordinal);
+    // T3d: per user, the sequence number of the last time the second factor was turned on (in memory, like the tokens).
+    private readonly ConcurrentDictionary<long, long> revocaciones = new();
+    private long secuenciaRevocacion;
     private long ultimaLimpieza;
 
-    /// <summary>Server only: call it solely after the password of <paramref name="sisuId"/> was validated in this request.</summary>
-    public string Emitir(long sisuId)
+    /// <summary>
+    /// T3d: take it before reading the second-factor flag of the user that <see cref="EmitirSinSegundoFactor"/> may serve.
+    /// </summary>
+    public long MarcaRevocacion() => Interlocked.Read(ref secuenciaRevocacion);
+
+    /// <summary>
+    /// Server only: call it solely after the password of <paramref name="sisuId"/> was validated and its second-factor code
+    /// verified in this request.
+    /// </summary>
+    public string Emitir(long sisuId) => Emitir(sisuId, null);
+
+    /// <summary>
+    /// T3d: server only, after the password of <paramref name="sisuId"/> was validated in this request and its second-factor
+    /// flag read as off; <paramref name="marca"/> is the <see cref="MarcaRevocacion"/> taken before that read.
+    /// </summary>
+    public string EmitirSinSegundoFactor(long sisuId, long marca) => Emitir(sisuId, (long?)marca);
+
+    private string Emitir(long sisuId, long? marcaSinSegundoFactor)
     {
         var ahora = reloj.GetUtcNow();
         Limpiar(ahora);
         var id = AuthJwt.EncodeBase64Url(RandomNumberGenerator.GetBytes(16));
-        cambios[id] = new Cambio(sisuId, ahora.Add(Vigencia));
+        cambios[id] = new Cambio(sisuId, ahora.Add(Vigencia), MarcaSinSegundoFactor: marcaSinSegundoFactor);
         return AuthJwtProposito.Emitir(Secreto(), Proposito, new Dictionary<string, object> { ["sub"] = sisuId, ["jti"] = id }, ahora, Vigencia);
     }
 
@@ -81,10 +108,13 @@ public sealed class CambioClaveSesiones(IConfiguration configuration, TimeProvid
 
     /// <summary>
     /// T3c (L11 item 4): drops every change token of the user (pending, claimed or marked), e.g. when an administrator turns
-    /// the second factor on: a token issued without a code must not rotate the password afterwards.
+    /// the second factor on: a token issued without a code must not rotate the password afterwards. T3d: also every token
+    /// issued later without a code by a request that read the flag before this call.
     /// </summary>
     public void RevocarDeUsuario(long sisuId)
     {
+        var revocacion = Interlocked.Increment(ref secuenciaRevocacion);
+        revocaciones.AddOrUpdate(sisuId, revocacion, (_, anterior) => Math.Max(anterior, revocacion));
         foreach (var entrada in cambios)
         {
             // By key: a record never changes user, and a claim taken meanwhile must not keep it alive.
@@ -105,6 +135,13 @@ public sealed class CambioClaveSesiones(IConfiguration configuration, TimeProvid
             || !cambios.TryGetValue(id, out var cambio)
             || cambio.SisuId != sisuId || ahora >= cambio.Expira)
         {
+            return null;
+        }
+
+        // T3d (L12): issued without a code, and the second factor was turned on after its flag was read: dropped.
+        if (cambio.MarcaSinSegundoFactor is { } marca && revocaciones.TryGetValue(sisuId, out var revocacion) && revocacion > marca)
+        {
+            cambios.TryRemove(id, out _);
             return null;
         }
 
