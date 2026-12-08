@@ -261,9 +261,13 @@ describe('AuthService second-factor login contract', () => {
     let r: unknown;
     service.validateCredentials('ana@veolia.com', 'x').subscribe(v => (r = v));
     backend.expectOne(`${base}/validate-credentials`).flush({ cambioClave: { requerido: true, token: 'cambio', expiraEnSegundos: 300, politica } });
-    expect(r).toStrictEqual({ sistemas: [], segundoFactor: null, cambioClave: { requerido: true, token: 'cambio', politica } });
+    // T3b (L10 item 8): the lifetime is kept so the screen knows when the change expired.
+    expect(r).toStrictEqual({ sistemas: [], segundoFactor: null, cambioClave: { requerido: true, token: 'cambio', expiraEnSegundos: 300, politica } });
 
-    for (const cambioClave of [{ requerido: true, politica }, { requerido: true, token: '', politica }, { requerido: true, token: 'cambio' }]) {
+    for (const cambioClave of [
+      { requerido: true, politica, expiraEnSegundos: 300 }, { requerido: true, token: '', politica, expiraEnSegundos: 300 },
+      { requerido: true, token: 'cambio', expiraEnSegundos: 300 }, { requerido: true, token: 'cambio', politica }
+    ]) {
       let incompleto: unknown;
       service.validateCredentials('ana@veolia.com', 'x').subscribe(v => (incompleto = v));
       backend.expectOne(`${base}/validate-credentials`).flush({ cambioClave });

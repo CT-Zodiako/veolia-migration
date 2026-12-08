@@ -29,11 +29,23 @@ export interface SinSegundoFactor {
  * odd/tasks/politica-clave-parametrizable.md T3 (S6): the typed (correct) password does not comply with the current
  * policy, so it must be changed before entering. The single-use change token (server-side, short-lived) and the policy
  * the new password must meet (the login screen has no session to read it). Kept only in the login component's memory.
+ * T3b (L10): `expiraEnSegundos` is the token's lifetime (the screen goes back to the password once it is over). With the
+ * second factor on, it comes from the second-factor step (after a valid code) instead of validate-credentials.
  */
 export interface CambioClaveObligatorio {
   requerido: true;
   token: string;
+  expiraEnSegundos: number;
   politica: PoliticaClave;
+}
+
+/** The forced change of an API answer, or null when it is missing or cannot be used (no token, policy or lifetime). */
+export function leerCambioClave(valor: unknown): CambioClaveObligatorio | null {
+  const cambio = valor as Partial<CambioClaveObligatorio> | null | undefined;
+  return cambio?.requerido === true && typeof cambio.token === 'string' && cambio.token && cambio.politica
+    && typeof cambio.expiraEnSegundos === 'number' && cambio.expiraEnSegundos > 0
+    ? { requerido: true, token: cambio.token, expiraEnSegundos: cambio.expiraEnSegundos, politica: cambio.politica }
+    : null;
 }
 
 /**
@@ -217,9 +229,9 @@ export class AuthService {
     return this.http.post<Respuesta>(`${this.baseUrl}/validate-credentials`, { correo, pass }).pipe(
       map(response => {
         if (Array.isArray(response)) return { sistemas: response, segundoFactor: null };
-        const cambio = response?.cambioClave;
-        if (cambio?.requerido === true && typeof cambio.token === 'string' && cambio.token && cambio.politica) {
-          return { sistemas: [], segundoFactor: null, cambioClave: { requerido: true, token: cambio.token, politica: cambio.politica } };
+        const cambioClave = leerCambioClave(response?.cambioClave);
+        if (cambioClave) {
+          return { sistemas: [], segundoFactor: null, cambioClave };
         }
         const sistemas = Array.isArray(response?.sistemas) ? response.sistemas : (Array.isArray(response?.data) ? response.data : []);
         const paso = response?.segundoFactor;

@@ -1089,7 +1089,7 @@ describe('LoginComponent (legacy views/Auth/Login.vue)', () => {
       longitudMinima: 16, minimoNumeros: 2, minimoEspeciales: 1, intentosBloqueo: 3,
       longitudMinimaPiso: 10, longitudMinimaTecho: 72, intentosBloqueoMinimo: 1, intentosBloqueoMaximo: 10
     };
-    const CAMBIO = { sistemas: [], segundoFactor: null, cambioClave: { requerido: true, token: 'cambio-secreto-1', politica: POLITICA } };
+    const CAMBIO = { sistemas: [], segundoFactor: null, cambioClave: { requerido: true, token: 'cambio-secreto-1', expiraEnSegundos: 300, politica: POLITICA } };
     const NUEVA = 'aaaaaaaaaaaaa12#';
 
     function forzado(overrides: Record<string, unknown> = {}) {
@@ -1196,6 +1196,125 @@ describe('LoginComponent (legacy views/Auth/Login.vue)', () => {
       component.confirmarClave = NUEVA;
       component.cambiarClave();
       expect(authService.cambiarClaveObligatoria).toHaveBeenCalledTimes(1);
+    });
+
+    // T3b (L10 item 8): an error that is neither a 400 nor a 401 (server or network) keeps the step, what was typed and the
+    // token, so "Cambiar y continuar" retries the same change (the server answers it even if the first one was stored).
+    it('keeps the step, the typed passwords and the token after a server or network error, for a retry', () => {
+      const cambiarClaveObligatoria = vi.fn()
+        .mockReturnValueOnce(throwError(() => new Error('Error del servidor. Código de soporte: abc')))
+        .mockReturnValueOnce(httpError(0, {}))
+        .mockReturnValue(of({ status: 200, message: 'Contraseña actualizada' }));
+      const { component } = forzado({ cambiarClaveObligatoria });
+      component.nuevaClave = NUEVA;
+      component.confirmarClave = NUEVA;
+
+      for (let i = 0; i < 2; i++) {
+        component.cambiarClave();
+        expect(component.pantalla).toBe('cambioClave');
+        expect(component.error).toBe('No se pudo cambiar la contraseña. Intentá de nuevo.');
+        expect(component.cambiandoClave).toBe(false);
+        expect([component.nuevaClave, component.confirmarClave]).toEqual([NUEVA, NUEVA]);
+      }
+
+      component.cambiarClave();
+      expect(cambiarClaveObligatoria).toHaveBeenCalledTimes(3);
+      expect(cambiarClaveObligatoria.mock.calls.map(c => c[0])).toEqual(['cambio-secreto-1', 'cambio-secreto-1', 'cambio-secreto-1']);
+      expect(component.pantalla).toBe('codigo');
+    });
+
+    // T3b (L10 item 8): the change token lasts expiraEnSegundos; after that the step goes back to the password without sending.
+    it('goes back to the password step without sending once the change expired (expiraEnSegundos)', () => {
+      const ahora = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+      try {
+        const { component, authService } = forzado();
+        component.nuevaClave = NUEVA;
+        component.confirmarClave = NUEVA;
+        ahora.mockReturnValue(1_000_000 + 300_000);
+        component.cambiarClave();
+
+        expect(authService.cambiarClaveObligatoria).not.toHaveBeenCalled();
+        expect(component.pantalla).toBe('clave');
+        expect(component.password).toBe('');
+        expect(component.notaClave).toBe('El cambio de contraseña venció. Volvé a ingresar tu contraseña actual.');
+      } finally {
+        ahora.mockRestore();
+      }
+    });
+
+    // T3b (L10 item 5): the login does not trim the password, so neither does the change: what is typed is what is stored and
+    // what the next login must type.
+    it('sends the new password exactly as typed (no trimming), and continues with that same value', () => {
+      const { component, authService } = forzado();
+      component.nuevaClave = ` ${NUEVA} `;
+      component.confirmarClave = ` ${NUEVA} `;
+      component.cambiarClave();
+
+      expect(authService.cambiarClaveObligatoria).toHaveBeenCalledWith('cambio-secreto-1', ` ${NUEVA} `, ` ${NUEVA} `);
+      expect(authService.validateCredentials).toHaveBeenLastCalledWith('ana@veolia.com', ` ${NUEVA} `);
+    });
+
+    // ---------- T3b (L10 item 1): second factor on — the code first, then the change ----------
+
+    const CAMBIO_TRAS_CODIGO = { cambioClave: { requerido: true, token: 'cambio-tras-codigo', expiraEnSegundos: 300, politica: POLITICA } };
+
+    it('with the second factor on, the code step comes first and its answer opens the change; then the flow starts again', () => {
+      const validateCredentials = vi.fn(() => of({ sistemas: SISTEMAS, segundoFactor: PASO_ACTIVO }));
+      const verificar = vi.fn()
+        .mockReturnValueOnce(of(CAMBIO_TRAS_CODIGO))
+        .mockReturnValue(of({ segundoFactorToken: 'prueba-codigo', expiraEnSegundos: 300 }));
+      const { component, authService, router } = validated({ validateCredentials }, { verificar });
+      expect(component.pantalla).toBe('codigo');
+
+      component.verificarCodigo('123456');
+      expect(component.pantalla).toBe('cambioClave');
+      expect(component.sistemas).toEqual([]);
+      expect(component.credentialsValidated).toBe(false);
+      expect(component.politicaCambio).toEqual(POLITICA);
+
+      component.nuevaClave = NUEVA;
+      component.confirmarClave = NUEVA;
+      component.cambiarClave();
+      expect(authService.cambiarClaveObligatoria).toHaveBeenCalledWith('cambio-tras-codigo', NUEVA, NUEVA);
+      expect(validateCredentials).toHaveBeenLastCalledWith('ana@veolia.com', NUEVA);
+      expect(component.pantalla).toBe('codigo');
+
+      component.verificarCodigo('654321');
+      component.selectSistema(1);
+      expect(authService.login).toHaveBeenCalledWith({ correo: 'ana@veolia.com', pass: NUEVA, idSistema: 1, segundoFactorToken: 'prueba-codigo' });
+      expect(router.navigate).toHaveBeenCalledWith(['/']);
+    });
+
+    it('first enrolment: the recovery codes are shown first, then the change step', () => {
+      const confirmarEnrolamiento = vi.fn(() => of({ codigosRecuperacion: [...CODIGOS], ...CAMBIO_TRAS_CODIGO }));
+      const { component } = enrolando({ confirmarEnrolamiento });
+      component.confirmarEnrolamiento('123456');
+      expect(component.codigosRecuperacion).toEqual(CODIGOS);
+
+      component.verCodigos();
+      expect(component.pantalla).toBe('codigos');
+      component.codigosGuardados = true;
+      component.continuarTrasCodigos();
+
+      expect(component.pantalla).toBe('cambioClave');
+      expect(component.codigosRecuperacion).toEqual([]);
+      component.nuevaClave = NUEVA;
+      component.confirmarClave = NUEVA;
+      component.cambiarClave();
+    });
+
+    it('a recovery code that answers the change opens the change step', () => {
+      const recuperacion = vi.fn(() => of({ ...CAMBIO_TRAS_CODIGO, codigosRecuperacionRestantes: 9 }));
+      const { component, authService } = validated({}, { recuperacion });
+      component.usarRecuperacion();
+      component.codigoRecuperacion = 'K7QD-M2XP';
+      component.enviarRecuperacion();
+
+      expect(component.pantalla).toBe('cambioClave');
+      component.nuevaClave = NUEVA;
+      component.confirmarClave = NUEVA;
+      component.cambiarClave();
+      expect(authService.cambiarClaveObligatoria).toHaveBeenCalledWith('cambio-tras-codigo', NUEVA, NUEVA);
     });
 
     it('cancels back to the password step without changing anything', () => {

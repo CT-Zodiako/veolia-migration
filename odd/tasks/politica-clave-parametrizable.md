@@ -22,7 +22,7 @@ Never execute DDL/DML scripts against any Oracle database: scripts are versioned
 | T1b | S1-S3, S7 | Review advisories (L5): F9 migration keeps a stricter stored length (GREATEST) and the DBeaver UPDATE guards itself; ORA-00904 fallback never lowers a stored POCL_LONGMIN; repository enforces digits+specials <= length on read; generator keeps entropy when counts consume most of the length; new API keeps POCL_NUMEROS/POCL_ESPECIAL in sync (count > 0) for rollback; specials counted per code point (emoji = 1) on server and client | worker | d781b75 |
 | T2 | S4, S5 | Lockout: per-user failed-attempt counter + locked flag (F9 script on AUGE_SISUSUARIO), login enforcement, access-log events, manual unlock endpoint and button in the users screen (audited), emergency unlock SQL in docs, tests | worker | c417391 (L6 follow-ups), 53392b6 (db), 14d4644 (login lockout), b5ff7a2 (unlock), d794166 (frontend) |
 | T2b | S4, S5 | Review and verifier advisories (L7) | worker | ebbcfdf (backend), a9de8d9 (frontend) |
-| T3 | S6 | Forced password change at login when the password does not comply with the current policy: login response, change screen, b671b (backend), d152871 (frontend) |
+| T3 | S6 | Forced password change at login when the password does not comply with the current policy: login response, change screen, then the normal flow (2FA included), tests | worker | 37b671b (backend), d152871 (frontend) |
 | T3b | S6, S4 | Review and verifier advisories (L10) | worker | |
 
 ## Log

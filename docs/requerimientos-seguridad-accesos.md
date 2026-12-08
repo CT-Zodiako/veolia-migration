@@ -124,7 +124,7 @@ Garantizar contraseñas robustas mediante una política configurable por el admi
 | RF-F2-9 | Cada cambio de un parámetro de la política queda registrado en la auditoría (F5) con valor anterior y nuevo, usuario y fecha-hora. |
 
 ### Reglas de negocio
-- Un cambio de política aplica solo a contraseñas nuevas; los hashes existentes no se tocan. **Actualizado (odd/tasks/politica-clave-parametrizable.md S6, decisión "Forzar cambio en el próximo login"):** quien ingresa con una contraseña correcta que no cumple la política vigente debe cambiarla en ese ingreso, antes de obtener sesión; la nueva debe cumplir la política vigente y ser distinta de la actual.
+- Un cambio de política aplica solo a contraseñas nuevas; los hashes existentes no se tocan. **Actualizado (odd/tasks/politica-clave-parametrizable.md S6, decisión "Forzar cambio en el próximo login"):** quien ingresa con una contraseña correcta que no cumple la política vigente debe cambiarla en ese ingreso, antes de obtener sesión; la nueva debe cumplir la política vigente y ser distinta de la actual. Si la cuenta tiene doble factor, el cambio se pide recién después de un código válido (T3b).
 - El servidor es la autoridad: la validación del frontend es una ayuda, no una garantía.
 - El mínimo de 10 caracteres es un piso del sistema y no puede reducirse desde la pantalla.
 

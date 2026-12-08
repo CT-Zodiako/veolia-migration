@@ -201,6 +201,8 @@ describe('Contenido del Centro de documentación: seguridad', () => {
     expect(todo).not.toMatch(/Tu contraseña actual sigue sirviendo/);
     expect(texto('Ingresar y elegir el sistema')).toMatch(/ya no cumple la política de contraseñas vigente, antes de seguir la pantalla te pide una nueva/);
     expect(texto('Ingresar y elegir el sistema')).toMatch(/"Cambiar y continuar"/);
+    // T3b (L10 item 1): with the second factor on, the code comes before the new password.
+    expect(texto('Ingresar y elegir el sistema')).toMatch(/Si tenés la verificación en dos pasos, primero te pide el código de la app y recién después la contraseña nueva/);
     expect(texto('Crear una contraseña segura')).toMatch(/en tu próximo ingreso la pantalla te pide una nueva antes de entrar/);
     expect(texto('Configurar la política de contraseñas')).toMatch(/no cumpla la política vigente debe cambiarla en ese ingreso/);
   });

@@ -5,11 +5,12 @@ import { Observable, finalize } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { CommonPrimeNgModules } from '../../../shared/primeng-imports';
-import { AuthService, CambioClaveObligatorio, Sistema, ValidacionCredenciales, esOpcionSuperAdmin } from '../../../services/auth.service';
+import { AuthService, CambioClaveObligatorio, Sistema, ValidacionCredenciales, esOpcionSuperAdmin, leerCambioClave } from '../../../services/auth.service';
 import { PoliticaClave, mensajeRechazoClave } from '../../../services/politica-clave.service';
 import { PasswordStrengthComponent } from '../../shared/password-strength.component';
 import {
-  PasoSegundoFactor, SegundoFactorActivado, SegundoFactorComprobante, SegundoFactorError, SegundoFactorService
+  PasoSegundoFactor, SegundoFactorActivado, SegundoFactorActivadoCambioClave, SegundoFactorCambioClave, SegundoFactorComprobante,
+  SegundoFactorError, SegundoFactorService
 } from '../../../services/segundo-factor.service';
 import { RUTA_INICIO_SUPERADMIN } from '../../../guards/super-admin-exclusivo.guard';
 import { CodigoOtpComponent } from './codigo-otp.component';
@@ -23,6 +24,7 @@ export type PasoEnrolamiento = 1 | 2 | 3 | 'ok';
 export type GuiaTelefono = 'codigo' | 'bloqueo' | 'recuperacion' | 'instalar' | 'escanear' | 'escribir' | 'activado' | 'codigos';
 
 const ARCHIVO_CODIGOS = 'veolia-codigos-recuperacion.txt';
+const CAMBIO_VENCIDO = 'El cambio de contraseña venció. Volvé a ingresar tu contraseña actual.';
 const BLOQUEO_POR_DEFECTO_SEGUNDOS = 300;
 
 @Component({
@@ -76,6 +78,10 @@ export class LoginComponent implements OnDestroy {
   // odd/tasks/politica-clave-parametrizable.md T3 (S6): forced change of a password that does not comply with the policy.
   // The change token lives only here (never in storage, never logged) and is dropped when the step ends.
   private cambioClaveToken: string | null = null;
+  /** T3b: when the change token expires (Date.now() ms, from expiraEnSegundos). */
+  private cambioClaveVence = 0;
+  /** T3b: change token of a first enrolment, used once the recovery codes were saved. */
+  private cambioTrasCodigos: CambioClaveObligatorio | null = null;
   politicaCambio: PoliticaClave | null = null;
   nuevaClave = '';
   confirmarClave = '';
@@ -346,6 +352,7 @@ export class LoginComponent implements OnDestroy {
 
   private iniciarCambioClave(cambio: CambioClaveObligatorio): void {
     this.cambioClaveToken = cambio.token;
+    this.cambioClaveVence = Date.now() + cambio.expiraEnSegundos * 1000;
     this.politicaCambio = cambio.politica;
     this.nuevaClave = '';
     this.confirmarClave = '';
@@ -355,15 +362,31 @@ export class LoginComponent implements OnDestroy {
   }
 
   /**
+   * T3b (L10 item 1): the accepted second-factor code answered the change token instead of the proof: the second factor is
+   * done for this attempt, so its state goes and the change step comes; afterwards the flow starts again from the password.
+   */
+  private cambioClaveTrasSegundoFactor(cambio: CambioClaveObligatorio): void {
+    this.limpiarSegundoFactor();
+    this.credentialsValidated = false;
+    this.sistemas = [];
+    this.idSistema = null;
+    this.iniciarCambioClave(cambio);
+  }
+
+  /**
    * Same checks and messages as the change-password screen, with the policy the server sent. On success the normal
    * flow starts again with the new password (validate-credentials, then the second factor and the system).
+   * T3b (L10 items 5, 8): the passwords go as typed (the login does not trim either); an expired change goes back to the
+   * password without sending; an error other than 400/401 keeps the step, the typed values and the token for a retry.
    */
   cambiarClave(): void {
     const token = this.cambioClaveToken;
     const politica = this.politicaCambio;
     if (!token || !politica || this.cambiandoClave) return;
-    this.nuevaClave = this.nuevaClave?.trim() ?? '';
-    this.confirmarClave = this.confirmarClave?.trim() ?? '';
+    if (Date.now() >= this.cambioClaveVence) {
+      this.cancelarCambioClave(CAMBIO_VENCIDO);
+      return;
+    }
     if (!this.nuevaClave || !this.confirmarClave) {
       this.error = 'Todos los campos son obligatorios';
       return;
@@ -392,17 +415,18 @@ export class LoginComponent implements OnDestroy {
         next: () => {
           if (version !== this.validationVersion) return;
           this.password = nueva;
-          this.limpiarCambioClave();
+          // validateCredentials resets the change step itself (onCredentialsChange).
           this.validateCredentials();
         },
         error: (err) => {
           if (version !== this.validationVersion) return;
-          this.cambiandoClave = false;
           const mensaje = typeof err?.error?.message === 'string' ? err.error.message : '';
           if (err?.status === 401) {
-            this.cancelarCambioClave('El cambio de contraseña venció. Volvé a ingresar tu contraseña actual.');
-          } else {
+            this.cancelarCambioClave(CAMBIO_VENCIDO);
+          } else if (err?.status === 400) {
             this.error = mensaje || 'Error de conexión';
+          } else {
+            this.error = 'No se pudo cambiar la contraseña. Intentá de nuevo.';
           }
           this.changeDetectorRef.markForCheck();
         }
@@ -421,6 +445,7 @@ export class LoginComponent implements OnDestroy {
 
   private limpiarCambioClave(): void {
     this.cambioClaveToken = null;
+    this.cambioClaveVence = 0;
     this.politicaCambio = null;
     this.nuevaClave = '';
     this.confirmarClave = '';
@@ -522,25 +547,29 @@ export class LoginComponent implements OnDestroy {
     const version = this.validationVersion;
     this.verificando = true;
     this.error = '';
-    const peticion: Observable<SegundoFactorComprobante | SegundoFactorActivado> = origen === 'codigo'
-      ? this.segundoFactor.verificar(token, codigo)
-      : this.segundoFactor.confirmarEnrolamiento(token, codigo);
+    const peticion: Observable<SegundoFactorComprobante | SegundoFactorCambioClave | SegundoFactorActivado | SegundoFactorActivadoCambioClave> =
+      origen === 'codigo' ? this.segundoFactor.verificar(token, codigo) : this.segundoFactor.confirmarEnrolamiento(token, codigo);
     peticion
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => { this.verificando = false; }))
       .subscribe({
         next: (respuesta) => {
           if (version !== this.validationVersion) return;
           this.verificando = false;
+          // T3b: the password of this login must be changed: the change token instead of the proof.
+          const cambio = 'cambioClave' in respuesta ? leerCambioClave(respuesta.cambioClave) : null;
           if ('codigosRecuperacion' in respuesta) {
             this.codigosRecuperacion = [...respuesta.codigosRecuperacion];
-            this.comprobante = respuesta.segundoFactorToken;
+            this.comprobante = 'segundoFactorToken' in respuesta ? respuesta.segundoFactorToken : null;
+            this.cambioTrasCodigos = cambio;
             this.pasoToken = null;
             this.enPaso = 'ok';
             this.claveManual = '';
             this.qrPath = '';
             this.focusStep();
+          } else if (cambio) {
+            this.cambioClaveTrasSegundoFactor(cambio);
           } else {
-            this.irSistemas(respuesta.segundoFactorToken, null);
+            this.irSistemas((respuesta as SegundoFactorComprobante).segundoFactorToken, null);
           }
           this.changeDetectorRef.markForCheck();
         },
@@ -587,11 +616,17 @@ export class LoginComponent implements OnDestroy {
     this.segundoFactor.recuperacion(token, codigo)
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => { this.verificando = false; }))
       .subscribe({
-        next: ({ segundoFactorToken, codigosRecuperacionRestantes }) => {
+        next: (respuesta) => {
           if (version !== this.validationVersion) return;
           this.verificando = false;
           this.codigoRecuperacion = '';
-          this.irSistemas(segundoFactorToken, { tipo: 'recuperacion', restantes: codigosRecuperacionRestantes ?? null });
+          const cambio = 'cambioClave' in respuesta ? leerCambioClave(respuesta.cambioClave) : null;
+          if (cambio) {
+            this.cambioClaveTrasSegundoFactor(cambio);
+          } else {
+            const { segundoFactorToken, codigosRecuperacionRestantes } = respuesta as SegundoFactorComprobante;
+            this.irSistemas(segundoFactorToken, { tipo: 'recuperacion', restantes: codigosRecuperacionRestantes ?? null });
+          }
           this.changeDetectorRef.markForCheck();
         },
         error: (err) => {
@@ -613,9 +648,15 @@ export class LoginComponent implements OnDestroy {
 
   /** The codes are shown only once: leaving this screen drops them from memory. */
   continuarTrasCodigos(): void {
-    if (!this.codigosGuardados || !this.comprobante) return;
+    const cambio = this.cambioTrasCodigos;
+    if (!this.codigosGuardados || (!this.comprobante && !cambio)) return;
     this.codigosRecuperacion = [];
-    this.irSistemas(this.comprobante, { tipo: 'activado' });
+    if (cambio) {
+      // T3b: first enrolment of a login whose password must be changed.
+      this.cambioClaveTrasSegundoFactor(cambio);
+      return;
+    }
+    this.irSistemas(this.comprobante!, { tipo: 'activado' });
   }
 
   async copiarClave(): Promise<void> {
@@ -766,7 +807,7 @@ export class LoginComponent implements OnDestroy {
     }
   }
 
-  /** Drops every second-factor secret from memory (tokens, key, QR, recovery codes) and the lockout timer. */
+  /** Drops every second-factor secret from memory (tokens, key, QR, recovery codes, T3b pending change token) and the lockout timer. */
   private limpiarSegundoFactor(): void {
     this.pasoToken = null;
     this.comprobante = null;
@@ -779,6 +820,7 @@ export class LoginComponent implements OnDestroy {
     this.qrTamano = 0;
     this.codigosRecuperacion = [];
     this.codigosGuardados = false;
+    this.cambioTrasCodigos = null;
     this.codigoRecuperacion = '';
     this.verificando = false;
     this.otpInvalido = false;
