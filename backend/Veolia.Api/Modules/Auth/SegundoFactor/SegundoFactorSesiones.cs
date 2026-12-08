@@ -7,12 +7,14 @@ using Veolia.Api.Infrastructure.Auth;
 namespace Veolia.Api.Modules.Auth.SegundoFactor;
 
 /// <summary>A verified pending-second-factor step: the user and the login attempt it belongs to.</summary>
-public sealed record PasoSegundoFactor(string Intento, long SisuId, string Correo, bool SuperAdmin)
+/// <param name="CambioClave">odd/tasks/politica-clave-parametrizable.md T3b: the password of this attempt must be changed, so a
+/// valid code completes it for the change only (<see cref="SegundoFactorSesiones.CompletarParaCambioClave"/>), never with a proof.</param>
+public sealed record PasoSegundoFactor(string Intento, long SisuId, string Correo, bool SuperAdmin, bool CambioClave = false)
 {
     // The attempt id is half of what a proof needs; it is not printed.
     private bool PrintMembers(StringBuilder builder)
     {
-        builder.Append("SisuId = ").Append(SisuId).Append(", SuperAdmin = ").Append(SuperAdmin);
+        builder.Append("SisuId = ").Append(SisuId).Append(", SuperAdmin = ").Append(SuperAdmin).Append(", CambioClave = ").Append(CambioClave);
         return true;
     }
 }
@@ -41,6 +43,12 @@ public sealed record PasoSegundoFactor(string Intento, long SisuId, string Corre
 /// (users go back to the password) and a multi-instance deployment needs sticky sessions or a shared store. Nothing here stores or logs a code, secret
 /// or token.
 /// </para>
+/// <para>
+/// odd/tasks/politica-clave-parametrizable.md T3b (L10 item 1): an attempt started for a password that must be changed
+/// (<see cref="IniciarPaso"/> with cambioClave, kept in this server-side record, not in the token) is never completed with a
+/// proof: <see cref="Completar"/> refuses it and a valid code completes it once with <see cref="CompletarParaCambioClave"/>,
+/// after which the caller hands out the change token instead.
+/// </para>
 /// </summary>
 public sealed class SegundoFactorSesiones(IConfiguration configuration, TimeProvider reloj)
 {
@@ -61,18 +69,19 @@ public sealed class SegundoFactorSesiones(IConfiguration configuration, TimeProv
     }
 
     /// <param name="SinSegundoFactor">T3b: minted by <see cref="EmitirComprobanteSinSegundoFactor"/>, not by a verified code.</param>
-    private sealed record Intento(long SisuId, Fase Fase, DateTimeOffset Expira, bool SinSegundoFactor = false);
+    /// <param name="CambioClave">politica-clave-parametrizable T3b: completed only for the forced password change, never with a proof.</param>
+    private sealed record Intento(long SisuId, Fase Fase, DateTimeOffset Expira, bool SinSegundoFactor = false, bool CambioClave = false);
 
     private readonly ConcurrentDictionary<string, Intento> intentos = new(StringComparer.Ordinal);
     private long ultimaLimpieza;
 
-    /// <summary>New attempt after a correct password; returns the pending token.</summary>
-    public string IniciarPaso(long sisuId, string correo, bool superAdmin)
+    /// <summary>New attempt after a correct password; returns the pending token. <paramref name="cambioClave"/>: that password must be changed (T3b).</summary>
+    public string IniciarPaso(long sisuId, string correo, bool superAdmin, bool cambioClave = false)
     {
         var ahora = reloj.GetUtcNow();
         Limpiar(ahora);
         var id = NuevoIntento();
-        intentos[id] = new Intento(sisuId, Fase.Pendiente, ahora.Add(Vigencia));
+        intentos[id] = new Intento(sisuId, Fase.Pendiente, ahora.Add(Vigencia), CambioClave: cambioClave);
         return AuthJwtProposito.Emitir(Secreto(), PropositoPaso, new Dictionary<string, object>
         {
             ["sub"] = sisuId,
@@ -96,7 +105,7 @@ public sealed class SegundoFactorSesiones(IConfiguration configuration, TimeProv
             return null;
         }
 
-        return new PasoSegundoFactor(id, sisuId, correo.GetString()!, sa.GetBoolean());
+        return new PasoSegundoFactor(id, sisuId, correo.GetString()!, sa.GetBoolean(), intento.CambioClave);
     }
 
     /// <summary>
@@ -106,7 +115,8 @@ public sealed class SegundoFactorSesiones(IConfiguration configuration, TimeProv
     /// </summary>
     public string? Completar(PasoSegundoFactor paso)
     {
-        if (!intentos.TryGetValue(paso.Intento, out var actual) || actual.Fase != Fase.Pendiente || actual.SisuId != paso.SisuId)
+        // politica-clave-parametrizable T3b: an attempt whose password must be changed never gives a proof.
+        if (!intentos.TryGetValue(paso.Intento, out var actual) || actual.Fase != Fase.Pendiente || actual.SisuId != paso.SisuId || actual.CambioClave)
         {
             return null;
         }
@@ -124,6 +134,28 @@ public sealed class SegundoFactorSesiones(IConfiguration configuration, TimeProv
         }
 
         return EmitirComprobante(paso.SisuId, paso.Intento, ahora);
+    }
+
+    /// <summary>
+    /// politica-clave-parametrizable T3b (L10 item 1): ends, once, a pending attempt started for a password that must be changed,
+    /// after its code was verified; no proof exists for it. False when it is not such an attempt, is no longer pending or its
+    /// window is over (the expired attempt is dropped).
+    /// </summary>
+    public bool CompletarParaCambioClave(PasoSegundoFactor paso)
+    {
+        if (!intentos.TryGetValue(paso.Intento, out var actual) || actual.Fase != Fase.Pendiente || actual.SisuId != paso.SisuId || !actual.CambioClave)
+        {
+            return false;
+        }
+
+        var entrada = new KeyValuePair<string, Intento>(paso.Intento, actual);
+        if (reloj.GetUtcNow() >= actual.Expira)
+        {
+            intentos.TryRemove(entrada);
+            return false;
+        }
+
+        return intentos.TryRemove(entrada);
     }
 
     /// <summary>

@@ -27,6 +27,17 @@ public sealed record CambioClavePasoResponse(string Token, int ExpiraEnSegundos,
     public bool Requerido => true;
 }
 
+/// <summary>
+/// T3b (L10 item 1): login code or recovery code accepted for an attempt whose password must be changed: the change token
+/// instead of the proof (and, for a recovery code, how many remain).
+/// </summary>
+public sealed record SegundoFactorCambioClaveResponse(
+    CambioClavePasoResponse CambioClave,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? CodigosRecuperacionRestantes = null);
+
+/// <summary>T3b: first enrolment code of such an attempt: the 10 recovery codes (shown only now) and the change token instead of the proof.</summary>
+public sealed record SegundoFactorActivadoCambioClaveResponse(IReadOnlyList<string> CodigosRecuperacion, CambioClavePasoResponse CambioClave);
+
 /// <summary>Error of POST cambioClaveObligatorio; <see cref="Incumplimientos"/> only for a password that breaks the policy.</summary>
 public sealed record CambioClaveErrorResponse(
     int Status,
@@ -50,6 +61,9 @@ public static class CambioClaveRespuestas
 
     /// <summary>401: missing, forged, expired or spent change token; the screen goes back to the password.</summary>
     public static IActionResult Vencido() => Error(StatusCodes.Status401Unauthorized, VencidoMessage, CodigoVencido);
+
+    /// <summary>200: the new password is stored.</summary>
+    public static IActionResult Actualizada() => new OkObjectResult(new { status = StatusCodes.Status200OK, message = ActualizadaMessage });
 
     public static IActionResult Error(int status, string message, string codigo, IReadOnlyList<string>? incumplimientos = null)
         => new ObjectResult(new CambioClaveErrorResponse(status, message, codigo, incumplimientos)) { StatusCode = status };

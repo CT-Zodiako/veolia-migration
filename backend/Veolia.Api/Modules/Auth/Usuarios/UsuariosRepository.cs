@@ -144,17 +144,35 @@ FROM AUGE_SISUSUARIO
 WHERE SISU_ID = :sisuId
   AND SISU_ESTADO = 1";
 
+    // T3b (L10 item 4): the forced change reads (and writes) only an unlocked account.
+    private const string ClaveActualDesbloqueadaSql = ClaveActualSql + @"
+  AND SISU_BLOQUEADO = 0";
+
     /// <summary>
     /// odd/tasks/politica-clave-parametrizable.md T3 (S6): the forced change at login. The current password is refused before
     /// anything is claimed or written; the change token is claimed right before the write (a refused attempt keeps it), and
     /// the password is stored with the own-change write and audit (<see cref="UsuarioEscritura.CambiarClavePropiaAsync"/>).
     /// Unlike SetChangePassAsync, errors propagate (the global handler answers 500 and logs them).
+    /// T3b (L10 item 4): a locked account is not found (read and write filter SISU_BLOQUEADO = 0, so a lock taken after the
+    /// read changes no row); before F9-T2 (ORA-00904 on that column) there is no lockout and the plain statements run.
     /// </summary>
     public async Task<CambioClaveObligatorioResultado> CambiarClaveObligatoriaAsync(long sisuId, string newPass, Func<bool> reclamarCambio, CancellationToken cancellationToken)
     {
         using var connection = await OpenConnectionAsync(cancellationToken);
-        var currentPass = await connection.QueryFirstOrDefaultAsync<string>(
-            new CommandDefinition(ClaveActualSql, new { sisuId }, cancellationToken: cancellationToken));
+        var conBloqueo = true;
+        string? currentPass;
+        try
+        {
+            currentPass = await connection.QueryFirstOrDefaultAsync<string>(
+                new CommandDefinition(ClaveActualDesbloqueadaSql, new { sisuId }, cancellationToken: cancellationToken));
+        }
+        catch (OracleException ex) when (ex.Number == InvalidIdentifierOraCode)
+        {
+            conBloqueo = false;
+            currentPass = await connection.QueryFirstOrDefaultAsync<string>(
+                new CommandDefinition(ClaveActualSql, new { sisuId }, cancellationToken: cancellationToken));
+        }
+
         if (string.IsNullOrEmpty(currentPass))
         {
             return CambioClaveObligatorioResultado.UsuarioNoEncontrado;
@@ -172,7 +190,7 @@ WHERE SISU_ID = :sisuId
         }
 
         using var transaction = connection.BeginTransaction();
-        if (await UsuarioEscritura.CambiarClavePropiaAsync(connection, transaction, sisuId, hash, logger, cancellationToken) <= 0)
+        if (await UsuarioEscritura.CambiarClavePropiaAsync(connection, transaction, sisuId, hash, logger, cancellationToken, soloDesbloqueada: conBloqueo) <= 0)
         {
             return CambioClaveObligatorioResultado.UsuarioNoEncontrado;
         }

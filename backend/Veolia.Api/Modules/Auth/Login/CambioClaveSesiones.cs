@@ -11,8 +11,13 @@ namespace Veolia.Api.Modules.Auth.Login;
 /// second-factor proof (<see cref="SegundoFactor.SegundoFactorSesiones"/>): a random 128-bit id registered here for the user
 /// and a token signed with its own purpose key (<see cref="AuthJwtProposito"/>, <see cref="Proposito"/>), so it is never a
 /// session token, a second-factor step or a proof. A token is honoured only while its server-side record exists, for its
-/// user and within <see cref="Vigencia"/>; <see cref="Consumir"/> removes it (single use). The record lives in memory, so
+/// user and within <see cref="Vigencia"/>; <see cref="Consumir"/> claims it (single use). The record lives in memory, so
 /// a restart fails closed (the user types the password again). Nothing here stores or logs a token or a password.
+/// T3b (L10 item 3): the claim is taken right before the password write and given back (<see cref="Devolver"/>) when the write
+/// fails, so the token is spent only together with a stored password. A claimed record stays until it expires so that
+/// <see cref="DuenoTrasEscritura"/> recognises the same token again (a retry after a lost answer); it never becomes
+/// claimable again unless given back. Issued for an account with the second factor on only after its code was verified
+/// (SegundoFactorController).
 /// </summary>
 public sealed class CambioClaveSesiones(IConfiguration configuration, TimeProvider reloj)
 {
@@ -25,7 +30,9 @@ public sealed class CambioClaveSesiones(IConfiguration configuration, TimeProvid
 
     private static readonly TimeSpan IntervaloLimpieza = TimeSpan.FromSeconds(30);
 
-    private sealed record Cambio(long SisuId, DateTimeOffset Expira);
+    /// <param name="Reclamado">Claimed for a write in progress or done (<see cref="Consumir"/>).</param>
+    /// <param name="EscrituraIntentada">A write was attempted with it (claimed at least once).</param>
+    private sealed record Cambio(long SisuId, DateTimeOffset Expira, bool Reclamado = false, bool EscrituraIntentada = false);
 
     private readonly ConcurrentDictionary<string, Cambio> cambios = new(StringComparer.Ordinal);
     private long ultimaLimpieza;
@@ -41,11 +48,20 @@ public sealed class CambioClaveSesiones(IConfiguration configuration, TimeProvid
     }
 
     /// <summary>The user of a live, unspent change token; null otherwise (missing, forged, expired, spent). Spends nothing.</summary>
-    public long? Leer(string? token) => LeerEntrada(token)?.Value.SisuId;
+    public long? Leer(string? token) => LeerEntrada(token) is { Value.Reclamado: false } entrada ? entrada.Value.SisuId : null;
 
-    /// <summary>Spends the live token of <paramref name="sisuId"/>; true only for the first caller.</summary>
+    /// <summary>Spends (claims) the live token of <paramref name="sisuId"/>; true only for the first caller.</summary>
     public bool Consumir(string? token, long sisuId)
-        => LeerEntrada(token) is { } entrada && entrada.Value.SisuId == sisuId && cambios.TryRemove(entrada);
+        => LeerEntrada(token) is { Value.Reclamado: false } entrada && entrada.Value.SisuId == sisuId
+            && cambios.TryUpdate(entrada.Key, entrada.Value with { Reclamado = true, EscrituraIntentada = true }, entrada.Value);
+
+    /// <summary>T3b: gives back the claim of <paramref name="sisuId"/> after a write that failed; true when it was claimed.</summary>
+    public bool Devolver(string? token, long sisuId)
+        => LeerEntrada(token) is { Value.Reclamado: true } entrada && entrada.Value.SisuId == sisuId
+            && cambios.TryUpdate(entrada.Key, entrada.Value with { Reclamado = false }, entrada.Value);
+
+    /// <summary>T3b: the user of a live token that a write was attempted with (claimed, or given back after a failure); null otherwise.</summary>
+    public long? DuenoTrasEscritura(string? token) => LeerEntrada(token) is { Value.EscrituraIntentada: true } entrada ? entrada.Value.SisuId : null;
 
     private KeyValuePair<string, Cambio>? LeerEntrada(string? token)
     {

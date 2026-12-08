@@ -214,10 +214,12 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
         Assert.Equal(clave, factory.UsuariosRepository.ResetPasswords[9202]);
     }
 
-    // ---------- Criterio: "Dado un usuario existente con una contraseña anterior que no cumple la política,
-    // cuando inicia sesión, entonces accede normalmente." Login never consults the policy.
+    // ---------- Former criterio "Dado un usuario existente con una contraseña anterior que no cumple la política, cuando
+    // inicia sesión, entonces accede normalmente", replaced by odd/tasks/politica-clave-parametrizable.md S6 ("Forzar cambio
+    // en el próximo login"). T3b (L10 item 7): POST login re-checks the policy, so even with a valid proof a non-compliant
+    // password opens no session (SEGUNDO_FACTOR_REQUERIDO: the screen goes back to the password and the forced change).
     [Fact]
-    public async Task Login_ExistingUserWithNonCompliantPassword_LogsIn_WithoutReadingThePolicy()
+    public async Task Login_ExistingUserWithNonCompliantPassword_AndAProof_OpensNoSession_AfterReadingThePolicy()
     {
         var callsBefore = factory.PoliticaClaveRepository.Calls.Count;
 
@@ -225,8 +227,10 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
             new { correo = "antiguo@veolia.com", pass = TestPasswords.LettersOnly(4), idSistema = 1,
                 segundoFactorToken = SegundoFactorPrueba.Comprobante(factory.Services, TestJwt.AdminSisuId) });
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(callsBefore, factory.PoliticaClaveRepository.Calls.Count);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("SEGUNDO_FACTOR_REQUERIDO", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("codigo").GetString());
+        Assert.DoesNotContain("auth_token", await response.Content.ReadAsStringAsync());
+        Assert.True(factory.PoliticaClaveRepository.Calls.Count > callsBefore);
     }
 
     // ---------- RF-F2-1 + T9 (S2, S6): Módulo de Seguridad endpoints are superadmin-only (server-side).

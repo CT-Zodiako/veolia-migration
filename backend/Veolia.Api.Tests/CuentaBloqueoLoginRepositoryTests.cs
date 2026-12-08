@@ -222,8 +222,8 @@ public sealed class CuentaBloqueoLoginRepositoryTests
         Assert.Equal(["begin", "commit", "begin", "commit"], db.TransactionEvents);
         var aviso = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Warning, aviso.Level);
-        Assert.Equal("No se pudo leer la política de contraseñas: los intentos fallidos se cuentan con el límite más permisivo (10 intentos) "
-            + "mientras no se pueda leer. Este aviso se registra una sola vez por proceso.", aviso.Message);
+        // T3b (L10 item 6): one warning shared by every login read of the policy (PoliticaClaveLectura).
+        Assert.Equal(PoliticaClaveLectura.AvisoIlegible, aviso.Message);
     }
 
     // T3 (L9): the remembered "columns missing" state is timed with the monotonic clock, so a wall-clock change (NTP step,

@@ -40,6 +40,8 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
 {
     private const string NotSuperAdminMessage = "Acceso denegado: esta opción es exclusiva del superadministrador";
     private const string LoginCorreo = "probe@veolia.com";
+    // politica-clave-parametrizable T3b (L10 item 7): POST login re-checks the policy, so the typed password must comply.
+    private static readonly string LoginPass = TestPasswords.Compliant();
     private const string LoginCategory = "Veolia.Api.Modules.Auth.Login.LoginController";
     private const int InvalidIdentifier = 904;
     private const int TableOrViewDoesNotExist = 942;
@@ -218,7 +220,7 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
         }), out var logger, out var comprobante);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => controller.Login(new LoginRequest(LoginCorreo, "p", 1, comprobante), cts.Token));
+            () => controller.Login(new LoginRequest(LoginCorreo, LoginPass, 1, comprobante), cts.Token));
         Assert.Empty(logger.Entries);
     }
 
@@ -228,7 +230,7 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
     {
         var controller = BuildController(new RecordingSuperAdminRepository(_ => throw new OperationCanceledException()), out var logger, out var comprobante);
 
-        var result = await controller.Login(new LoginRequest(LoginCorreo, "p", 1, comprobante), CancellationToken.None);
+        var result = await controller.Login(new LoginRequest(LoginCorreo, LoginPass, 1, comprobante), CancellationToken.None);
 
         var ok = Assert.IsType<OkObjectResult>(result);
         var usuario = JsonSerializer.SerializeToElement(ok.Value).GetProperty("usuario");
@@ -327,7 +329,7 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
         var superAdmin = new RecordingSuperAdminRepository(_ => true);
         var controller = BuildController(superAdmin, out var logger, out var comprobante, sisuId: double.NaN);
 
-        var result = await controller.Login(new LoginRequest(LoginCorreo, "p", 1, comprobante), CancellationToken.None);
+        var result = await controller.Login(new LoginRequest(LoginCorreo, LoginPass, 1, comprobante), CancellationToken.None);
 
         var rechazo = Assert.IsType<ObjectResult>(result);
         Assert.Equal(StatusCodes.Status401Unauthorized, rechazo.StatusCode);
@@ -442,7 +444,7 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
         // T4: the user completed the second factor (proof of SISU_ID 303, the id every readable shape here means).
         var response = await client.PostAsJsonAsync("/api/v1/auth/login", new
         {
-            correo = LoginCorreo, pass = "p", idSistema = 1, segundoFactorToken = SegundoFactorPrueba.Comprobante(app.Services, TestJwt.SuperAdminSisuId)
+            correo = LoginCorreo, pass = LoginPass, idSistema = 1, segundoFactorToken = SegundoFactorPrueba.Comprobante(app.Services, TestJwt.SuperAdminSisuId)
         });
         return (response, logs);
     }

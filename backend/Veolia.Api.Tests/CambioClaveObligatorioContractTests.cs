@@ -26,6 +26,11 @@ namespace Veolia.Api.Tests;
 /// normal flow (second factor included) starts again from validate-credentials with the new password. Wrong passwords
 /// and locked accounts keep the generic 401 (L8) and never reach the change. The access log records the requirement
 /// (CAMBIO_CLAVE_OBLIGATORIO FALLIDO CLAVE_NO_CUMPLE_POLITICA) and the change (CAMBIO_CLAVE_OBLIGATORIO EXITOSO).
+/// T3b (L10): an account with the second factor on gets the normal second-factor step and only a valid code (first
+/// enrolment code, login code or recovery code) yields the change token, instead of the proof; the change uses the same
+/// policy-read fallback as validate-credentials; the token is spent only when the password is stored, and a retry after a
+/// lost answer succeeds without writing again; POST login re-checks the policy, so a proof issued before a tightening opens
+/// no session.
 /// </summary>
 public sealed class CambioClaveObligatorioContractTests(AuthApiSmokeFactory factory) : IClassFixture<AuthApiSmokeFactory>
 {
@@ -177,27 +182,207 @@ public sealed class CambioClaveObligatorioContractTests(AuthApiSmokeFactory fact
         ], e.Log.Registros.ToArray());
     }
 
-    // Second factor on: after the change, validate-credentials starts the second-factor step as usual and the session still
-    // needs its proof.
+    // ---------- T3b (L10 item 1): second factor on ----------
+
+    // The non-compliant password of an account with the second factor on gets exactly the normal second-factor step: no change
+    // token, so a holder of the password alone cannot rotate it. A wrong code gives nothing either.
     [Fact]
-    public async Task Change_ThenTheSecondFactorStep_ThenTheSession()
+    public async Task SecondFactorOn_NonCompliantPassword_GetsTheNormalStep_AndNoChangeTokenWithoutAValidCode()
     {
         var e = Entorno(clave: NoCumple);
-        var token = await TokenCambioAsync(e, Beto, NoCumple);
 
-        Assert.Equal(HttpStatusCode.OK, (await CambiarAsync(e, token, Nueva, Nueva)).StatusCode);
+        var validar = await PostAsync(e, "/api/v1/auth/validate-credentials", new { correo = Beto, pass = NoCumple });
+
+        Assert.Equal(HttpStatusCode.OK, validar.StatusCode);
+        var texto = await validar.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("cambioClave", texto);
+        var cuerpo = await JsonAsync(validar);
+        Assert.Equal(["segundoFactor", "sistemas"], Claves(cuerpo));
+        var sf = cuerpo.GetProperty("segundoFactor");
+        Assert.Equal(["estado", "expiraEnSegundos", "requerido", "requiereEnrolamiento", "token"], Claves(sf));
+        Assert.True(sf.GetProperty("requiereEnrolamiento").GetBoolean());
+        var paso = sf.GetProperty("token").GetString()!;
+
+        // The step token is no change token, and a wrong first code yields neither a change token nor a proof.
+        await AssertVencidoAsync(await CambiarAsync(e, paso, Nueva, Nueva));
+        var clave = (await JsonAsync(await PasoAsync(e, "enrolamiento/iniciar", paso))).GetProperty("claveManual").GetString()!;
+        var malo = await PasoAsync(e, "enrolamiento/confirmar", paso, new { codigoSecreto = Otro(Codigo(clave, e.Reloj)) });
+        Assert.Equal(HttpStatusCode.BadRequest, malo.StatusCode);
+        var maloTexto = await malo.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("cambioClave", maloTexto);
+        Assert.DoesNotContain("segundoFactorToken", maloTexto);
+        await AssertSegundoFactorRequeridoAsync(await PostAsync(e, "/api/v1/auth/login", new { correo = Beto, pass = NoCumple, idSistema = 1 }));
+
+        Assert.Empty(e.Usuarios.Cambios);
+        Assert.Equal(NoCumple, e.Claves[BetoId]);
+        Assert.Contains(new RegistroAcceso(LogAccesoEventos.CambioClaveObligatorio, LogAccesoResultados.Fallido, LogAccesoMotivos.ClaveNoCumplePolitica,
+            BetoId, Beto, false, null, ClientIp, null), e.Log.Registros);
+        Assert.DoesNotContain(e.Log.Registros, r => r.Evento == LogAccesoEventos.CambioClaveObligatorio && r.Resultado == LogAccesoResultados.Exitoso);
+    }
+
+    // The first valid code (enrolment) answers the recovery codes plus the change token instead of the proof; the change then
+    // works and the normal flow (step, code, proof, session) follows with the new password.
+    [Fact]
+    public async Task SecondFactorOn_AfterAValidCode_GetsTheChangeTokenInsteadOfTheProof_ThenChanges_ThenTheSession()
+    {
+        var e = Entorno(clave: NoCumple);
+        var paso = (await JsonAsync(await PostAsync(e, "/api/v1/auth/validate-credentials", new { correo = Beto, pass = NoCumple })))
+            .GetProperty("segundoFactor").GetProperty("token").GetString()!;
+        var clave = (await JsonAsync(await PasoAsync(e, "enrolamiento/iniciar", paso))).GetProperty("claveManual").GetString()!;
+
+        var confirmar = await PasoAsync(e, "enrolamiento/confirmar", paso, new { codigoSecreto = Codigo(clave, e.Reloj) });
+
+        Assert.Equal(HttpStatusCode.OK, confirmar.StatusCode);
+        Assert.Equal("no-store", confirmar.Headers.CacheControl?.ToString());
+        Assert.DoesNotContain("segundoFactorToken", await confirmar.Content.ReadAsStringAsync());
+        var cuerpo = await JsonAsync(confirmar);
+        Assert.Equal(["cambioClave", "codigosRecuperacion"], Claves(cuerpo));
+        Assert.Equal(10, cuerpo.GetProperty("codigosRecuperacion").GetArrayLength());
+        var cambio = cuerpo.GetProperty("cambioClave");
+        Assert.Equal(["expiraEnSegundos", "politica", "requerido", "token"], Claves(cambio));
+        Assert.Equal(300, cambio.GetProperty("expiraEnSegundos").GetInt32());
+        Assert.Equal(15, cambio.GetProperty("politica").GetProperty("longitudMinima").GetInt32());
+        // The step is spent: it gives nothing more.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await PasoAsync(e, "enrolamiento/confirmar", paso, new { codigoSecreto = Codigo(clave, e.Reloj) })).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await CambiarAsync(e, cambio.GetProperty("token").GetString(), Nueva, Nueva)).StatusCode);
+        Assert.Equal(Nueva, e.Claves[BetoId]);
 
         var validar = await JsonAsync(await PostAsync(e, "/api/v1/auth/validate-credentials", new { correo = Beto, pass = Nueva }));
         Assert.Equal(["segundoFactor", "sistemas"], Claves(validar));
-        var sf = validar.GetProperty("segundoFactor");
-        Assert.True(sf.GetProperty("requerido").GetBoolean());
-        await AssertSegundoFactorRequeridoAsync(await PostAsync(e, "/api/v1/auth/login", new { correo = Beto, pass = Nueva, idSistema = 1 }));
-
-        // The step completed (a valid code, as the second-factor routes do) gives the proof that opens the session.
-        var sesiones = e.Host.Services.GetRequiredService<SegundoFactorSesiones>();
-        var comprobante = sesiones.Completar(sesiones.LeerPaso(sf.GetProperty("token").GetString())!);
-        var login = await PostAsync(e, "/api/v1/auth/login", new { correo = Beto, pass = Nueva, idSistema = 1, segundoFactorToken = comprobante });
+        var nuevoPaso = validar.GetProperty("segundoFactor").GetProperty("token").GetString()!;
+        e.Reloj.Avanzar(TimeSpan.FromSeconds(30)); // the next code of the app (the previous one was already used)
+        var verificar = await JsonAsync(await PasoAsync(e, "verificar", nuevoPaso, new { codigoSecreto = Codigo(clave, e.Reloj) }));
+        Assert.Equal(["expiraEnSegundos", "segundoFactorToken"], Claves(verificar));
+        var login = await PostAsync(e, "/api/v1/auth/login",
+            new { correo = Beto, pass = Nueva, idSistema = 1, segundoFactorToken = verificar.GetProperty("segundoFactorToken").GetString() });
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+    }
+
+    // An enrolled account: the login code and the recovery code also answer the change token instead of the proof (the
+    // recovery code keeps its remaining count). PRESERVE: with a compliant password the same codes give the proof.
+    [Fact]
+    public async Task SecondFactorOn_LoginCodeOrRecoveryCode_GiveTheChangeToken_WhenThePasswordNoLongerComplies()
+    {
+        var e = Entorno(clave: Cumple);
+        var paso = (await JsonAsync(await PostAsync(e, "/api/v1/auth/validate-credentials", new { correo = Beto, pass = Cumple })))
+            .GetProperty("segundoFactor").GetProperty("token").GetString()!;
+        var clave = (await JsonAsync(await PasoAsync(e, "enrolamiento/iniciar", paso))).GetProperty("claveManual").GetString()!;
+        var activado = await JsonAsync(await PasoAsync(e, "enrolamiento/confirmar", paso, new { codigoSecreto = Codigo(clave, e.Reloj) }));
+        Assert.Equal(["codigosRecuperacion", "expiraEnSegundos", "segundoFactorToken"], Claves(activado));
+        var recuperacion = activado.GetProperty("codigosRecuperacion")[0].GetString()!;
+
+        e.Politica.Politica = PoliticaClave.PorDefecto with { LongitudMinima = 40 };
+        var activo = (await JsonAsync(await PostAsync(e, "/api/v1/auth/validate-credentials", new { correo = Beto, pass = Cumple }))).GetProperty("segundoFactor");
+        Assert.False(activo.GetProperty("requiereEnrolamiento").GetBoolean());
+        e.Reloj.Avanzar(TimeSpan.FromSeconds(30));
+        var porCodigo = await PasoAsync(e, "verificar", activo.GetProperty("token").GetString(), new { codigoSecreto = Codigo(clave, e.Reloj) });
+        Assert.Equal(HttpStatusCode.OK, porCodigo.StatusCode);
+        var porCodigoCuerpo = await JsonAsync(porCodigo);
+        Assert.Equal(["cambioClave"], Claves(porCodigoCuerpo));
+        Assert.Equal(40, porCodigoCuerpo.GetProperty("cambioClave").GetProperty("politica").GetProperty("longitudMinima").GetInt32());
+
+        var otroPaso = (await JsonAsync(await PostAsync(e, "/api/v1/auth/validate-credentials", new { correo = Beto, pass = Cumple })))
+            .GetProperty("segundoFactor").GetProperty("token").GetString();
+        var porRecuperacion = await JsonAsync(await PasoAsync(e, "recuperacion", otroPaso, new { codigoSecreto = recuperacion }));
+        Assert.Equal(["cambioClave", "codigosRecuperacionRestantes"], Claves(porRecuperacion));
+        Assert.Equal(9, porRecuperacion.GetProperty("codigosRecuperacionRestantes").GetInt32());
+
+        await AssertSegundoFactorRequeridoAsync(await PostAsync(e, "/api/v1/auth/login", new { correo = Beto, pass = Cumple, idSistema = 1 }));
+        Assert.Empty(e.Usuarios.Cambios);
+    }
+
+    // ---------- T3b (L10 items 2, 3): the change itself ----------
+
+    // Item 2: the change reads the policy like validate-credentials: during an outage it checks the most lenient policy
+    // instead of failing.
+    [Fact]
+    public async Task Change_DuringAPolicyReadOutage_ChecksTheMostLenientPolicy_InsteadOfFailing()
+    {
+        var e = Entorno(clave: NoCumple);
+        var token = await TokenCambioAsync(e, Ana, NoCumple);
+        e.Falla.Activa = true;
+
+        var corta = await CambiarAsync(e, token, TestPasswords.LettersOnly(9), TestPasswords.LettersOnly(9));
+        Assert.Equal(HttpStatusCode.BadRequest, corta.StatusCode);
+        Assert.Equal("La contraseña no cumple la política de seguridad: debe tener al menos 10 caracteres.",
+            (await JsonAsync(corta)).GetProperty("message").GetString());
+
+        Assert.Equal(HttpStatusCode.OK, (await CambiarAsync(e, token, TestPasswords.LettersOnly(11), TestPasswords.LettersOnly(11))).StatusCode);
+        Assert.Equal(TestPasswords.LettersOnly(11), e.Claves[AnaId]);
+    }
+
+    // Item 3: a write that fails gives the token back, so the user retries in the same step.
+    [Fact]
+    public async Task Change_WriteFails_TheTokenStaysUsable()
+    {
+        var e = Entorno(clave: NoCumple);
+        var token = await TokenCambioAsync(e, Ana, NoCumple);
+        e.Usuarios.FallarSinEscribir = true;
+
+        var fallo = await CambiarAsync(e, token, Nueva, Nueva);
+
+        Assert.True((int)fallo.StatusCode >= 500, $"got {(int)fallo.StatusCode}");
+        Assert.Equal(NoCumple, e.Claves[AnaId]);
+        Assert.Equal(HttpStatusCode.OK, (await CambiarAsync(e, token, Nueva, Nueva)).StatusCode);
+        Assert.Equal(Nueva, e.Claves[AnaId]);
+    }
+
+    // Item 3: the change was stored but its answer was lost (or the commit reported an error after storing it): the same
+    // request again succeeds without writing twice, so the user is never sent back to type the old password (which would
+    // count as a wrong password). Another password with the spent token is still refused.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Change_StoredButTheAnswerLost_TheSameRequestAgainSucceeds_WithoutWritingTwice(bool errorTrasEscribir)
+    {
+        var e = Entorno(clave: NoCumple);
+        var token = await TokenCambioAsync(e, Ana, NoCumple);
+        e.Usuarios.FallarTrasEscribir = errorTrasEscribir;
+
+        var primero = await CambiarAsync(e, token, Nueva, Nueva);
+        Assert.Equal(errorTrasEscribir, (int)primero.StatusCode >= 500);
+        Assert.Equal(Nueva, e.Claves[AnaId]);
+
+        var reintento = await CambiarAsync(e, token, Nueva, Nueva);
+
+        Assert.Equal(HttpStatusCode.OK, reintento.StatusCode);
+        var cuerpo = await JsonAsync(reintento);
+        Assert.Equal((200, "Contraseña actualizada"), (cuerpo.GetProperty("status").GetInt32(), cuerpo.GetProperty("message").GetString()));
+        Assert.Equal([AnaId], e.Usuarios.Cambios.ToArray());
+        await AssertVencidoAsync(await CambiarAsync(e, token, TestPasswords.Compliant(20), TestPasswords.Compliant(20)));
+        Assert.Equal(Nueva, e.Claves[AnaId]);
+
+        Assert.Equal(["segundoFactor", "sistemas"], Claves(await JsonAsync(await PostAsync(e, "/api/v1/auth/validate-credentials", new { correo = Ana, pass = Nueva }))));
+        Assert.DoesNotContain(e.Log.Registros, r => r.Evento == LogAccesoEventos.Login && r.Resultado == LogAccesoResultados.Fallido);
+    }
+
+    // ---------- T3b (L10 item 7): POST login re-checks the policy ----------
+
+    // A proof minted while the password complied, then the policy tightened: no session (normal system or superadmin mode);
+    // the proof is dropped and the access log says why. The answer is SEGUNDO_FACTOR_REQUERIDO, so the screen goes back to
+    // the password, whose validate-credentials then asks for the change.
+    [Fact]
+    public async Task Login_WithAProofIssuedBeforeThePolicyTightened_OpensNoSession_AndDropsTheProof()
+    {
+        var e = Entorno(clave: Cumple);
+        var comprobante = (await JsonAsync(await PostAsync(e, "/api/v1/auth/validate-credentials", new { correo = Ana, pass = Cumple })))
+            .GetProperty("segundoFactor").GetProperty("segundoFactorToken").GetString();
+        var comprobanteSara = (await JsonAsync(await PostAsync(e, "/api/v1/auth/validate-credentials", new { correo = Sara, pass = Cumple })))
+            .GetProperty("segundoFactor").GetProperty("segundoFactorToken").GetString();
+        e.Politica.Politica = PoliticaClave.PorDefecto with { LongitudMinima = 40 };
+
+        await AssertSegundoFactorRequeridoAsync(await PostAsync(e, "/api/v1/auth/login", new { correo = Ana, pass = Cumple, idSistema = 1, segundoFactorToken = comprobante }));
+        await AssertSegundoFactorRequeridoAsync(await PostAsync(e, "/api/v1/auth/login",
+            new { correo = Sara, pass = Cumple, idSistema = AuthJwt.IdSistemaSuperAdmin, segundoFactorToken = comprobanteSara }));
+
+        Assert.Equal(
+        [
+            new RegistroAcceso(LogAccesoEventos.Login, LogAccesoResultados.Fallido, LogAccesoMotivos.ClaveNoCumplePolitica, AnaId, Ana, false, 1, ClientIp, null),
+            new RegistroAcceso(LogAccesoEventos.Login, LogAccesoResultados.Fallido, LogAccesoMotivos.ClaveNoCumplePolitica, SaraId, Sara, false, null, ClientIp, null)
+        ], e.Log.Registros.ToArray());
+        e.Politica.Politica = PoliticaClave.PorDefecto;
+        await AssertSegundoFactorRequeridoAsync(await PostAsync(e, "/api/v1/auth/login", new { correo = Ana, pass = Cumple, idSistema = 1, segundoFactorToken = comprobante }));
     }
 
     // The new password must comply with the current policy: exact validator message, nothing stored, token kept.
@@ -318,10 +503,10 @@ public sealed class CambioClaveObligatorioContractTests(AuthApiSmokeFactory fact
     {
         var corta = TestPasswords.LettersOnly(9);
         var e = Entorno(clave: TestPasswords.LettersOnly(10), politicaQueFalla: true);
-        e.Claves[BetoId] = corta;
+        e.Claves[AnaId] = corta;
 
-        var normal = await JsonAsync(await PostAsync(e, "/api/v1/auth/validate-credentials", new { correo = Ana, pass = TestPasswords.LettersOnly(10) }));
-        var forzado = await JsonAsync(await PostAsync(e, "/api/v1/auth/validate-credentials", new { correo = Beto, pass = corta }));
+        var normal = await JsonAsync(await PostAsync(e, "/api/v1/auth/validate-credentials", new { correo = Sara, pass = TestPasswords.LettersOnly(10) }));
+        var forzado = await JsonAsync(await PostAsync(e, "/api/v1/auth/validate-credentials", new { correo = Ana, pass = corta }));
 
         Assert.Equal(["segundoFactor", "sistemas"], Claves(normal));
         Assert.Equal(["cambioClave"], Claves(forzado));
@@ -333,7 +518,7 @@ public sealed class CambioClaveObligatorioContractTests(AuthApiSmokeFactory fact
     // ---------- helpers ----------
 
     private sealed record Contexto(HttpClient Client, WebApplicationFactory<Program> Host, SegundoFactorReloj Reloj, StubLogAccesoRepository Log,
-        ConcurrentDictionary<long, string> Claves, UsuariosConClave Usuarios, StubPoliticaClaveRepository Politica);
+        ConcurrentDictionary<long, string> Claves, UsuariosConClave Usuarios, StubPoliticaClaveRepository Politica, PoliticaConFalla Falla);
 
     private Contexto Entorno(string clave, bool politicaQueFalla = false)
     {
@@ -342,6 +527,7 @@ public sealed class CambioClaveObligatorioContractTests(AuthApiSmokeFactory fact
         var claves = new ConcurrentDictionary<long, string> { [AnaId] = clave, [BetoId] = clave, [BloqueadaId] = clave, [SaraId] = clave };
         var usuarios = new UsuariosConClave(claves);
         var politica = new StubPoliticaClaveRepository();
+        var falla = new PoliticaConFalla(politica) { Activa = politicaQueFalla };
         var host = factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureServices(services =>
@@ -358,10 +544,10 @@ public sealed class CambioClaveObligatorioContractTests(AuthApiSmokeFactory fact
                 services.RemoveAll<ILogAccesoRepository>();
                 services.AddSingleton<ILogAccesoRepository>(log);
                 services.RemoveAll<IPoliticaClaveRepository>();
-                services.AddSingleton<IPoliticaClaveRepository>(politicaQueFalla ? new PoliticaQueFalla() : politica);
+                services.AddSingleton<IPoliticaClaveRepository>(falla);
             });
         });
-        return new Contexto(host.CreateClient(), host, reloj, log, claves, usuarios, politica);
+        return new Contexto(host.CreateClient(), host, reloj, log, claves, usuarios, politica, falla);
     }
 
     private static async Task<string> TokenCambioAsync(Contexto e, string correo, string pass)
@@ -375,6 +561,38 @@ public sealed class CambioClaveObligatorioContractTests(AuthApiSmokeFactory fact
         => PostAsync(e, Ruta, new { cambioClaveToken = token, newPass, confirmPass });
 
     private static Task<HttpResponseMessage> PostAsync(Contexto e, string url, object body) => e.Client.PostAsJsonAsync(url, body);
+
+    // A POST to a second-factor step with its pending token.
+    private static async Task<HttpResponseMessage> PasoAsync(Contexto e, string ruta, string? paso, object? cuerpo = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/auth/segundoFactor/{ruta}") { Content = JsonContent.Create(cuerpo ?? new { }) };
+        request.Headers.TryAddWithoutValidation(SegundoFactorController.CabeceraPaso, paso);
+        return await e.Client.SendAsync(request);
+    }
+
+    private static string Codigo(string claveBase32, SegundoFactorReloj reloj)
+        => Totp.Generar(Base32Decodificar(claveBase32), Totp.Paso(reloj.GetUtcNow()));
+
+    private static string Otro(string codigo) => ((int.Parse(codigo) + 1) % 1_000_000).ToString("D6");
+
+    private static byte[] Base32Decodificar(string texto)
+    {
+        const string alfabeto = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        var bytes = new List<byte>();
+        int buffer = 0, bits = 0;
+        foreach (var c in texto)
+        {
+            buffer = (buffer << 5) | alfabeto.IndexOf(c);
+            bits += 5;
+            if (bits >= 8)
+            {
+                bytes.Add((byte)(buffer >> (bits - 8)));
+                bits -= 8;
+            }
+        }
+
+        return bytes.ToArray();
+    }
 
     private static async Task<(HttpStatusCode Status, string Cuerpo)> RespuestaAsync(Contexto e, string correo, string pass)
     {
@@ -422,9 +640,19 @@ public sealed class CambioClaveObligatorioContractTests(AuthApiSmokeFactory fact
         };
     }
 
-    private sealed class PoliticaQueFalla : IPoliticaClaveRepository
+    /// <summary>The stub policy, or an Oracle connection error while <see cref="Activa"/> (an outage).</summary>
+    internal sealed class PoliticaConFalla(StubPoliticaClaveRepository politica) : IPoliticaClaveRepository
     {
-        public Task<PoliticaClave> GetAsync(CancellationToken cancellationToken) => throw SuperAdminRepositoryFailClosedTests.MakeOra(3135);
+        private volatile bool activa;
+
+        internal bool Activa
+        {
+            get => activa;
+            set => activa = value;
+        }
+
+        public Task<PoliticaClave> GetAsync(CancellationToken cancellationToken)
+            => activa ? throw SuperAdminRepositoryFailClosedTests.MakeOra(3135) : politica.GetAsync(cancellationToken);
 
         public Task<PoliticaClaveCambio> UpdateAsync(PoliticaClave nueva, long sisuId, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
@@ -491,10 +719,16 @@ public sealed class CambioClaveObligatorioContractTests(AuthApiSmokeFactory fact
         public Task<IReadOnlyList<object>> GetSistemasByCorreoAsync(string correo, CancellationToken cancellationToken) => throw new NotImplementedException();
     }
 
-    /// <summary>The forced change over the same store: same password refused, token claimed before the write.</summary>
+    /// <summary>
+    /// The forced change over the same store: same password refused, token claimed before the write. T3b: the next write can
+    /// fail before storing (<see cref="FallarSinEscribir"/>, rolled back) or after storing (<see cref="FallarTrasEscribir"/>,
+    /// a commit that reports an error after it took effect).
+    /// </summary>
     internal sealed class UsuariosConClave(ConcurrentDictionary<long, string> claves) : IUsuariosRepository
     {
         internal ConcurrentQueue<long> Cambios { get; } = new();
+        internal bool FallarSinEscribir { get; set; }
+        internal bool FallarTrasEscribir { get; set; }
 
         public Task<CambioClaveObligatorioResultado> CambiarClaveObligatoriaAsync(long sisuId, string newPass, Func<bool> reclamarCambio, CancellationToken cancellationToken)
         {
@@ -513,8 +747,20 @@ public sealed class CambioClaveObligatorioContractTests(AuthApiSmokeFactory fact
                 return Task.FromResult(CambioClaveObligatorioResultado.CambioNoVigente);
             }
 
+            if (FallarSinEscribir)
+            {
+                FallarSinEscribir = false;
+                throw SuperAdminRepositoryFailClosedTests.MakeOra(3135);
+            }
+
             claves[sisuId] = newPass;
             Cambios.Enqueue(sisuId);
+            if (FallarTrasEscribir)
+            {
+                FallarTrasEscribir = false;
+                throw SuperAdminRepositoryFailClosedTests.MakeOra(3135);
+            }
+
             return Task.FromResult(CambioClaveObligatorioResultado.Cambiada);
         }
 

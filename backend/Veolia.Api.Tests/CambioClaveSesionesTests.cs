@@ -82,4 +82,58 @@ public sealed class CambioClaveSesionesTests
         Assert.Null(sesiones.LeerPaso(real));
         Assert.True(cambios.Consumir(real, 101));
     }
+
+    // T3b (L10 item 3): a token claimed for a write that then failed is given back (usable again), and a token used for a
+    // write keeps saying so until it expires, so a retry after a lost answer can be recognised. Nothing else can claim it.
+    [Fact]
+    public void ClaimedToken_IsGivenBackWhenTheWriteFails_AndRemembersTheWriteUntilItExpires()
+    {
+        var (cambios, reloj, _) = Nuevas();
+        var token = cambios.Emitir(101);
+        Assert.Null(cambios.DuenoTrasEscritura(token));
+
+        Assert.True(cambios.Consumir(token, 101));
+        Assert.Null(cambios.Leer(token));
+        Assert.Equal(101L, cambios.DuenoTrasEscritura(token));
+        Assert.False(cambios.Devolver(token, 202)); // another user cannot give it back
+        Assert.True(cambios.Devolver(token, 101));
+        Assert.False(cambios.Devolver(token, 101)); // only a claimed token is given back
+
+        Assert.Equal(101L, cambios.Leer(token));
+        Assert.Equal(101L, cambios.DuenoTrasEscritura(token));
+        Assert.True(cambios.Consumir(token, 101));
+        Assert.False(cambios.Consumir(token, 101));
+
+        reloj.Avanzar(TimeSpan.FromMinutes(5));
+        Assert.Null(cambios.DuenoTrasEscritura(token));
+        Assert.False(cambios.Devolver(token, 101));
+        Assert.Null(cambios.DuenoTrasEscritura("no-es-un-token"));
+    }
+
+    // T3b (L10 item 1): a second-factor step started for a password that must be changed never yields a proof; a valid code
+    // completes it once, for the change only.
+    [Fact]
+    public void StepOfAPasswordToChange_NeverGivesAProof_AndCompletesOnceForTheChange()
+    {
+        var (_, reloj, configuracion) = Nuevas();
+        var sesiones = new SegundoFactorSesiones(configuracion, reloj);
+
+        var paso = sesiones.LeerPaso(sesiones.IniciarPaso(101, "ana@veolia.com", superAdmin: false, cambioClave: true))!;
+        Assert.True(paso.CambioClave);
+        Assert.Null(sesiones.Completar(paso));
+        Assert.True(sesiones.CompletarParaCambioClave(paso));
+        Assert.False(sesiones.CompletarParaCambioClave(paso));
+        Assert.Null(sesiones.LeerPaso(sesiones.IniciarPaso(101, "ana@veolia.com", false, cambioClave: true) + "x"));
+
+        // PRESERVE: a normal step gives its proof and is no change step.
+        var normal = sesiones.LeerPaso(sesiones.IniciarPaso(101, "ana@veolia.com", false))!;
+        Assert.False(normal.CambioClave);
+        Assert.False(sesiones.CompletarParaCambioClave(normal));
+        Assert.True(sesiones.ConsumirComprobante(sesiones.Completar(normal), 101));
+
+        // A change step read in time but completed after its window gives nothing.
+        var tarde = sesiones.LeerPaso(sesiones.IniciarPaso(101, "ana@veolia.com", false, cambioClave: true))!;
+        reloj.Avanzar(TimeSpan.FromMinutes(5));
+        Assert.False(sesiones.CompletarParaCambioClave(tarde));
+    }
 }

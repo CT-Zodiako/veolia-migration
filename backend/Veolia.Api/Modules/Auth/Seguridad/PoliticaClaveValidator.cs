@@ -9,7 +9,8 @@ namespace Veolia.Api.Modules.Auth.Seguridad;
 /// the authority. A special character is any character that is not a letter or a digit (D3).
 /// odd/tasks/politica-clave-parametrizable.md S2/S3: digits and specials are counted against the configured minimums,
 /// one per Unicode code point (T1b: an emoji is 1 special; a lone surrogate reads as U+FFFD, also 1 special).
-/// Only new passwords are checked: login and existing hashes are never validated against it.
+/// Stored hashes are never re-validated. odd/tasks/politica-clave-parametrizable.md T3 (S6): the password typed at login is
+/// checked too (validate-credentials and, T3b, POST login), only to force its change; the hash itself is not touched.
 /// </summary>
 public static class PoliticaClaveValidator
 {

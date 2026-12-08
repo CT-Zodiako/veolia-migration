@@ -42,6 +42,16 @@ namespace Veolia.Api.Modules.Auth.Login;
 /// user then goes through the normal flow again with the new password (the screen re-sends validate-credentials). Access
 /// log: CAMBIO_CLAVE_OBLIGATORIO FALLIDO CLAVE_NO_CUMPLE_POLITICA when the change is required, EXITOSO when it is done.
 /// L9: a policy that cannot be read is replaced by the most lenient one (<see cref="PoliticaClaveLectura"/>).
+/// T3b (L10): with the second factor on, the password alone is not enough to rotate it: validate-credentials answers the
+/// normal second-factor step (systems included, as for any correct password) whose attempt is marked for the change, and
+/// only a valid code there yields the change token, instead of the proof (SegundoFactorController). Without second factor
+/// the change token comes straight from validate-credentials, as in T3. cambioClaveObligatorio reads the policy with the
+/// same fallback; the token is spent only together with the stored password (given back when the write fails), and the
+/// same request after a lost answer gets the same 200 without writing again (so nobody is sent back to type the old,
+/// replaced password, which would count as a failed attempt). A locked account is refused (CAMBIO_CLAVE_VENCIDO, so the
+/// screen goes back to the password, whose answer stays the generic 401). POST login re-checks the typed password against
+/// the current policy: a proof issued before a tightening opens no session (the proof is dropped, LOGIN FALLIDO
+/// CLAVE_NO_CUMPLE_POLITICA, SEGUNDO_FACTOR_REQUERIDO so the screen asks for the password again).
 /// </summary>
 [ApiController]
 [Route("api/v1/auth")]
@@ -62,12 +72,6 @@ public class LoginController(
 {
     private const string InvalidCredentialsMessage = "Correo o contraseña inválida";
     private const string SistemaNoEncontradoMessage = "Sistema no encontrado para el usuario";
-
-    // T3 (S6, L9): what a failed policy read means for the forced change, warned once per process.
-    private static readonly OnceWarningLatch AvisoPoliticaIlegible = new();
-    private static readonly string PoliticaIlegibleMensaje =
-        $"No se pudo leer la política de contraseñas: el ingreso comprueba la contraseña con la política más permisiva ({PoliticaClave.MasPermisiva.LongitudMinima} caracteres, "
-        + "sin mínimos de números ni de caracteres especiales) mientras no se pueda leer. Este aviso se registra una sola vez por proceso.";
 
     [HttpPost("validate-credentials")]
     public async Task<IActionResult> ValidateCredentials([FromBody] ValidateCredentialsRequest request, CancellationToken cancellationToken)
@@ -103,14 +107,19 @@ public class LoginController(
         }
 
         // politica-clave-parametrizable T3 (S6): a correct password that does not comply with the current policy is changed
-        // before anything else; only the change token and the policy come out.
-        var politica = await PoliticaClaveLectura.LeerOMasPermisivaAsync(politicaClave, logger, AvisoPoliticaIlegible, PoliticaIlegibleMensaje, cancellationToken);
-        if (PoliticaClaveValidator.Incumplimientos(request.pass, politica).Count > 0)
+        // before anything else. T3b: without second factor only the change token and the policy come out; with it, the
+        // normal step below, marked so that a valid code yields the change token instead of the proof.
+        var politica = await LeerPoliticaAsync(cancellationToken);
+        var cambioClave = PoliticaClaveValidator.Incumplimientos(request.pass, politica).Count > 0;
+        if (cambioClave)
         {
             await logAcceso.RegistrarAsync(LogAccesoCliente.Registro(HttpContext, LogAccesoEventos.CambioClaveObligatorio, LogAccesoResultados.Fallido,
                 LogAccesoMotivos.ClaveNoCumplePolitica, sisuId, request.correo, false, null), cancellationToken);
-            return Ok(new CambioClaveRequeridoResponse(new CambioClavePasoResponse(
-                cambiosClave.Emitir(sisuId), CambioClaveSesiones.VigenciaSegundos, SeguridadController.ToResponse(politica))));
+            if (!dobleFactorRequerido)
+            {
+                return Ok(new CambioClaveRequeridoResponse(new CambioClavePasoResponse(
+                    cambiosClave.Emitir(sisuId), CambioClaveSesiones.VigenciaSegundos, SeguridadController.ToResponse(politica))));
+            }
         }
 
         // superadmin-multisistema T1 (S4): a superadmin also picks the "Control" mode, even with no system.
@@ -127,7 +136,7 @@ public class LoginController(
 
         var estado = await segundoFactor.ObtenerEstadoAsync(sisuId, cancellationToken);
         var correo = string.IsNullOrWhiteSpace(validacion.Correo) ? request.correo.Trim() : validacion.Correo.Trim();
-        var paso = sesiones.IniciarPaso(sisuId, correo, esSuperAdmin);
+        var paso = sesiones.IniciarPaso(sisuId, correo, esSuperAdmin, cambioClave);
         return Ok(new ValidarCredencialesResponse(sistemas, new SegundoFactorPasoResponse(paso,
             SegundoFactorRespuestas.Estado(estado), SegundoFactorRespuestas.RequiereEnrolamiento(estado), SegundoFactorSesiones.VigenciaSegundos)));
     }
@@ -168,6 +177,16 @@ public class LoginController(
             if (!comprobado)
             {
                 await RegistrarLoginMotivoAsync(LogAccesoResultados.Fallido, LogAccesoMotivos.SegundoFactorInvalido, sisuIdSesion,
+                    request.correo, false, idSistemaLog, cancellationToken);
+                return SegundoFactorRespuestas.Requerido();
+            }
+
+            // politica-clave-parametrizable T3b (L10 item 7): a proof issued before the policy was tightened opens no session with
+            // a password that no longer complies. The proof was just spent; the screen goes back to the password, whose
+            // validate-credentials then asks for the change.
+            if (emiteSesion && PoliticaClaveValidator.Incumplimientos(request.pass, await LeerPoliticaAsync(cancellationToken)).Count > 0)
+            {
+                await RegistrarLoginMotivoAsync(LogAccesoResultados.Fallido, LogAccesoMotivos.ClaveNoCumplePolitica, sisuIdSesion,
                     request.correo, false, idSistemaLog, cancellationToken);
                 return SegundoFactorRespuestas.Requerido();
             }
@@ -225,16 +244,20 @@ public class LoginController(
 
     /// <summary>
     /// T3 (S6): the forced password change. Anonymous route (Program.cs) whose credential is the change token of
-    /// validate-credentials: missing, forged, expired or spent → 401 CAMBIO_CLAVE_VENCIDO. The confirmation must match and
-    /// the new password must comply with the current policy (exact validator message and its list) and differ from the
-    /// current one (400; nothing stored, the token is kept for another try). Then the token is spent and the password stored.
+    /// validate-credentials (T3b: or of the second-factor step): missing, forged, expired or spent → 401 CAMBIO_CLAVE_VENCIDO.
+    /// The confirmation must match and the new password must comply with the current policy (exact validator message and its
+    /// list; T3b: the most lenient policy while it cannot be read, as at validate-credentials) and differ from the current
+    /// one (400; nothing stored, the token is kept for another try). Then the token is spent and the password stored.
+    /// T3b (L10 items 3, 4): the token is given back when the write fails or changes nothing; a token already used for a write
+    /// answers the same request (same new password, now the stored one) with the same 200 and writes nothing; an inactive or
+    /// locked account is 401 CAMBIO_CLAVE_VENCIDO.
     /// </summary>
     [HttpPost("cambioClaveObligatorio")]
     public async Task<IActionResult> CambioClaveObligatorio([FromBody] CambioClaveObligatorioRequest request, CancellationToken cancellationToken)
     {
         Response.Headers.CacheControl = "no-store";
         var token = request.cambioClaveToken;
-        if (cambiosClave.Leer(token) is not { } sisuId)
+        if ((cambiosClave.Leer(token) ?? cambiosClave.DuenoTrasEscritura(token)) is not { } sisuId)
         {
             return CambioClaveRespuestas.Vencido();
         }
@@ -244,28 +267,58 @@ public class LoginController(
             return CambioClaveRespuestas.Error(StatusCodes.Status400BadRequest, CambioClaveRespuestas.NoCoincidenMessage, CambioClaveRespuestas.CodigoNoCoinciden);
         }
 
-        // The stored policy decides (like setChangePass); a read error is a 500, never a laxer check of a new password.
-        var incumplimientos = PoliticaClaveValidator.Incumplimientos(request.newPass, await politicaClave.GetAsync(cancellationToken));
+        var incumplimientos = PoliticaClaveValidator.Incumplimientos(request.newPass, await LeerPoliticaAsync(cancellationToken));
         if (incumplimientos.Count > 0)
         {
             return CambioClaveRespuestas.Error(StatusCodes.Status400BadRequest, PoliticaClaveValidator.MensajeRechazo(incumplimientos)!,
                 CambioClaveRespuestas.CodigoNoCumplePolitica, incumplimientos);
         }
 
-        switch (await usuarios.CambiarClaveObligatoriaAsync(sisuId, request.newPass!, () => cambiosClave.Consumir(token, sisuId), cancellationToken))
+        var reclamado = false;
+        CambioClaveObligatorioResultado resultado;
+        try
         {
-            case CambioClaveObligatorioResultado.ClaveRepetida:
-                return CambioClaveRespuestas.Error(StatusCodes.Status400BadRequest, CambioClaveRespuestas.RepetidaMessage, CambioClaveRespuestas.CodigoRepetida);
+            resultado = await usuarios.CambiarClaveObligatoriaAsync(sisuId, request.newPass!, () => reclamado = cambiosClave.Consumir(token, sisuId), cancellationToken);
+        }
+        catch
+        {
+            // Nothing stored (or not known to be): the token stays usable for the retry.
+            if (reclamado)
+            {
+                cambiosClave.Devolver(token, sisuId);
+            }
+
+            throw;
+        }
+
+        switch (resultado)
+        {
             case CambioClaveObligatorioResultado.Cambiada:
                 // The e-mail is filled from the user by the insert (as for LOGOUT).
                 await logAcceso.RegistrarAsync(LogAccesoCliente.Registro(HttpContext, LogAccesoEventos.CambioClaveObligatorio, LogAccesoResultados.Exitoso,
                     null, sisuId, null, false, null), cancellationToken);
-                return Ok(new { status = StatusCodes.Status200OK, message = CambioClaveRespuestas.ActualizadaMessage });
+                return CambioClaveRespuestas.Actualizada();
+            case CambioClaveObligatorioResultado.ClaveRepetida when cambiosClave.DuenoTrasEscritura(token) == sisuId:
+                // An earlier request with this token stored this very password and its answer was lost: same answer, the token
+                // is spent, nothing is written or logged again.
+                cambiosClave.Consumir(token, sisuId);
+                return CambioClaveRespuestas.Actualizada();
+            case CambioClaveObligatorioResultado.ClaveRepetida:
+                return CambioClaveRespuestas.Error(StatusCodes.Status400BadRequest, CambioClaveRespuestas.RepetidaMessage, CambioClaveRespuestas.CodigoRepetida);
             default:
-                // Spent meanwhile by another request, or the account is no longer active.
+                // Spent meanwhile by another request, or the account is no longer active or is locked.
+                if (reclamado)
+                {
+                    cambiosClave.Devolver(token, sisuId);
+                }
+
                 return CambioClaveRespuestas.Vencido();
         }
     }
+
+    // T3 (L9), T3b (L10 item 6): every login path reads the policy the same way, on the shared warning latch.
+    private Task<PoliticaClave> LeerPoliticaAsync(CancellationToken cancellationToken)
+        => PoliticaClaveLectura.LeerOMasPermisivaAsync(politicaClave, logger, PoliticaClaveLectura.AvisoProceso, cancellationToken);
 
     // T2 (S4): the lockout itself, after the failed LOGIN event of the attempt that caused it. Never throws (RF-F4-10).
     private Task RegistrarBloqueoAsync(long? sisuId, string? correo, int? idSistema, CancellationToken cancellationToken)

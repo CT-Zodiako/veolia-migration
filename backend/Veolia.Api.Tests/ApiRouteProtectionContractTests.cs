@@ -56,11 +56,12 @@ public sealed class ApiRouteProtectionContractTests(AuthApiSmokeFactory factory)
     [InlineData("/api/v1/auth/validate-credentials")]
     public async Task PreLoginRoute_WithoutToken_StaysAnonymous(string url)
     {
-        // T4 (doble-factor): login also carries the second-factor proof (not a session token).
+        // T4 (doble-factor): login also carries the second-factor proof (not a session token). politica-clave-parametrizable
+        // T3b: with a password that complies with the policy (login re-checks it).
         var proof = Veolia.Api.Tests.SegundoFactorPrueba.Comprobante(factory.Services, TestJwt.AdminSisuId);
         using var request = new HttpRequestMessage(HttpMethod.Post, url)
         {
-            Content = new StringContent($"{{\"correo\":\"ada@veolia.com\",\"pass\":\"secret\",\"idSistema\":10,\"segundoFactorToken\":\"{proof}\"}}", Encoding.UTF8, "application/json")
+            Content = new StringContent($"{{\"correo\":\"ada@veolia.com\",\"pass\":\"{TestPasswords.Compliant()}\",\"idSistema\":10,\"segundoFactorToken\":\"{proof}\"}}", Encoding.UTF8, "application/json")
         };
 
         var response = await client.SendAsync(request);

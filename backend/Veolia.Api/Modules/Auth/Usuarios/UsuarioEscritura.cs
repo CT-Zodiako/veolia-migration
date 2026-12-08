@@ -46,17 +46,23 @@ SET SISU_PASS = :newPass, SISU_FECHA_MODIFICACION = SYSDATE
 WHERE SISU_ID = :sisuId
   AND SISU_ESTADO = 1";
 
+    // T3b (L10 item 4): the forced change at login writes only an unlocked account.
+    public const string CambiarClavePropiaDesbloqueadaSql = CambiarClavePropiaSql + @"
+  AND SISU_BLOQUEADO = 0";
+
     public static string HashClave(string clave) => BCrypt.Net.BCrypt.HashPassword(clave, workFactor: BcryptWorkFactor);
 
     /// <summary>
     /// The user's own password change (setChangePass; odd/tasks/politica-clave-parametrizable.md T3: also the forced change at
     /// login): stores <paramref name="hash"/> (from <see cref="HashClave"/>) and audits CLAVE_CAMBIADA as "Contraseña" by the
     /// user, without values, in the caller's transaction. Returns the rows updated (0: not an active user, nothing audited).
+    /// T3b: <paramref name="soloDesbloqueada"/> also requires an unlocked account (forced change, F9-T2 applied).
     /// </summary>
-    public static async Task<int> CambiarClavePropiaAsync(IDbConnection connection, IDbTransaction transaction, long sisuId, string hash, ILogger logger, CancellationToken cancellationToken)
+    public static async Task<int> CambiarClavePropiaAsync(IDbConnection connection, IDbTransaction transaction, long sisuId, string hash, ILogger logger,
+        CancellationToken cancellationToken, bool soloDesbloqueada = false)
     {
-        var rowsAffected = await connection.ExecuteAsync(
-            new CommandDefinition(CambiarClavePropiaSql, new { newPass = hash, sisuId }, transaction, cancellationToken: cancellationToken));
+        var rowsAffected = await connection.ExecuteAsync(new CommandDefinition(soloDesbloqueada ? CambiarClavePropiaDesbloqueadaSql : CambiarClavePropiaSql,
+            new { newPass = hash, sisuId }, transaction, cancellationToken: cancellationToken));
         if (rowsAffected > 0)
         {
             await AuditoriaEscritura.InsertarAsync(connection, transaction,
