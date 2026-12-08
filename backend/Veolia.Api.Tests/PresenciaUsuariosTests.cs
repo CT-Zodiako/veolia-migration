@@ -530,5 +530,10 @@ internal sealed class RelojManual(DateTimeOffset inicio) : TimeProvider
 
     public override DateTimeOffset GetUtcNow() => new(Interlocked.Read(ref ticks), TimeSpan.Zero);
 
+    // politica-clave-parametrizable T3 (L9): the monotonic clock moves with Avanzar too (ColumnasBloqueoFaltantes).
+    public override long GetTimestamp() => Interlocked.Read(ref ticks);
+
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
     public void Avanzar(TimeSpan tiempo) => Interlocked.Add(ref ticks, tiempo.Ticks);
 }

@@ -142,7 +142,8 @@ var anonymousApiRoutes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     "/api/v1/auth/segundoFactor/enrolamiento/iniciar",
     "/api/v1/auth/segundoFactor/enrolamiento/confirmar",
     "/api/v1/auth/segundoFactor/verificar",
-    "/api/v1/auth/segundoFactor/recuperacion"
+    "/api/v1/auth/segundoFactor/recuperacion",
+    "/api/v1/auth/cambioClaveObligatorio"
 };
 
 app.UseWhen(

@@ -73,6 +73,8 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
             "POST api/v1/auth/getGeneralMenuTree",
             "POST api/v1/auth/getUserMenu",
             "POST api/v1/auth/login",
+            // odd/tasks/politica-clave-parametrizable.md T3 (S6): a superadmin's non-compliant password is changed at login too.
+            "POST api/v1/auth/cambioClaveObligatorio",
             // odd/tasks/doble-factor.md T4 (S3): superadmins go through the second-factor login steps too.
             "GET api/v1/auth/segundoFactor/estado",
             "POST api/v1/auth/segundoFactor/enrolamiento/confirmar",
@@ -252,11 +254,12 @@ public sealed class SuperAdminExclusivoContractTests(AuthApiSmokeFactory factory
     [Fact]
     public async Task SuperAdmin_LoginFlow_Works()
     {
+        // politica-clave-parametrizable T3 (S6): a password that complies with the policy (a non-compliant one must be changed first).
         var validate = await client.PostAsJsonAsync("/api/v1/auth/validate-credentials",
-            new { correo = AuthApiSmokeFactory.SuperAdminCorreo, pass = "secret" });
+            new { correo = AuthApiSmokeFactory.SuperAdminCorreo, pass = TestPasswords.Compliant() });
         // T4 (doble-factor): the superadmin gets the pending second-factor step too; the session needs the proof.
         var login = await client.PostAsJsonAsync("/api/v1/auth/login",
-            new { correo = AuthApiSmokeFactory.SuperAdminCorreo, pass = "secret", idSistema = 10,
+            new { correo = AuthApiSmokeFactory.SuperAdminCorreo, pass = TestPasswords.Compliant(), idSistema = 10,
                 segundoFactorToken = SegundoFactorPrueba.Comprobante(factory.Services, TestJwt.SuperAdminSisuId) });
 
         Assert.Equal(HttpStatusCode.OK, validate.StatusCode);

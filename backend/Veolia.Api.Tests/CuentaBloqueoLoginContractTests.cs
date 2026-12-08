@@ -98,7 +98,7 @@ public sealed class CuentaBloqueoLoginContractTests(AuthApiSmokeFactory factory)
     }
 
     // T2b (L7): the real LoginRepository with a policy that cannot be read: the wrong password is counted against the
-    // default limit and answered with the generic 401 plus LOGIN FALLIDO CLAVE_INCORRECTA (never a 500).
+    // most lenient limit (10, T3 L9) and answered with the generic 401 plus LOGIN FALLIDO CLAVE_INCORRECTA (never a 500).
     [Theory]
     [InlineData("/api/v1/auth/validate-credentials")]
     [InlineData("/api/v1/auth/login")]
@@ -118,7 +118,7 @@ public sealed class CuentaBloqueoLoginContractTests(AuthApiSmokeFactory factory)
 
         AssertGenerica(respuesta);
         Assert.Contains(db.Commands, c => c.Sql.StartsWith("UPDATE AUGE_SISUSUARIO SET SISU_INTENTOS_FALLIDOS = SISU_INTENTOS_FALLIDOS + 1", StringComparison.Ordinal)
-            && Equals(c.Binds["maximo"], PoliticaClave.PorDefecto.IntentosBloqueo));
+            && Equals(c.Binds["maximo"], PoliticaClave.MasPermisiva.IntentosBloqueo));
         int? sistema = url.EndsWith("/login", StringComparison.Ordinal) ? 1 : null;
         Assert.Equal(
             [new RegistroAcceso(LogAccesoEventos.Login, LogAccesoResultados.Fallido, LogAccesoMotivos.ClaveIncorrecta, AnaId, Ana, false, sistema, ClientIp, null)],

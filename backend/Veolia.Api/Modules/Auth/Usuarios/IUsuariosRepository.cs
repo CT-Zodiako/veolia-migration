@@ -16,4 +16,21 @@ public interface IUsuariosRepository
     // F2 (RF-F2-5): the controller generates the new password from the active policy; the
     // repository only stores its bcrypt hash (never audited).
     Task ResetPassAsync(long id, string newPass, long actorSisuId, CancellationToken cancellationToken);
+
+    // odd/tasks/politica-clave-parametrizable.md T3 (S6): forced change at login of an active user (the caller already
+    // checked the policy). Refuses the current password; otherwise calls reclamarCambio (spends the single-use change
+    // token) right before storing it with the same write and audit as SetChangePassAsync.
+    Task<CambioClaveObligatorioResultado> CambiarClaveObligatoriaAsync(long sisuId, string newPass, Func<bool> reclamarCambio, CancellationToken cancellationToken);
+}
+
+/// <summary>odd/tasks/politica-clave-parametrizable.md T3 (S6): outcome of <see cref="IUsuariosRepository.CambiarClaveObligatoriaAsync"/>.</summary>
+public enum CambioClaveObligatorioResultado
+{
+    Cambiada,
+    /// <summary>The new password is the current one; nothing claimed nor written.</summary>
+    ClaveRepetida,
+    /// <summary>No active user with that id; nothing claimed nor written.</summary>
+    UsuarioNoEncontrado,
+    /// <summary>The change token was spent by another request first; nothing written.</summary>
+    CambioNoVigente
 }

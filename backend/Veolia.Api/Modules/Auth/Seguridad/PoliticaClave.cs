@@ -28,6 +28,14 @@ public sealed record PoliticaClave(int LongitudMinima, int MinimoNumeros, int Mi
     /// F9 columns are missing.
     /// </summary>
     public static PoliticaClave PorDefecto { get; } = new(15, MinimoNumeros: 3, MinimoEspeciales: 3, IntentosBloqueo: 3);
+
+    /// <summary>
+    /// odd/tasks/politica-clave-parametrizable.md T3 (L9): the most lenient policy the S7 limits allow (10 characters, no
+    /// digits or specials required, 10 attempts). The login applies it when the stored policy cannot be read, so an outage
+    /// never locks an account earlier, nor forces a password change, that any configured policy would not
+    /// (<see cref="PoliticaClaveLectura"/>).
+    /// </summary>
+    public static PoliticaClave MasPermisiva { get; } = new(LongitudMinimaPiso, MinimoNumeros: 0, MinimoEspeciales: 0, IntentosBloqueo: IntentosBloqueoMaximo);
 }
 
 /// <summary>

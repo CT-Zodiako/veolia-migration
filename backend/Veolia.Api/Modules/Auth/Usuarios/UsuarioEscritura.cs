@@ -1,5 +1,6 @@
 using System.Data;
 using Dapper;
+using Oracle.ManagedDataAccess.Client;
 using Veolia.Api.Modules.Auth.Auditoria;
 
 namespace Veolia.Api.Modules.Auth.Usuarios;
@@ -37,7 +38,33 @@ UPDATE AUGE_SISUSUARIO
 SET SISU_PASS = :newPass, SISU_FECHA_MODIFICACION = SYSDATE
 WHERE SISU_ID = :id";
 
+    // F5 RF-F5-3: a password change is a change of the user. Own change of an active user (setChangePass and, T3, the forced
+    // change at login).
+    public const string CambiarClavePropiaSql = @"
+UPDATE AUGE_SISUSUARIO
+SET SISU_PASS = :newPass, SISU_FECHA_MODIFICACION = SYSDATE
+WHERE SISU_ID = :sisuId
+  AND SISU_ESTADO = 1";
+
     public static string HashClave(string clave) => BCrypt.Net.BCrypt.HashPassword(clave, workFactor: BcryptWorkFactor);
+
+    /// <summary>
+    /// The user's own password change (setChangePass; odd/tasks/politica-clave-parametrizable.md T3: also the forced change at
+    /// login): stores <paramref name="hash"/> (from <see cref="HashClave"/>) and audits CLAVE_CAMBIADA as "Contraseña" by the
+    /// user, without values, in the caller's transaction. Returns the rows updated (0: not an active user, nothing audited).
+    /// </summary>
+    public static async Task<int> CambiarClavePropiaAsync(IDbConnection connection, IDbTransaction transaction, long sisuId, string hash, ILogger logger, CancellationToken cancellationToken)
+    {
+        var rowsAffected = await connection.ExecuteAsync(
+            new CommandDefinition(CambiarClavePropiaSql, new { newPass = hash, sisuId }, transaction, cancellationToken: cancellationToken));
+        if (rowsAffected > 0)
+        {
+            await AuditoriaEscritura.InsertarAsync(connection, transaction,
+                new RegistroAuditoria(AuditoriaTipos.ClaveCambiada, sisuId, sisuId, CampoContrasena, null, null), logger, cancellationToken);
+        }
+
+        return rowsAffected;
+    }
 
     /// <summary>
     /// Stores <paramref name="hash"/> (from <see cref="HashClave"/>, computed before the transaction so no lock waits on
@@ -56,13 +83,27 @@ WHERE SISU_ID = :id";
         return rowsAffected;
     }
 
+    // ORA-00904 "invalid identifier": the F9-T2 lockout columns are missing.
+    private const int InvalidIdentifierOraCode = 904;
+
     /// <summary>
     /// T2 (S5): unlocks the account (counter and lock date cleared) and audits USUARIO_DESBLOQUEADO "Sí" -> "No", in the
     /// caller's transaction after its own locks and checks. False when the account was not locked (nothing written).
+    /// T2b (L7): null when the F9-T2 columns are missing (ORA-00904 on the unlock UPDATE; nothing written, the caller does
+    /// not commit). T3 (L9): only that UPDATE is covered: any error of the audit write propagates.
     /// </summary>
-    public static async Task<bool> DesbloquearAsync(IDbConnection connection, IDbTransaction transaction, long id, long actorSisuId, ILogger logger, CancellationToken cancellationToken)
+    public static async Task<bool?> DesbloquearAsync(IDbConnection connection, IDbTransaction transaction, long id, long actorSisuId, ILogger logger, CancellationToken cancellationToken)
     {
-        var rowsAffected = await connection.ExecuteAsync(new CommandDefinition(DesbloquearSql, new { id }, transaction, cancellationToken: cancellationToken));
+        int rowsAffected;
+        try
+        {
+            rowsAffected = await connection.ExecuteAsync(new CommandDefinition(DesbloquearSql, new { id }, transaction, cancellationToken: cancellationToken));
+        }
+        catch (OracleException ex) when (ex.Number == InvalidIdentifierOraCode)
+        {
+            return null;
+        }
+
         if (rowsAffected == 0)
         {
             return false;

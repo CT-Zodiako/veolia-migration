@@ -192,29 +192,59 @@ public sealed class CuentaBloqueoLoginRepositoryTests
 
     // ---------- T2b (L7): the policy cannot be read ----------
 
-    // A wrong password still counts (against the default limit, 3) and keeps the normal wrong-password result, so the
-    // controller answers the usual 401 and logs LOGIN FALLIDO; the failed read is warned.
+    // A wrong password still counts and keeps the normal wrong-password result, so the controller answers the usual 401
+    // and logs LOGIN FALLIDO. T3 (L9): it is counted against the most lenient limit the policy allows (10, S7), so an
+    // outage never locks earlier than any configured policy would, and the warning is latched (once per process).
     [Fact]
-    public async Task WrongPassword_PolicyReadFails_CountsAgainstTheDefaultLimit_AndWarns()
+    public async Task WrongPassword_PolicyReadFails_CountsAgainstTheMostLenientLimit_AndWarnsOnce()
     {
         var db = new AudRecConnection()
-            .Responder("FROM AUGE_SISUSUARIO WHERE LOWER(SISU_CORREO)", Usuario(intentos: 1, bloqueado: 0))
-            .Responder(LeerContadorSql, Tabla(["SISU_INTENTOS_FALLIDOS", "SISU_BLOQUEADO"], [2m, 0m]));
+            .Responder("FROM AUGE_SISUSUARIO WHERE LOWER(SISU_CORREO)", Usuario(intentos: 1, bloqueado: 0), Usuario(intentos: 2, bloqueado: 0))
+            .Responder(LeerContadorSql, Tabla(["SISU_INTENTOS_FALLIDOS", "SISU_BLOQUEADO"], [2m, 0m]), Tabla(["SISU_INTENTOS_FALLIDOS", "SISU_BLOQUEADO"], [3m, 0m]));
         var logger = new ListLogger();
         var repository = new LoginRepository(new AudRecFactory(db), Configuracion(), new BcryptVerificadorClave(), new PoliticaQueFalla(),
             logger, new OnceWarningLatch());
 
-        var resultado = await repository.ValidarCredencialesDobleFactorAsync(Correo, WrongPass, default);
+        var primero = await repository.ValidarCredencialesDobleFactorAsync(Correo, WrongPass, default);
+        var segundo = await repository.LoginAsync(Correo, WrongPass, 1, default);
 
-        Assert.Equal(new ValidacionCredencialesResult(null, LoginMotivoFallo.ClaveIncorrecta, AnaId), resultado.Validacion);
-        var update = Assert.Single(db.Commands, c => c.Sql.StartsWith("UPDATE", StringComparison.Ordinal));
-        Assert.Equal(RegistrarFalloSql, update.Sql);
-        Assert.Equal(new Dictionary<string, object?> { ["maximo"] = PoliticaClave.PorDefecto.IntentosBloqueo, ["sisuId"] = AnaId }, update.Binds);
-        Assert.Equal(3, PoliticaClave.PorDefecto.IntentosBloqueo);
-        Assert.Equal(["begin", "commit"], db.TransactionEvents);
+        Assert.Equal(new ValidacionCredencialesResult(null, LoginMotivoFallo.ClaveIncorrecta, AnaId), primero.Validacion);
+        Assert.Equal(new LoginRepositoryResult(LoginOutcomeKind.InvalidCredentials, "Correo o contraseña inválida",
+            Motivo: LoginMotivoFallo.ClaveIncorrecta, SisuIdIntento: AnaId), segundo);
+        var updates = db.Commands.Where(c => c.Sql.StartsWith("UPDATE", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, updates.Count);
+        Assert.All(updates, u =>
+        {
+            Assert.Equal(RegistrarFalloSql, u.Sql);
+            Assert.Equal(new Dictionary<string, object?> { ["maximo"] = 10, ["sisuId"] = AnaId }, u.Binds);
+        });
+        Assert.Equal(10, PoliticaClave.IntentosBloqueoMaximo);
+        Assert.Equal(["begin", "commit", "begin", "commit"], db.TransactionEvents);
         var aviso = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Warning, aviso.Level);
-        Assert.Equal("No se pudo leer la política de contraseñas: el intento fallido se cuenta con el límite por defecto (3 intentos).", aviso.Message);
+        Assert.Equal("No se pudo leer la política de contraseñas: los intentos fallidos se cuentan con el límite más permisivo (10 intentos) "
+            + "mientras no se pueda leer. Este aviso se registra una sola vez por proceso.", aviso.Message);
+    }
+
+    // T3 (L9): the remembered "columns missing" state is timed with the monotonic clock, so a wall-clock change (NTP step,
+    // manual change) neither ends it early nor extends it.
+    [Fact]
+    public void MissingLockoutColumns_AreTimedWithTheMonotonicClock_NotTheWallClock()
+    {
+        var reloj = new RelojSaltos();
+        var faltantes = new ColumnasBloqueoFaltantes(reloj);
+        Assert.False(faltantes.Faltan);
+
+        faltantes.Registrar();
+        reloj.SaltarHoraDePared(TimeSpan.FromHours(1));
+        Assert.True(faltantes.Faltan);
+        reloj.SaltarHoraDePared(TimeSpan.FromHours(-3));
+        Assert.True(faltantes.Faltan);
+
+        reloj.Transcurrir(ColumnasBloqueoFaltantes.Reintento - TimeSpan.FromSeconds(1));
+        Assert.True(faltantes.Faltan);
+        reloj.Transcurrir(TimeSpan.FromSeconds(1));
+        Assert.False(faltantes.Faltan);
     }
 
     // Reset statement: only the counter, only while unlocked. A lock that a concurrent failure committed between the
@@ -368,6 +398,25 @@ public sealed class CuentaBloqueoLoginRepositoryTests
     private static DataTable Usuario(int intentos, int bloqueado, int estado = 1)
         => Tabla(["SISU_ID", "SISU_NOMBRE", "SISU_APELLIDO", "SISU_CORREO", "SISU_PASS", "SISU_ESTADO", "SISU_DOBLEFACTOR", "SISU_INTENTOS_FALLIDOS", "SISU_BLOQUEADO"],
             [(decimal)AnaId, "Ana", "Pérez", Correo, Hash, (decimal)estado, 0m, (decimal)intentos, (decimal)bloqueado]);
+
+    /// <summary>Wall clock and monotonic clock moved independently (a wall-clock step does not move the timestamp).</summary>
+    private sealed class RelojSaltos : TimeProvider
+    {
+        private DateTimeOffset pared = new(2026, 12, 7, 9, 0, 0, TimeSpan.Zero);
+        private long marca = 1_000_000;
+
+        public override DateTimeOffset GetUtcNow() => pared;
+        public override long GetTimestamp() => marca;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public void SaltarHoraDePared(TimeSpan salto) => pared += salto;
+
+        public void Transcurrir(TimeSpan tiempo)
+        {
+            pared += tiempo;
+            marca += tiempo.Ticks;
+        }
+    }
 
     private sealed class PoliticaQueFalla : IPoliticaClaveRepository
     {

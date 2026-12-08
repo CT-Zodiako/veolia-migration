@@ -468,7 +468,11 @@ public sealed class SuperAdminRepositoryFailClosedTests(AuthApiSmokeFactory fact
             new SegundoFactorService(new SegundoFactorRepositorioMemoria(), new SegundoFactorCifrado(SegundoFactorTestHost.Clave), TimeProvider.System,
                 Microsoft.Extensions.Options.Options.Create(new SegundoFactorOpciones())),
             sesiones,
-            new Veolia.Api.Modules.Auth.Presencia.PresenciaUsuarios(TimeProvider.System))
+            new Veolia.Api.Modules.Auth.Presencia.PresenciaUsuarios(TimeProvider.System),
+            new StubPoliticaClaveRepository(),
+            new CambioClaveSesiones(new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["Auth:JwtSecret"] = TestJwt.Secret }).Build(), TimeProvider.System),
+            new StubUsuariosRepository())
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };

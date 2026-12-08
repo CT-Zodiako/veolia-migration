@@ -108,6 +108,38 @@ public sealed class CuentaDesbloqueoTests(AuthApiSmokeFactory factory) : IClassF
         Assert.Equal(["begin", "rollback"], db.TransactionEvents);
     }
 
+    // T3 (L9): the ORA-00904 fallback covers only the unlock UPDATE (the F9-T2 columns); the same error on the audit write
+    // is not "lockout unavailable": it propagates and the transaction rolls back.
+    [Fact]
+    public async Task Usuario_Ora904OnTheAuditWrite_Propagates_AndRollsBack()
+    {
+        var db = new AudRecConnection
+        {
+            FailWith = sql => sql.StartsWith("INSERT INTO AUGE_AUDITORIA", StringComparison.Ordinal) ? SuperAdminRepositoryFailClosedTests.MakeOra(904) : null
+        }.Responder(ObjetivoProtegidoSql, Tabla(["SISU_SUPERADMIN"], [0m]));
+
+        var ex = await Assert.ThrowsAsync<Oracle.ManagedDataAccess.Client.OracleException>(() => Repositorio(db).DesbloquearUsuarioAsync(44, TestJwt.AdminSisuId, default));
+
+        Assert.Equal(904, ex.Number);
+        Assert.Equal(["begin", "rollback"], db.TransactionEvents);
+    }
+
+    [Fact]
+    public async Task SuperAdmin_Ora904OnTheAuditWrite_Propagates_AndRollsBack()
+    {
+        var db = new AudRecConnection
+            {
+                FailWith = sql => sql.StartsWith("INSERT INTO AUGE_AUDITORIA", StringComparison.Ordinal) ? SuperAdminRepositoryFailClosedTests.MakeOra(904) : null
+            }
+            .Responder(LockSuperAdmins, Ids("SISU_ID", 303, 304))
+            .Responder(ObjetivoSuperAdminSql, Tabla(["SISU_ESTADO", "SISU_SUPERADMIN"], [1m, 1m]));
+
+        var ex = await Assert.ThrowsAsync<Oracle.ManagedDataAccess.Client.OracleException>(() => Repositorio(db).DesbloquearSuperAdminAsync(304, 303, default));
+
+        Assert.Equal(904, ex.Number);
+        Assert.Equal(["begin", "rollback"], db.TransactionEvents);
+    }
+
     // Any other Oracle error still propagates (no silent fallback).
     [Fact]
     public async Task Usuario_OtherOracleErrors_Propagate()

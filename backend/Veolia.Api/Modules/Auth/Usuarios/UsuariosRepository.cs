@@ -104,24 +104,11 @@ WHERE SISU_ID = :id";
             return (403, "Las contraseñas no coinciden", "Las contraseñas no coinciden");
         }
 
-        const string currentPassSql = @"
-SELECT SISU_PASS
-FROM AUGE_SISUSUARIO
-WHERE SISU_ID = :sisuId
-  AND SISU_ESTADO = 1";
-
-        // F5 RF-F5-3: a password change is a change of the user.
-        const string updateSql = @"
-UPDATE AUGE_SISUSUARIO
-SET SISU_PASS = :newPass, SISU_FECHA_MODIFICACION = SYSDATE
-WHERE SISU_ID = :sisuId
-  AND SISU_ESTADO = 1";
-
         try
         {
             using var connection = await OpenConnectionAsync(cancellationToken);
             var currentPass = await connection.QueryFirstOrDefaultAsync<string>(
-                new CommandDefinition(currentPassSql, new { sisuId }, cancellationToken: cancellationToken));
+                new CommandDefinition(ClaveActualSql, new { sisuId }, cancellationToken: cancellationToken));
 
             if (string.IsNullOrEmpty(currentPass))
             {
@@ -135,17 +122,12 @@ WHERE SISU_ID = :sisuId
 
             var hashedNewPass = UsuarioEscritura.HashClave(newPass);
             using var transaction = connection.BeginTransaction();
-            var rowsAffected = await connection.ExecuteAsync(
-                new CommandDefinition(updateSql, new { newPass = hashedNewPass, sisuId }, transaction, cancellationToken: cancellationToken));
-
-            if (rowsAffected <= 0)
+            // F5: the user's own change, audited without any password value.
+            if (await UsuarioEscritura.CambiarClavePropiaAsync(connection, transaction, sisuId, hashedNewPass, logger, cancellationToken) <= 0)
             {
                 return (500, "No se actualizó la contraseña", "No se actualizó la contraseña");
             }
 
-            // F5: the user's own change, audited without any password value.
-            await AuditoriaEscritura.InsertarAsync(connection, transaction,
-                new RegistroAuditoria(AuditoriaTipos.ClaveCambiada, sisuId, sisuId, CampoContrasena, null, null), logger, cancellationToken);
             transaction.Commit();
             return (200, "OK", "Contraseña actualizada");
         }
@@ -153,6 +135,50 @@ WHERE SISU_ID = :sisuId
         {
             return (500, ex.Message, "No se pudo cambiar la contraseña");
         }
+    }
+
+    // Stored hash of an active user (own change and forced change).
+    private const string ClaveActualSql = @"
+SELECT SISU_PASS
+FROM AUGE_SISUSUARIO
+WHERE SISU_ID = :sisuId
+  AND SISU_ESTADO = 1";
+
+    /// <summary>
+    /// odd/tasks/politica-clave-parametrizable.md T3 (S6): the forced change at login. The current password is refused before
+    /// anything is claimed or written; the change token is claimed right before the write (a refused attempt keeps it), and
+    /// the password is stored with the own-change write and audit (<see cref="UsuarioEscritura.CambiarClavePropiaAsync"/>).
+    /// Unlike SetChangePassAsync, errors propagate (the global handler answers 500 and logs them).
+    /// </summary>
+    public async Task<CambioClaveObligatorioResultado> CambiarClaveObligatoriaAsync(long sisuId, string newPass, Func<bool> reclamarCambio, CancellationToken cancellationToken)
+    {
+        using var connection = await OpenConnectionAsync(cancellationToken);
+        var currentPass = await connection.QueryFirstOrDefaultAsync<string>(
+            new CommandDefinition(ClaveActualSql, new { sisuId }, cancellationToken: cancellationToken));
+        if (string.IsNullOrEmpty(currentPass))
+        {
+            return CambioClaveObligatorioResultado.UsuarioNoEncontrado;
+        }
+
+        if (BCrypt.Net.BCrypt.Verify(newPass, currentPass))
+        {
+            return CambioClaveObligatorioResultado.ClaveRepetida;
+        }
+
+        var hash = UsuarioEscritura.HashClave(newPass);
+        if (!reclamarCambio())
+        {
+            return CambioClaveObligatorioResultado.CambioNoVigente;
+        }
+
+        using var transaction = connection.BeginTransaction();
+        if (await UsuarioEscritura.CambiarClavePropiaAsync(connection, transaction, sisuId, hash, logger, cancellationToken) <= 0)
+        {
+            return CambioClaveObligatorioResultado.UsuarioNoEncontrado;
+        }
+
+        transaction.Commit();
+        return CambioClaveObligatorioResultado.Cambiada;
     }
 
     public Task<IReadOnlyList<object>> GetAllUsersAsync(bool marcarProtegidos, CancellationToken cancellationToken)
@@ -319,7 +345,6 @@ WHERE SISU_ID = :id";
     }
 
     private const string DuplicateEmailMessage = "El correo ya se encuentra registrado";
-    private const string CampoContrasena = UsuarioEscritura.CampoContrasena;
 
     private static void AgregarCambio(List<RegistroAuditoria> cambios, long actorSisuId, long id, string campo, string? anterior, string nuevo)
     {

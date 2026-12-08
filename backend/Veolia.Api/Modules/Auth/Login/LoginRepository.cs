@@ -13,7 +13,8 @@ namespace Veolia.Api.Modules.Auth.Login;
 /// Password check of every login path (validate-credentials, login, the superadmin mode) and the session data.
 /// odd/tasks/politica-clave-parametrizable.md T2 (S4): the same check counts consecutive wrong passwords per user and locks
 /// the account at the policy's IntentosBloqueo (<see cref="CuentaBloqueo"/>); <paramref name="politicaClave"/> gives that
-/// limit (the default policy when absent, or when it cannot be read: T2b). Without the F9-T2 columns the login works
+/// limit (the default policy when absent; T3 (L9): the most lenient one, warned once (<paramref name="avisoPoliticaIlegible"/>),
+/// when it cannot be read). Without the F9-T2 columns the login works
 /// without lockout, warned once per process (<paramref name="avisoBloqueoFaltante"/>); T2b (L7): that state is remembered
 /// (<paramref name="columnasBloqueoFaltantes"/>, process-wide under DI, per instance otherwise) so the failing SELECT is
 /// not sent on every login.
@@ -25,19 +26,28 @@ public class LoginRepository(
     IPoliticaClaveRepository? politicaClave,
     ILogger<LoginRepository> logger,
     OnceWarningLatch avisoBloqueoFaltante,
-    ColumnasBloqueoFaltantes? columnasBloqueoFaltantes = null) : ILoginRepository, ILoginMotivoRepository, ILoginDobleFactorRepository, ILoginModoSuperAdminRepository
+    ColumnasBloqueoFaltantes? columnasBloqueoFaltantes = null,
+    OnceWarningLatch? avisoPoliticaIlegible = null) : ILoginRepository, ILoginMotivoRepository, ILoginDobleFactorRepository, ILoginModoSuperAdminRepository
 {
     private static readonly OnceWarningLatch ProcesoAvisoBloqueoFaltante = new();
     private static readonly ColumnasBloqueoFaltantes ProcesoColumnasBloqueoFaltantes = new(TimeProvider.System);
+    private static readonly OnceWarningLatch ProcesoAvisoPoliticaIlegible = new();
 
     private readonly ColumnasBloqueoFaltantes columnasBloqueo = columnasBloqueoFaltantes ?? new(TimeProvider.System);
+    private readonly OnceWarningLatch avisoPolitica = avisoPoliticaIlegible ?? new();
+
+    // T3 (L9): what a failed policy read means for the lockout count.
+    private static readonly string PoliticaIlegibleMensaje =
+        $"No se pudo leer la política de contraseñas: los intentos fallidos se cuentan con el límite más permisivo ({PoliticaClave.MasPermisiva.IntentosBloqueo} intentos) "
+        + "mientras no se pueda leer. Este aviso se registra una sola vez por proceso.";
 
     // ORA-00904 "invalid identifier": the F9-T2 lockout columns have not been added yet.
     private const int InvalidIdentifierOraCode = 904;
 
     /// <summary>DI: bcrypt, the stored policy and the process-wide warning latch.</summary>
     public LoginRepository(IOracleConnectionFactory connectionFactory, IConfiguration configuration, IPoliticaClaveRepository politicaClave, ILogger<LoginRepository> logger)
-        : this(connectionFactory, configuration, new BcryptVerificadorClave(), politicaClave, logger, ProcesoAvisoBloqueoFaltante, ProcesoColumnasBloqueoFaltantes)
+        : this(connectionFactory, configuration, new BcryptVerificadorClave(), politicaClave, logger, ProcesoAvisoBloqueoFaltante, ProcesoColumnasBloqueoFaltantes,
+            ProcesoAvisoPoliticaIlegible)
     {
     }
 
@@ -271,30 +281,13 @@ ORDER BY CASE WHEN SISU_ESTADO = 1 THEN 0 ELSE 1 END";
         return contador is not null && ReadLong(ToDictionary(contador), "SISU_BLOQUEADO") != 0;
     }
 
-    // T2b (L7): a policy that cannot be read never turns a wrong password into an error: it is counted against the default
-    // limit (warned), so the caller still answers the usual 401 and logs the failed login. A cancelled request propagates.
+    // T2b (L7): a policy that cannot be read never turns a wrong password into an error, so the caller still answers the
+    // usual 401 and logs the failed login. T3 (L9): it is counted against the most lenient limit (10), never earlier than
+    // any configured policy, and warned once (PoliticaClaveLectura). A cancelled request propagates.
     private async Task<int> LeerIntentosBloqueoAsync(CancellationToken cancellationToken)
-    {
-        if (politicaClave is null)
-        {
-            return PoliticaClave.PorDefecto.IntentosBloqueo;
-        }
-
-        try
-        {
-            return (await politicaClave.GetAsync(cancellationToken)).IntentosBloqueo;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "No se pudo leer la política de contraseñas: el intento fallido se cuenta con el límite por defecto ({IntentosBloqueo} intentos).",
-                PoliticaClave.PorDefecto.IntentosBloqueo);
-            return PoliticaClave.PorDefecto.IntentosBloqueo;
-        }
-    }
+        => politicaClave is null
+            ? PoliticaClave.PorDefecto.IntentosBloqueo
+            : (await PoliticaClaveLectura.LeerOMasPermisivaAsync(politicaClave, logger, avisoPolitica, PoliticaIlegibleMensaje, cancellationToken)).IntentosBloqueo;
 
     public async Task<ValidacionCredencialesResult> ValidarCredencialesAsync(string correo, string pass, CancellationToken cancellationToken)
         => (await ValidarCredencialesDobleFactorAsync(correo, pass, cancellationToken)).Validacion;

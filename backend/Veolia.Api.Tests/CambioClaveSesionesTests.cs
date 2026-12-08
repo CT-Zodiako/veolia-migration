@@ -1,0 +1,85 @@
+using Microsoft.Extensions.Configuration;
+using Veolia.Api.Infrastructure.Auth;
+using Veolia.Api.Modules.Auth.Login;
+using Veolia.Api.Modules.Auth.SegundoFactor;
+
+namespace Veolia.Api.Tests;
+
+/// <summary>
+/// odd/tasks/politica-clave-parametrizable.md T3 (S6): the forced-change token issued by validate-credentials when the typed
+/// (correct) password does not comply with the policy. Short-lived, single use, bound to its user by a server-side record
+/// (a correct signature alone is never enough), and never a session token, a second-factor step or a second-factor proof.
+/// </summary>
+public sealed class CambioClaveSesionesTests
+{
+    private static readonly DateTime Inicio = new(2026, 12, 7, 12, 0, 0);
+
+    private static (CambioClaveSesiones Cambios, SegundoFactorReloj Reloj, IConfiguration Configuracion) Nuevas()
+    {
+        var reloj = new SegundoFactorReloj(Inicio);
+        var configuracion = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Auth:JwtSecret"] = TestJwt.Secret }).Build();
+        return (new CambioClaveSesiones(configuracion, reloj), reloj, configuracion);
+    }
+
+    [Fact]
+    public void Token_IsBoundToItsUser_SingleUse_AndNeverASessionToken()
+    {
+        var (cambios, _, _) = Nuevas();
+
+        var token = cambios.Emitir(101);
+
+        Assert.Equal(101L, cambios.Leer(token));
+        Assert.Equal(101L, cambios.Leer(token)); // reading spends nothing
+        Assert.False(cambios.Consumir(token, 202)); // another user cannot spend it
+        Assert.Equal(101L, cambios.Leer(token));
+        Assert.True(cambios.Consumir(token, 101));
+        Assert.False(cambios.Consumir(token, 101));
+        Assert.Null(cambios.Leer(token));
+        Assert.False(AuthTokenContextAccessor.TryRead(token, out _));
+        Assert.False(AuthJwt.HasValidSignature(token, TestJwt.Secret));
+        Assert.True(AuthJwtProposito.TieneProposito(token));
+        Assert.Equal(300, CambioClaveSesiones.VigenciaSegundos);
+    }
+
+    [Fact]
+    public void Token_Expires_AfterFiveMinutes()
+    {
+        var (cambios, reloj, _) = Nuevas();
+        var token = cambios.Emitir(101);
+
+        reloj.Avanzar(TimeSpan.FromMinutes(5) - TimeSpan.FromSeconds(1));
+        Assert.Equal(101L, cambios.Leer(token));
+
+        reloj.Avanzar(TimeSpan.FromSeconds(1));
+        Assert.Null(cambios.Leer(token));
+        Assert.False(cambios.Consumir(token, 101));
+    }
+
+    // Forged, foreign-purpose or never-issued tokens are refused, and the real one still works afterwards.
+    [Fact]
+    public void ForgedOrForeignTokens_AreRefused()
+    {
+        var (cambios, reloj, configuracion) = Nuevas();
+        var real = cambios.Emitir(101);
+        var sesiones = new SegundoFactorSesiones(configuracion, reloj);
+        var nuncaEmitido = AuthJwtProposito.Emitir(TestJwt.Secret, CambioClaveSesiones.Proposito,
+            new Dictionary<string, object> { ["sub"] = 101L, ["jti"] = "inventado" }, reloj.GetUtcNow(), TimeSpan.FromMinutes(5));
+
+        foreach (var falso in new[]
+                 {
+                     null, "", "no-es-un-token", TestJwt.Build(101), nuncaEmitido,
+                     SegundoFactorPrueba.Comprobante(sesiones, 101),
+                     sesiones.IniciarPaso(101, "ana@veolia.com", superAdmin: false)
+                 })
+        {
+            Assert.Null(cambios.Leer(falso));
+            Assert.False(cambios.Consumir(falso, 101));
+        }
+
+        // The change token is neither a second-factor proof nor a pending step.
+        Assert.False(sesiones.ComprobanteValido(real, 101));
+        Assert.Null(sesiones.LeerPaso(real));
+        Assert.True(cambios.Consumir(real, 101));
+    }
+}

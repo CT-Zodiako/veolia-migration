@@ -1,7 +1,6 @@
 using System.Data;
 using System.Data.Common;
 using Microsoft.Extensions.Logging.Abstractions;
-using Oracle.ManagedDataAccess.Client;
 using Veolia.Api.Infrastructure.Data;
 using Veolia.Api.Modules.Auth.SuperAdmin;
 
@@ -89,21 +88,10 @@ public sealed class CuentaDesbloqueoRepository(IOracleConnectionFactory connecti
         return CuentaSuperAdminResultado.Aplicado;
     }
 
-    // ORA-00904 "invalid identifier".
-    private const int InvalidIdentifierOraCode = 904;
-
     // T2b (L7): the shared unlock; null when the F9-T2 columns are missing (the caller's transaction is not committed).
-    private async Task<bool?> DesbloquearAsync(IDbConnection connection, IDbTransaction transaction, long objetivoSisuId, long actorSisuId, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await UsuarioEscritura.DesbloquearAsync(connection, transaction, objetivoSisuId, actorSisuId, logger, cancellationToken);
-        }
-        catch (OracleException ex) when (ex.Number == InvalidIdentifierOraCode)
-        {
-            return null;
-        }
-    }
+    // T3 (L9): that fallback covers only the unlock UPDATE (UsuarioEscritura); an audit-write error propagates.
+    private Task<bool?> DesbloquearAsync(IDbConnection connection, IDbTransaction transaction, long objetivoSisuId, long actorSisuId, CancellationToken cancellationToken)
+        => UsuarioEscritura.DesbloquearAsync(connection, transaction, objetivoSisuId, actorSisuId, logger, cancellationToken);
 
     private async Task<IDbConnection> OpenConnectionAsync(CancellationToken cancellationToken)
     {

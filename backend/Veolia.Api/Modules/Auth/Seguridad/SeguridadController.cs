@@ -127,7 +127,8 @@ public class SeguridadController(
         return null;
     }
 
-    private static PoliticaClaveResponse ToResponse(PoliticaClave politica)
+    /// <summary>Also the policy shown by the forced password change of the login (odd/tasks/politica-clave-parametrizable.md T3).</summary>
+    public static PoliticaClaveResponse ToResponse(PoliticaClave politica)
         => new(politica.LongitudMinima, politica.MinimoNumeros, politica.MinimoEspeciales, politica.IntentosBloqueo,
             PoliticaClave.LongitudMinimaPiso, PoliticaClave.LongitudMinimaTecho,
             PoliticaClave.IntentosBloqueoMinimo, PoliticaClave.IntentosBloqueoMaximo);

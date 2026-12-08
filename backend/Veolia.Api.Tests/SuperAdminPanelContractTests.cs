@@ -582,7 +582,9 @@ public sealed class SuperAdminPanelContractTests(AuthApiSmokeFactory factory) : 
             ["Ingreso", "Salida", "Código de doble factor", "Doble factor activado", "Doble factor desactivado", "Doble factor restablecido",
              "Códigos de recuperación regenerados", "Código de recuperación usado", "Bloqueo por códigos fallidos",
              // politica-clave-parametrizable T2 (S4).
-             "Cuenta bloqueada por contraseñas fallidas"],
+             "Cuenta bloqueada por contraseñas fallidas",
+             // politica-clave-parametrizable T3 (S6).
+             "Cambio obligatorio de contraseña"],
             LogAccesoEventos.Todos.Select(LogAccesoEventos.Etiqueta));
         Assert.Equal("Evento", LogAccesoEventos.Etiqueta(""));
     }
