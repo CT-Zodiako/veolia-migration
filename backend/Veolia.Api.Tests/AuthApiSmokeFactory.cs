@@ -273,7 +273,8 @@ internal sealed class StubUsuariosRepository(ConcurrentQueue<string>? actores = 
     }
 
     // odd/tasks/politica-clave-parametrizable.md T3 (S6): forced change at login (claims the token, then stores).
-    public Task<CambioClaveObligatorioResultado> CambiarClaveObligatoriaAsync(long sisuId, string newPass, Func<bool> reclamarCambio, CancellationToken cancellationToken)
+    public Task<CambioClaveObligatorioResultado> CambiarClaveObligatoriaAsync(long sisuId, string newPass, Func<bool> reclamarCambio, Action alConfirmar,
+        CancellationToken cancellationToken)
     {
         Calls.Enqueue($"CambiarClaveObligatoria:{sisuId}");
         if (!reclamarCambio())
@@ -281,6 +282,7 @@ internal sealed class StubUsuariosRepository(ConcurrentQueue<string>? actores = 
             return Task.FromResult(CambioClaveObligatorioResultado.CambioNoVigente);
         }
 
+        alConfirmar();
         StoredHashes[sisuId] = Hash(newPass);
         return Task.FromResult(CambioClaveObligatorioResultado.Cambiada);
     }

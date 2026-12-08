@@ -27,11 +27,17 @@ public sealed class CambioClaveObligatorioRepositoryTests
     {
         var db = new AudRecConnection().Responder("SELECT SISU_PASS", Tabla(["SISU_PASS"], [BCrypt.Net.BCrypt.HashPassword(Actual, workFactor: 4)]));
         var comandosAlReclamar = new List<int>();
+        var alConfirmar = new List<(int Comandos, string[] Transaccion)>();
 
-        var resultado = await Repositorio(db).CambiarClaveObligatoriaAsync(44, Nueva, () => { comandosAlReclamar.Add(db.Commands.Count); return true; }, default);
+        var resultado = await Repositorio(db).CambiarClaveObligatoriaAsync(44, Nueva, () => { comandosAlReclamar.Add(db.Commands.Count); return true; },
+            () => alConfirmar.Add((db.Commands.Count, db.TransactionEvents.ToArray())), default);
 
         Assert.Equal(CambioClaveObligatorioResultado.Cambiada, resultado);
         Assert.Equal([1], comandosAlReclamar);
+        // T3c (L11 items 1, 2): signalled once, after the write and its audit row, right before the commit.
+        var confirmacion = Assert.Single(alConfirmar);
+        Assert.Equal(3, confirmacion.Comandos);
+        Assert.Equal(["begin"], confirmacion.Transaccion);
         Assert.Equal([LeerClaveDesbloqueadaSql, CambiarClaveDesbloqueadaSql], db.Sqls.Where(s => !s.StartsWith("INSERT INTO AUGE_AUDITORIA", StringComparison.Ordinal)).ToArray());
         var hash = Assert.IsType<string>(db.Commands[1].Binds["newPass"]);
         Assert.True(BCrypt.Net.BCrypt.Verify(Nueva, hash));
@@ -49,7 +55,7 @@ public sealed class CambioClaveObligatorioRepositoryTests
         var db = new AudRecConnection().Responder("SELECT SISU_PASS", Tabla(["SISU_PASS"], [BCrypt.Net.BCrypt.HashPassword(Actual, workFactor: 4)]));
         var reclamado = false;
 
-        var resultado = await Repositorio(db).CambiarClaveObligatoriaAsync(44, Actual, () => reclamado = true, default);
+        var resultado = await Repositorio(db).CambiarClaveObligatoriaAsync(44, Actual, () => reclamado = true, () => { }, default);
 
         Assert.Equal(CambioClaveObligatorioResultado.ClaveRepetida, resultado);
         Assert.False(reclamado);
@@ -63,7 +69,7 @@ public sealed class CambioClaveObligatorioRepositoryTests
     {
         var db = new AudRecConnection().Responder("SELECT SISU_PASS", Tabla(["SISU_PASS"], [BCrypt.Net.BCrypt.HashPassword(Actual, workFactor: 4)]));
 
-        var resultado = await Repositorio(db).CambiarClaveObligatoriaAsync(44, Nueva, () => false, default);
+        var resultado = await Repositorio(db).CambiarClaveObligatoriaAsync(44, Nueva, () => false, () => { }, default);
 
         Assert.Equal(CambioClaveObligatorioResultado.CambioNoVigente, resultado);
         Assert.Equal([LeerClaveDesbloqueadaSql], db.Sqls.ToArray());
@@ -78,7 +84,7 @@ public sealed class CambioClaveObligatorioRepositoryTests
         var db = new AudRecConnection();
         var reclamado = false;
 
-        var resultado = await Repositorio(db).CambiarClaveObligatoriaAsync(44, Nueva, () => reclamado = true, default);
+        var resultado = await Repositorio(db).CambiarClaveObligatoriaAsync(44, Nueva, () => reclamado = true, () => { }, default);
 
         Assert.Equal(CambioClaveObligatorioResultado.UsuarioNoEncontrado, resultado);
         Assert.False(reclamado);
@@ -107,10 +113,28 @@ public sealed class CambioClaveObligatorioRepositoryTests
         var db = new AudRecConnection().Responder("SELECT SISU_PASS", Tabla(["SISU_PASS"], [BCrypt.Net.BCrypt.HashPassword(Actual, workFactor: 4)]));
         db.FilasAfectadas = (sql, _) => sql.StartsWith("UPDATE", StringComparison.Ordinal) ? 0 : 1;
 
-        var resultado = await Repositorio(db).CambiarClaveObligatoriaAsync(44, Nueva, () => true, default);
+        var resultado = await Repositorio(db).CambiarClaveObligatoriaAsync(44, Nueva, () => true, () => { }, default);
 
         Assert.Equal(CambioClaveObligatorioResultado.UsuarioNoEncontrado, resultado);
         Assert.Equal([LeerClaveDesbloqueadaSql, CambiarClaveDesbloqueadaSql], db.Sqls.ToArray());
+        Assert.Empty(db.Auditorias);
+        Assert.DoesNotContain("commit", db.TransactionEvents);
+    }
+
+    // T3c (L11 item 1): a write that fails before the commit stored nothing: the error propagates without the commit signal,
+    // so the caller gives the token back without a replay mark.
+    [Fact]
+    public async Task WriteFailsBeforeTheCommit_PropagatesWithoutTheCommitSignal()
+    {
+        var db = new AudRecConnection().Responder("SELECT SISU_PASS", Tabla(["SISU_PASS"], [BCrypt.Net.BCrypt.HashPassword(Actual, workFactor: 4)]));
+        db.FailWith = sql => sql.StartsWith("UPDATE", StringComparison.Ordinal) ? SuperAdminRepositoryFailClosedTests.MakeOra(3135) : null;
+        var reclamado = false;
+        var confirmado = false;
+
+        await Assert.ThrowsAnyAsync<Exception>(() => Repositorio(db).CambiarClaveObligatoriaAsync(44, Nueva, () => reclamado = true, () => confirmado = true, default));
+
+        Assert.True(reclamado);
+        Assert.False(confirmado);
         Assert.Empty(db.Auditorias);
         Assert.DoesNotContain("commit", db.TransactionEvents);
     }
@@ -122,7 +146,7 @@ public sealed class CambioClaveObligatorioRepositoryTests
         var db = new AudRecConnection().Responder("SELECT SISU_PASS", Tabla(["SISU_PASS"], [BCrypt.Net.BCrypt.HashPassword(Actual, workFactor: 4)]));
         db.FailWith = sql => sql.Contains("SISU_BLOQUEADO", StringComparison.Ordinal) ? SuperAdminRepositoryFailClosedTests.MakeOra(904) : null;
 
-        var resultado = await Repositorio(db).CambiarClaveObligatoriaAsync(44, Nueva, () => true, default);
+        var resultado = await Repositorio(db).CambiarClaveObligatoriaAsync(44, Nueva, () => true, () => { }, default);
 
         Assert.Equal(CambioClaveObligatorioResultado.Cambiada, resultado);
         Assert.Equal([LeerClaveDesbloqueadaSql, LeerClaveSql, CambiarClaveSql],

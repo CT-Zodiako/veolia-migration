@@ -1317,6 +1317,62 @@ describe('LoginComponent (legacy views/Auth/Login.vue)', () => {
       expect(authService.cambiarClaveObligatoria).toHaveBeenCalledWith('cambio-tras-codigo', NUEVA, NUEVA);
     });
 
+    // T3c (L11 item 3): the change deadline starts when the second-factor answer arrives, not when the user leaves the
+    // recovery-codes screen: after more than 5 minutes there, the change goes back to the password without sending.
+    it('first enrolment: more than 5 minutes on the recovery-codes screen expires the change without sending it', () => {
+      const ahora = vi.spyOn(Date, 'now').mockReturnValue(2_000_000);
+      try {
+        const confirmarEnrolamiento = vi.fn(() => of({ codigosRecuperacion: [...CODIGOS], ...CAMBIO_TRAS_CODIGO }));
+        const { component, authService } = enrolando({ confirmarEnrolamiento });
+        component.confirmarEnrolamiento('123456');
+        component.verCodigos();
+        ahora.mockReturnValue(2_000_000 + 300_000);
+        component.codigosGuardados = true;
+        component.continuarTrasCodigos();
+        expect(component.pantalla).toBe('cambioClave');
+        component.nuevaClave = NUEVA;
+        component.confirmarClave = NUEVA;
+        component.cambiarClave();
+
+        expect(authService.cambiarClaveObligatoria).not.toHaveBeenCalled();
+        expect(component.pantalla).toBe('clave');
+        expect(component.password).toBe('');
+        expect(component.notaClave).toBe('El cambio de contraseña venció. Volvé a ingresar tu contraseña actual.');
+      } finally {
+        ahora.mockRestore();
+      }
+    });
+
+    // Verifier probe (L10 item 8): the change token of a first enrolment expires expiraEnSegundos after the code answered it,
+    // not after the recovery codes were saved.
+    it('PROBE first enrolment: the change expires counted from the code answer, not from leaving the codes screen', () => {
+      const ahora = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+      try {
+        const confirmarEnrolamiento = vi.fn(() => of({ codigosRecuperacion: [...CODIGOS], ...CAMBIO_TRAS_CODIGO }));
+        const { component, authService } = enrolando({ confirmarEnrolamiento });
+        component.confirmarEnrolamiento('123456');
+        component.verCodigos();
+        ahora.mockReturnValue(1_000_000 + 301_000);
+        component.codigosGuardados = true;
+        component.continuarTrasCodigos();
+        component.nuevaClave = NUEVA;
+        component.confirmarClave = NUEVA;
+        component.cambiarClave();
+        expect(authService.cambiarClaveObligatoria).not.toHaveBeenCalled();
+      } finally {
+        ahora.mockRestore();
+      }
+    });
+
+    // Verifier probe (L10 item 1/8): a code answer with an unusable cambioClave never goes to the systems with no proof.
+    it('PROBE an unusable cambioClave in the code answer does not continue to the systems', () => {
+      const verificar = vi.fn(() => of({ cambioClave: { requerido: true, token: '', expiraEnSegundos: 300, politica: POLITICA } }));
+      const { component, authService } = validated({}, { verificar });
+      component.verificarCodigo('123456');
+      component.selectSistema?.(1);
+      expect(authService.login).not.toHaveBeenCalled();
+    });
+
     it('cancels back to the password step without changing anything', () => {
       const { component, authService } = forzado();
       component.cancelarCambioClave();

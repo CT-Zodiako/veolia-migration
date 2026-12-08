@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Modules.Auth.LogAcceso;
+using Veolia.Api.Modules.Auth.Login;
 using Veolia.Api.Modules.Auth.SegundoFactor;
 using Veolia.Api.Modules.Auth.Seguridad;
 using Veolia.Api.Modules.Auth.Usuarios;
@@ -33,7 +34,8 @@ public class SuperAdminController(
     ISegundoFactorService segundoFactor,
     ILogAccesoRegistrador logAcceso,
     SegundoFactorSesiones sesiones,
-    ICuentaDesbloqueoRepository desbloqueo) : ControllerBase
+    ICuentaDesbloqueoRepository desbloqueo,
+    CambioClaveSesiones cambiosClave) : ControllerBase
 {
     /// <summary>
     /// Every user: <c>{ sisuId, nombre, apellido, correo, activo, superAdmin, segundoFactor, segundoFactorActivoDesde,
@@ -130,7 +132,8 @@ public class SuperAdminController(
     /// doble-factor-por-usuario T3 (S4): body <c>{ sisuId }</c>. Sets SISU_DOBLEFACTOR = 1; the enrolment is untouched (a
     /// user who is not enrolled goes through the forced enrolment at the next login). 200 <c>{ message }</c> (also when it
     /// was already on, with a "ya" message and nothing written); 400 own account or missing <c>sisuId</c>; 404 unknown user;
-    /// 403 not a superadmin.
+    /// 403 not a superadmin. politica-clave-parametrizable T3c (L11 item 4): an applied change also drops the user's pending
+    /// forced-password-change tokens (issued without a code).
     /// </summary>
     [HttpPost("activarDobleFactor")]
     public Task<IActionResult> ActivarDobleFactor(CancellationToken cancellationToken)
@@ -162,7 +165,11 @@ public class SuperAdminController(
             // Native review R3-002 of T2: a proof minted while the flag was off (or a step of the deleted enrolment) must
             // not open a session after the change.
             sesiones.RevocarDeUsuario(objetivo);
-            if (!activo)
+            if (activo)
+            {
+                cambiosClave.RevocarDeUsuario(objetivo);
+            }
+            else
             {
                 await logAcceso.RegistrarAsync(LogAccesoCliente.Registro(HttpContext, LogAccesoEventos.SegundoFactorDesactivado, LogAccesoResultados.Exitoso,
                     null, objetivo, null, cambio.ObjetivoSuperAdmin, null), cancellationToken);

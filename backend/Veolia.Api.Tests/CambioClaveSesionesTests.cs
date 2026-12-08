@@ -83,31 +83,56 @@ public sealed class CambioClaveSesionesTests
         Assert.True(cambios.Consumir(real, 101));
     }
 
-    // T3b (L10 item 3): a token claimed for a write that then failed is given back (usable again), and a token used for a
-    // write keeps saying so until it expires, so a retry after a lost answer can be recognised. Nothing else can claim it.
+    // T3b (L10 item 3), T3c (L11 items 1, 2): a token claimed for a write that then stored nothing is given back (usable
+    // again) with no replay mark; the mark comes only once a write committed or may have committed, keeps the token claimed
+    // and lasts until it expires, so a retry after a lost answer can be recognised. Nothing else can claim it.
     [Fact]
-    public void ClaimedToken_IsGivenBackWhenTheWriteFails_AndRemembersTheWriteUntilItExpires()
+    public void ClaimedToken_IsGivenBackUnmarked_AndIsMarkedOnlyOnceAWriteMayHaveCommitted()
     {
         var (cambios, reloj, _) = Nuevas();
         var token = cambios.Emitir(101);
         Assert.Null(cambios.DuenoTrasEscritura(token));
+        Assert.False(cambios.MarcarEscritura(token, 101)); // only a claimed token is marked
 
         Assert.True(cambios.Consumir(token, 101));
         Assert.Null(cambios.Leer(token));
-        Assert.Equal(101L, cambios.DuenoTrasEscritura(token));
+        Assert.Null(cambios.DuenoTrasEscritura(token)); // claimed is not written
         Assert.False(cambios.Devolver(token, 202)); // another user cannot give it back
         Assert.True(cambios.Devolver(token, 101));
         Assert.False(cambios.Devolver(token, 101)); // only a claimed token is given back
 
         Assert.Equal(101L, cambios.Leer(token));
-        Assert.Equal(101L, cambios.DuenoTrasEscritura(token));
+        Assert.Null(cambios.DuenoTrasEscritura(token));
         Assert.True(cambios.Consumir(token, 101));
+        Assert.False(cambios.MarcarEscritura(token, 202)); // another user cannot mark it
+        Assert.True(cambios.MarcarEscritura(token, 101));
+        Assert.Equal(101L, cambios.DuenoTrasEscritura(token));
+        Assert.Null(cambios.Leer(token));
         Assert.False(cambios.Consumir(token, 101));
 
         reloj.Avanzar(TimeSpan.FromMinutes(5));
         Assert.Null(cambios.DuenoTrasEscritura(token));
         Assert.False(cambios.Devolver(token, 101));
         Assert.Null(cambios.DuenoTrasEscritura("no-es-un-token"));
+    }
+
+    // T3c (L11 item 4): revoking a user drops every token of that user (pending, claimed or marked), not other users' tokens.
+    [Fact]
+    public void RevocarDeUsuario_DropsEveryTokenOfThatUserOnly()
+    {
+        var (cambios, _, _) = Nuevas();
+        var pendiente = cambios.Emitir(101);
+        var marcado = cambios.Emitir(101);
+        var ajeno = cambios.Emitir(202);
+        Assert.True(cambios.Consumir(marcado, 101));
+        Assert.True(cambios.MarcarEscritura(marcado, 101));
+
+        cambios.RevocarDeUsuario(101);
+
+        Assert.Null(cambios.Leer(pendiente));
+        Assert.False(cambios.Consumir(pendiente, 101));
+        Assert.Null(cambios.DuenoTrasEscritura(marcado));
+        Assert.Equal(202L, cambios.Leer(ajeno));
     }
 
     // T3b (L10 item 1): a second-factor step started for a password that must be changed never yields a proof; a valid code

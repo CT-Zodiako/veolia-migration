@@ -18,6 +18,10 @@ namespace Veolia.Api.Modules.Auth.Login;
 /// <see cref="DuenoTrasEscritura"/> recognises the same token again (a retry after a lost answer); it never becomes
 /// claimable again unless given back. Issued for an account with the second factor on only after its code was verified
 /// (SegundoFactorController).
+/// T3c (L11 items 1, 2, 4): the replay mark means "a write committed or may have committed" (<see cref="MarcarEscritura"/>,
+/// set once the commit returned or failed), not "a write was attempted": a claim given back after a definite pre-write failure
+/// carries no mark, and a claim whose commit is in doubt is never given back (only the identical request is answered again).
+/// Turning the second factor on for a user drops that user's tokens (<see cref="RevocarDeUsuario"/>).
 /// </summary>
 public sealed class CambioClaveSesiones(IConfiguration configuration, TimeProvider reloj)
 {
@@ -31,8 +35,8 @@ public sealed class CambioClaveSesiones(IConfiguration configuration, TimeProvid
     private static readonly TimeSpan IntervaloLimpieza = TimeSpan.FromSeconds(30);
 
     /// <param name="Reclamado">Claimed for a write in progress or done (<see cref="Consumir"/>).</param>
-    /// <param name="EscrituraIntentada">A write was attempted with it (claimed at least once).</param>
-    private sealed record Cambio(long SisuId, DateTimeOffset Expira, bool Reclamado = false, bool EscrituraIntentada = false);
+    /// <param name="EscrituraPosible">T3c: a write with it committed or may have committed (<see cref="MarcarEscritura"/>).</param>
+    private sealed record Cambio(long SisuId, DateTimeOffset Expira, bool Reclamado = false, bool EscrituraPosible = false);
 
     private readonly ConcurrentDictionary<string, Cambio> cambios = new(StringComparer.Ordinal);
     private long ultimaLimpieza;
@@ -53,15 +57,43 @@ public sealed class CambioClaveSesiones(IConfiguration configuration, TimeProvid
     /// <summary>Spends (claims) the live token of <paramref name="sisuId"/>; true only for the first caller.</summary>
     public bool Consumir(string? token, long sisuId)
         => LeerEntrada(token) is { Value.Reclamado: false } entrada && entrada.Value.SisuId == sisuId
-            && cambios.TryUpdate(entrada.Key, entrada.Value with { Reclamado = true, EscrituraIntentada = true }, entrada.Value);
+            && cambios.TryUpdate(entrada.Key, entrada.Value with { Reclamado = true }, entrada.Value);
 
-    /// <summary>T3b: gives back the claim of <paramref name="sisuId"/> after a write that failed; true when it was claimed.</summary>
+    /// <summary>
+    /// T3b: gives back the claim of <paramref name="sisuId"/> after a write that definitely stored nothing; true when it was
+    /// claimed. T3c: such a claim was never marked (the mark comes only with or after the commit, and a marked claim is
+    /// never given back), so the token is usable again with no replay mark.
+    /// </summary>
     public bool Devolver(string? token, long sisuId)
         => LeerEntrada(token) is { Value.Reclamado: true } entrada && entrada.Value.SisuId == sisuId
             && cambios.TryUpdate(entrada.Key, entrada.Value with { Reclamado = false }, entrada.Value);
 
-    /// <summary>T3b: the user of a live token that a write was attempted with (claimed, or given back after a failure); null otherwise.</summary>
-    public long? DuenoTrasEscritura(string? token) => LeerEntrada(token) is { Value.EscrituraIntentada: true } entrada ? entrada.Value.SisuId : null;
+    /// <summary>
+    /// T3c (L11 items 1, 2): the claimed token of <paramref name="sisuId"/> stored a password, or its commit failed and may
+    /// have stored it. The claim is kept, so only the identical request can be answered again (<see cref="DuenoTrasEscritura"/>).
+    /// </summary>
+    public bool MarcarEscritura(string? token, long sisuId)
+        => LeerEntrada(token) is { Value.Reclamado: true } entrada && entrada.Value.SisuId == sisuId
+            && cambios.TryUpdate(entrada.Key, entrada.Value with { EscrituraPosible = true }, entrada.Value);
+
+    /// <summary>T3b, T3c: the user of a live token whose write committed or may have committed; null otherwise.</summary>
+    public long? DuenoTrasEscritura(string? token) => LeerEntrada(token) is { Value.EscrituraPosible: true } entrada ? entrada.Value.SisuId : null;
+
+    /// <summary>
+    /// T3c (L11 item 4): drops every change token of the user (pending, claimed or marked), e.g. when an administrator turns
+    /// the second factor on: a token issued without a code must not rotate the password afterwards.
+    /// </summary>
+    public void RevocarDeUsuario(long sisuId)
+    {
+        foreach (var entrada in cambios)
+        {
+            // By key: a record never changes user, and a claim taken meanwhile must not keep it alive.
+            if (entrada.Value.SisuId == sisuId)
+            {
+                cambios.TryRemove(entrada.Key, out _);
+            }
+        }
+    }
 
     private KeyValuePair<string, Cambio>? LeerEntrada(string? token)
     {

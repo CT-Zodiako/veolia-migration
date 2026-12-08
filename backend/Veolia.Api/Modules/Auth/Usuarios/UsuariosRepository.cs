@@ -155,8 +155,11 @@ WHERE SISU_ID = :sisuId
     /// Unlike SetChangePassAsync, errors propagate (the global handler answers 500 and logs them).
     /// T3b (L10 item 4): a locked account is not found (read and write filter SISU_BLOQUEADO = 0, so a lock taken after the
     /// read changes no row); before F9-T2 (ORA-00904 on that column) there is no lockout and the plain statements run.
+    /// T3c (L11 items 1, 2): <paramref name="alConfirmar"/> runs right before the commit, so the caller tells a failure that
+    /// stored nothing (rolled back) from one whose commit may have stored the password.
     /// </summary>
-    public async Task<CambioClaveObligatorioResultado> CambiarClaveObligatoriaAsync(long sisuId, string newPass, Func<bool> reclamarCambio, CancellationToken cancellationToken)
+    public async Task<CambioClaveObligatorioResultado> CambiarClaveObligatoriaAsync(long sisuId, string newPass, Func<bool> reclamarCambio, Action alConfirmar,
+        CancellationToken cancellationToken)
     {
         using var connection = await OpenConnectionAsync(cancellationToken);
         var conBloqueo = true;
@@ -195,6 +198,7 @@ WHERE SISU_ID = :sisuId
             return CambioClaveObligatorioResultado.UsuarioNoEncontrado;
         }
 
+        alConfirmar();
         transaction.Commit();
         return CambioClaveObligatorioResultado.Cambiada;
     }

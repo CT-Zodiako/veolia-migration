@@ -20,8 +20,10 @@ public interface IUsuariosRepository
     // odd/tasks/politica-clave-parametrizable.md T3 (S6): forced change at login of an active user (the caller already
     // checked the policy). Refuses the current password; otherwise calls reclamarCambio (spends the single-use change
     // token) right before storing it with the same write and audit as SetChangePassAsync. T3b: a locked account is
-    // UsuarioNoEncontrado (also when locked between the read and the write).
-    Task<CambioClaveObligatorioResultado> CambiarClaveObligatoriaAsync(long sisuId, string newPass, Func<bool> reclamarCambio, CancellationToken cancellationToken);
+    // UsuarioNoEncontrado (also when locked between the read and the write). T3c (L11 items 1, 2): alConfirmar runs right
+    // before the commit; an error thrown before it stored nothing, one thrown after it may have stored the password.
+    Task<CambioClaveObligatorioResultado> CambiarClaveObligatoriaAsync(long sisuId, string newPass, Func<bool> reclamarCambio, Action alConfirmar,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>odd/tasks/politica-clave-parametrizable.md T3 (S6): outcome of <see cref="IUsuariosRepository.CambiarClaveObligatoriaAsync"/>.</summary>

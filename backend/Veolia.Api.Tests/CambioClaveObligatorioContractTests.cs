@@ -357,6 +357,67 @@ public sealed class CambioClaveObligatorioContractTests(AuthApiSmokeFactory fact
         Assert.DoesNotContain(e.Log.Registros, r => r.Evento == LogAccesoEventos.Login && r.Resultado == LogAccesoResultados.Fallido);
     }
 
+    // T3c (L11 item 1): a write that failed before storing (rolled back) leaves no replay mark: the current password typed
+    // next is the plain 400 CLAVE_REPETIDA, never a 200 that would claim a change that did not happen; the token stays usable.
+    [Fact]
+    public async Task Change_WriteRolledBack_ThenTheCurrentPassword_Is400ClaveRepetida_NotA200()
+    {
+        var e = Entorno(clave: NoCumple);
+        var actual = TestPasswords.Compliant(20);
+        e.Claves[AnaId] = actual;
+        e.Politica.Politica = PoliticaClave.PorDefecto with { LongitudMinima = 21 };
+        var token = await TokenCambioAsync(e, Ana, actual);
+        e.Politica.Politica = PoliticaClave.PorDefecto;
+        e.Usuarios.FallarSinEscribir = true;
+
+        var fallo = await CambiarAsync(e, token, Nueva, Nueva);
+        Assert.True((int)fallo.StatusCode >= 500, $"got {(int)fallo.StatusCode}");
+
+        var repetida = await CambiarAsync(e, token, actual, actual);
+
+        Assert.Equal(HttpStatusCode.BadRequest, repetida.StatusCode);
+        var cuerpo = await JsonAsync(repetida);
+        Assert.Equal((400, "La nueva contraseña debe ser distinta de la actual.", "CLAVE_REPETIDA"),
+            (cuerpo.GetProperty("status").GetInt32(), cuerpo.GetProperty("message").GetString(), cuerpo.GetProperty("codigo").GetString()));
+        Assert.Empty(e.Usuarios.Cambios);
+        Assert.Equal(actual, e.Claves[AnaId]);
+        Assert.DoesNotContain(e.Log.Registros, r => r.Resultado == LogAccesoResultados.Exitoso);
+        Assert.Equal(HttpStatusCode.OK, (await CambiarAsync(e, token, Nueva, Nueva)).StatusCode);
+        Assert.Equal(Nueva, e.Claves[AnaId]);
+    }
+
+    // T3c (L11 item 2): the commit reported an error after storing (ambiguous): the token is not given back, so another
+    // password is refused (401, nothing written); only the identical request gets the 200, idempotently (no second write).
+    [Fact]
+    public async Task Change_AmbiguousFailureAfterTheWrite_AnotherPasswordIsRefused_TheSameRequestIsIdempotent()
+    {
+        var e = Entorno(clave: NoCumple);
+        var token = await TokenCambioAsync(e, Ana, NoCumple);
+        e.Usuarios.FallarTrasEscribir = true;
+        var otra = TestPasswords.Compliant(20);
+
+        var fallo = await CambiarAsync(e, token, Nueva, Nueva);
+        Assert.True((int)fallo.StatusCode >= 500, $"got {(int)fallo.StatusCode}");
+        Assert.Equal(Nueva, e.Claves[AnaId]);
+
+        await AssertVencidoAsync(await CambiarAsync(e, token, otra, otra));
+        Assert.Equal(Nueva, e.Claves[AnaId]);
+        Assert.Equal([AnaId], e.Usuarios.Cambios.ToArray());
+
+        foreach (var _ in new[] { 1, 2 })
+        {
+            var replay = await CambiarAsync(e, token, Nueva, Nueva);
+            Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+            var cuerpo = await JsonAsync(replay);
+            Assert.Equal((200, "Contraseña actualizada"), (cuerpo.GetProperty("status").GetInt32(), cuerpo.GetProperty("message").GetString()));
+        }
+
+        Assert.Equal([AnaId], e.Usuarios.Cambios.ToArray());
+        Assert.Equal(Nueva, e.Claves[AnaId]);
+        await AssertVencidoAsync(await CambiarAsync(e, token, otra, otra));
+        Assert.Equal(Nueva, e.Claves[AnaId]);
+    }
+
     // ---------- T3b (L10 item 7): POST login re-checks the policy ----------
 
     // A proof minted while the password complied, then the policy tightened: no session (normal system or superadmin mode);
@@ -722,7 +783,8 @@ public sealed class CambioClaveObligatorioContractTests(AuthApiSmokeFactory fact
     /// <summary>
     /// The forced change over the same store: same password refused, token claimed before the write. T3b: the next write can
     /// fail before storing (<see cref="FallarSinEscribir"/>, rolled back) or after storing (<see cref="FallarTrasEscribir"/>,
-    /// a commit that reports an error after it took effect).
+    /// a commit that reports an error after it took effect). T3c: the commit signal comes right before storing, as in
+    /// UsuariosRepository.
     /// </summary>
     internal sealed class UsuariosConClave(ConcurrentDictionary<long, string> claves) : IUsuariosRepository
     {
@@ -730,7 +792,8 @@ public sealed class CambioClaveObligatorioContractTests(AuthApiSmokeFactory fact
         internal bool FallarSinEscribir { get; set; }
         internal bool FallarTrasEscribir { get; set; }
 
-        public Task<CambioClaveObligatorioResultado> CambiarClaveObligatoriaAsync(long sisuId, string newPass, Func<bool> reclamarCambio, CancellationToken cancellationToken)
+        public Task<CambioClaveObligatorioResultado> CambiarClaveObligatoriaAsync(long sisuId, string newPass, Func<bool> reclamarCambio, Action alConfirmar,
+            CancellationToken cancellationToken)
         {
             if (!claves.TryGetValue(sisuId, out var actual))
             {
@@ -753,6 +816,7 @@ public sealed class CambioClaveObligatorioContractTests(AuthApiSmokeFactory fact
                 throw SuperAdminRepositoryFailClosedTests.MakeOra(3135);
             }
 
+            alConfirmar();
             claves[sisuId] = newPass;
             Cambios.Enqueue(sisuId);
             if (FallarTrasEscribir)

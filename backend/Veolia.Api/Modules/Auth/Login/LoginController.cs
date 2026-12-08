@@ -251,6 +251,9 @@ public class LoginController(
     /// T3b (L10 items 3, 4): the token is given back when the write fails or changes nothing; a token already used for a write
     /// answers the same request (same new password, now the stored one) with the same 200 and writes nothing; an inactive or
     /// locked account is 401 CAMBIO_CLAVE_VENCIDO.
+    /// T3c (L11 items 1, 2): only a failure before the commit (nothing stored) gives the token back, without a replay mark, so
+    /// the current password typed next is 400 CLAVE_REPETIDA. A stored password, or a commit that failed and may have stored
+    /// it, keeps the token claimed and marked: another password is 401 CAMBIO_CLAVE_VENCIDO, the identical request the 200.
     /// </summary>
     [HttpPost("cambioClaveObligatorio")]
     public async Task<IActionResult> CambioClaveObligatorio([FromBody] CambioClaveObligatorioRequest request, CancellationToken cancellationToken)
@@ -275,16 +278,23 @@ public class LoginController(
         }
 
         var reclamado = false;
+        var confirmando = false;
         CambioClaveObligatorioResultado resultado;
         try
         {
-            resultado = await usuarios.CambiarClaveObligatoriaAsync(sisuId, request.newPass!, () => reclamado = cambiosClave.Consumir(token, sisuId), cancellationToken);
+            resultado = await usuarios.CambiarClaveObligatoriaAsync(sisuId, request.newPass!, () => reclamado = cambiosClave.Consumir(token, sisuId),
+                () => confirmando = true, cancellationToken);
         }
         catch
         {
-            // Nothing stored (or not known to be): the token stays usable for the retry.
-            if (reclamado)
+            if (reclamado && confirmando)
             {
+                // The commit failed and may have stored the password: only the identical request may be answered again.
+                cambiosClave.MarcarEscritura(token, sisuId);
+            }
+            else if (reclamado)
+            {
+                // Nothing stored: the token stays usable for the retry.
                 cambiosClave.Devolver(token, sisuId);
             }
 
@@ -294,14 +304,14 @@ public class LoginController(
         switch (resultado)
         {
             case CambioClaveObligatorioResultado.Cambiada:
+                cambiosClave.MarcarEscritura(token, sisuId);
                 // The e-mail is filled from the user by the insert (as for LOGOUT).
                 await logAcceso.RegistrarAsync(LogAccesoCliente.Registro(HttpContext, LogAccesoEventos.CambioClaveObligatorio, LogAccesoResultados.Exitoso,
                     null, sisuId, null, false, null), cancellationToken);
                 return CambioClaveRespuestas.Actualizada();
             case CambioClaveObligatorioResultado.ClaveRepetida when cambiosClave.DuenoTrasEscritura(token) == sisuId:
                 // An earlier request with this token stored this very password and its answer was lost: same answer, the token
-                // is spent, nothing is written or logged again.
-                cambiosClave.Consumir(token, sisuId);
+                // stays spent (a marked token is claimed), nothing is written or logged again.
                 return CambioClaveRespuestas.Actualizada();
             case CambioClaveObligatorioResultado.ClaveRepetida:
                 return CambioClaveRespuestas.Error(StatusCodes.Status400BadRequest, CambioClaveRespuestas.RepetidaMessage, CambioClaveRespuestas.CodigoRepetida);

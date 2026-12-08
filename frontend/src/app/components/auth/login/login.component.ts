@@ -27,6 +27,9 @@ const ARCHIVO_CODIGOS = 'veolia-codigos-recuperacion.txt';
 const CAMBIO_VENCIDO = 'El cambio de contraseña venció. Volvé a ingresar tu contraseña actual.';
 const BLOQUEO_POR_DEFECTO_SEGUNDOS = 300;
 
+/** T3b, T3c: when a change token expires (Date.now() ms), counted from the moment its answer arrived. */
+const venceCambio = (cambio: CambioClaveObligatorio): number => Date.now() + cambio.expiraEnSegundos * 1000;
+
 @Component({
   selector: 'app-login',
   standalone: true,
@@ -80,8 +83,11 @@ export class LoginComponent implements OnDestroy {
   private cambioClaveToken: string | null = null;
   /** T3b: when the change token expires (Date.now() ms, from expiraEnSegundos). */
   private cambioClaveVence = 0;
-  /** T3b: change token of a first enrolment, used once the recovery codes were saved. */
-  private cambioTrasCodigos: CambioClaveObligatorio | null = null;
+  /**
+   * T3b: change token of a first enrolment, used once the recovery codes were saved. T3c (L11 item 3): with its deadline,
+   * counted from the second-factor answer, not from leaving the codes screen.
+   */
+  private cambioTrasCodigos: { cambio: CambioClaveObligatorio; vence: number } | null = null;
   politicaCambio: PoliticaClave | null = null;
   nuevaClave = '';
   confirmarClave = '';
@@ -350,9 +356,9 @@ export class LoginComponent implements OnDestroy {
 
   // ---------- forced password change (odd/tasks/politica-clave-parametrizable.md T3, S6) ----------
 
-  private iniciarCambioClave(cambio: CambioClaveObligatorio): void {
+  private iniciarCambioClave(cambio: CambioClaveObligatorio, vence = venceCambio(cambio)): void {
     this.cambioClaveToken = cambio.token;
-    this.cambioClaveVence = Date.now() + cambio.expiraEnSegundos * 1000;
+    this.cambioClaveVence = vence;
     this.politicaCambio = cambio.politica;
     this.nuevaClave = '';
     this.confirmarClave = '';
@@ -365,12 +371,12 @@ export class LoginComponent implements OnDestroy {
    * T3b (L10 item 1): the accepted second-factor code answered the change token instead of the proof: the second factor is
    * done for this attempt, so its state goes and the change step comes; afterwards the flow starts again from the password.
    */
-  private cambioClaveTrasSegundoFactor(cambio: CambioClaveObligatorio): void {
+  private cambioClaveTrasSegundoFactor(cambio: CambioClaveObligatorio, vence = venceCambio(cambio)): void {
     this.limpiarSegundoFactor();
     this.credentialsValidated = false;
     this.sistemas = [];
     this.idSistema = null;
-    this.iniciarCambioClave(cambio);
+    this.iniciarCambioClave(cambio, vence);
   }
 
   /**
@@ -560,7 +566,7 @@ export class LoginComponent implements OnDestroy {
           if ('codigosRecuperacion' in respuesta) {
             this.codigosRecuperacion = [...respuesta.codigosRecuperacion];
             this.comprobante = 'segundoFactorToken' in respuesta ? respuesta.segundoFactorToken : null;
-            this.cambioTrasCodigos = cambio;
+            this.cambioTrasCodigos = cambio ? { cambio, vence: venceCambio(cambio) } : null;
             this.pasoToken = null;
             this.enPaso = 'ok';
             this.claveManual = '';
@@ -652,8 +658,8 @@ export class LoginComponent implements OnDestroy {
     if (!this.codigosGuardados || (!this.comprobante && !cambio)) return;
     this.codigosRecuperacion = [];
     if (cambio) {
-      // T3b: first enrolment of a login whose password must be changed.
-      this.cambioClaveTrasSegundoFactor(cambio);
+      // T3b: first enrolment of a login whose password must be changed (T3c: deadline from the code answer).
+      this.cambioClaveTrasSegundoFactor(cambio.cambio, cambio.vence);
       return;
     }
     this.irSistemas(this.comprobante!, { tipo: 'activado' });
