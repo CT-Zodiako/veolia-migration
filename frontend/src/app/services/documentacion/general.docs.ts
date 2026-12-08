@@ -30,6 +30,7 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
     ],
     notas: [
       'Si el correo o la contraseña no coinciden, vas a ver "Usuario o Pass Incorrecto".',
+      'Si tu contraseña es correcta pero ya no cumple la política de contraseñas vigente, antes de seguir la pantalla te pide una nueva: escribila dos veces (la lista de requisitos se marca a medida que se cumplen; tiene que ser distinta de la actual) y tocá "Cambiar y continuar". El ingreso sigue solo con la contraseña nueva: código de verificación, si lo tenés, y sistema. Si tardás más de 5 minutos, volvé a escribir tu contraseña actual.',
       'Después de varias contraseñas incorrectas seguidas (3 por defecto; lo define un superadministrador) tu cuenta se bloquea y ya no podés ingresar, aunque escribas la contraseña correcta. Por seguridad la pantalla no avisa del bloqueo: seguís viendo "Usuario o Pass Incorrecto". No se desbloquea sola: pedile a un administrador que la desbloquee.',
       'Si tu usuario está inactivo, vas a ver "Usuario no existe o inactivo"; pedile a un administrador que lo active.',
       'Si no tenés ningún sistema asignado, vas a ver "No tiene sistemas activos asignados"; un administrador te lo asigna desde Configuración > Usuarios, pestaña Sistemas.',

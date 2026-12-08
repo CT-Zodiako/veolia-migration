@@ -230,7 +230,9 @@ const ETIQUETAS_EVENTO_ACCESO: Readonly<Record<string, string>> = {
   CODIGO_RECUPERACION: 'Código de recuperación usado',
   BLOQUEO_SEGUNDO_FACTOR: 'Bloqueo por códigos fallidos',
   // odd/tasks/politica-clave-parametrizable.md T2 (S4).
-  BLOQUEO_CUENTA: 'Cuenta bloqueada por contraseñas fallidas'
+  BLOQUEO_CUENTA: 'Cuenta bloqueada por contraseñas fallidas',
+  // odd/tasks/politica-clave-parametrizable.md T3 (S6).
+  CAMBIO_CLAVE_OBLIGATORIO: 'Cambio obligatorio de contraseña'
 };
 
 /** Label of an access event; an unknown code is shown in words ("EVENTO_NUEVO" -> "Evento nuevo"), never raw. */

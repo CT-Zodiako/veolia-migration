@@ -57,6 +57,10 @@ describe('ModuloSeguridadComponent', () => {
       'Entre 1 y 10. Por defecto 3. Intentos de contraseña fallidos seguidos antes de bloquear la cuenta; solo un administrador la desbloquea.'
     );
     expect(texto(el, '#seg-cantidades-ayuda')).toBe('La suma del mínimo de números y de caracteres especiales no puede superar la longitud mínima.');
+    // odd/tasks/politica-clave-parametrizable.md T3 (S6): a non-compliant password is changed at the next login.
+    expect(texto(el, '.section-help')).toBe('La longitud y los mínimos de números y de caracteres especiales se aplican a las contraseñas nuevas: '
+      + 'registro de usuarios, cambio de contraseña y restablecimiento por el administrador. Quien ingrese con una contraseña que no '
+      + 'cumpla la política vigente deberá cambiarla en ese ingreso, antes de entrar al sistema.');
     // The F2 yes/no switches are gone.
     expect(el.querySelector('p-checkbox')).toBeNull();
     // The top bar already shows "Módulo de Seguridad": the screen does not repeat it.

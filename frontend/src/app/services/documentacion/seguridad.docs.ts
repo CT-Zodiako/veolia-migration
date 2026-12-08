@@ -127,7 +127,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       'Confirmala y tocá "Cambiar Contraseña". Después volvés a ingresar con la contraseña nueva.'
     ],
     notas: [
-      'La política se aplica a las contraseñas nuevas: al crear un usuario, al cambiarla vos y cuando un administrador la restablece. Tu contraseña actual sigue sirviendo y nadie te obliga a cambiarla.',
+      'La política se aplica a las contraseñas nuevas: al crear un usuario, al cambiarla vos y cuando un administrador la restablece. Si tu contraseña actual no cumple la política vigente, en tu próximo ingreso la pantalla te pide una nueva antes de entrar (ver "Ingresar y elegir el sistema").',
       'Si la contraseña no cumple, vas a ver un mensaje que empieza con "La contraseña no cumple la política de seguridad:" y dice qué falta, por ejemplo "debe incluir al menos 3 números".',
       'Una frase larga y fácil de recordar es más segura que una palabra corta con símbolos. No reutilices la contraseña de otros servicios ni la compartas.'
     ]
@@ -434,7 +434,7 @@ export const DOCS_SEGURIDAD: ArticuloDocumentacion[] = [
       'Tocá "Guardar". Si un valor está fuera de esos límites, la pantalla te dice cuál y no se guarda nada.'
     ],
     notas: [
-      'La longitud y los mínimos se aplican a las contraseñas nuevas: registro de usuarios, cambio de contraseña y restablecimiento. Las contraseñas actuales no cambian y nadie es obligado a cambiarla.',
+      'La longitud y los mínimos se aplican a las contraseñas nuevas: registro de usuarios, cambio de contraseña y restablecimiento. Quien ingrese con una contraseña que no cumpla la política vigente debe cambiarla en ese ingreso, antes de entrar al sistema; el cambio queda en el log de acceso y en la auditoría.',
       'Carácter especial es cualquier carácter que no sea letra ni número.',
       'Si la política no se pudo cargar, "Guardar" queda deshabilitado: tocá "Reintentar".',
       'Una cuenta bloqueada por intentos fallidos no se desbloquea sola: la desbloquea un administrador desde Configuración > Usuarios ("Desbloquear"), o otro superadministrador desde Superadministradores si es una cuenta de superadministrador. Una contraseña correcta antes de llegar al límite vuelve a cero los intentos.',

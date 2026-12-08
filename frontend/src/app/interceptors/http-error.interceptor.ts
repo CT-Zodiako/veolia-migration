@@ -82,12 +82,15 @@ const TOKEN_AUSENTE = 'No existe token de verificacion';
 // un 401 ahí es "credenciales inválidas", no sesión expirada.
 // Tampoco los pasos del doble factor (odd/tasks/doble-factor.md T6): su 401 es PASO_VENCIDO, el paso
 // pendiente del login venció; no hay sesión que cerrar y la pantalla de login muestra el mensaje.
+// Ni el cambio obligatorio de contraseña del login (odd/tasks/politica-clave-parametrizable.md T3): su 401 es
+// CAMBIO_CLAVE_VENCIDO, venció el token de cambio, tampoco hay sesión.
 function esErrorDeAutenticacion(error: { status?: number; error?: { message?: unknown } }, url: string): boolean {
   const sesionInvalida = error.status === 401 || (error.status === 403 && error.error?.message === TOKEN_AUSENTE);
   if (!sesionInvalida) {
     return false;
   }
-  return !url.includes('/auth/login') && !url.includes('/auth/getSistemasByCorreo') && !url.includes('/auth/segundoFactor/');
+  return !url.includes('/auth/login') && !url.includes('/auth/getSistemasByCorreo') && !url.includes('/auth/segundoFactor/')
+    && !url.includes('/auth/cambioClaveObligatorio');
 }
 
 // Solo claves de sesión: no borrar tema oscuro, presets de tablas ni

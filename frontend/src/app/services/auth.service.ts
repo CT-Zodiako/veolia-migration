@@ -5,6 +5,7 @@ import { Observable, Subject, tap, catchError, throwError, map } from 'rxjs';
 import { AuthState } from '../state';
 import { EXPECTED_ERROR_STATUSES } from '../interceptors/http-context.tokens';
 import { PasoSegundoFactor } from './segundo-factor.service';
+import { PoliticaClave } from './politica-clave.service';
 
 export interface LoginRequest {
   correo: string;
@@ -25,13 +26,27 @@ export interface SinSegundoFactor {
 }
 
 /**
+ * odd/tasks/politica-clave-parametrizable.md T3 (S6): the typed (correct) password does not comply with the current
+ * policy, so it must be changed before entering. The single-use change token (server-side, short-lived) and the policy
+ * the new password must meet (the login screen has no session to read it). Kept only in the login component's memory.
+ */
+export interface CambioClaveObligatorio {
+  requerido: true;
+  token: string;
+  politica: PoliticaClave;
+}
+
+/**
  * validate-credentials (T4): the systems plus the pending second-factor step (or the proof when it is off).
  * `segundoFactor` is null when the API sent none or sent one that cannot be used (a step without its token, or
  * `requerido: false` without a proof); the login screen then refuses to continue.
+ * politica-clave-parametrizable T3 (S6): `cambioClave` instead, with no systems and no second factor, when the password
+ * must be changed first.
  */
 export interface ValidacionCredenciales {
   sistemas: Sistema[];
   segundoFactor: (PasoSegundoFactor & { requerido?: true }) | SinSegundoFactor | null;
+  cambioClave?: CambioClaveObligatorio;
 }
 
 export interface LoginResponse {
@@ -196,10 +211,16 @@ export class AuthService {
 
   validateCredentials(correo: string, pass: string): Observable<ValidacionCredenciales> {
     type Paso = Partial<PasoSegundoFactor> & { requerido?: boolean; segundoFactorToken?: string };
-    type Respuesta = Sistema[] | { sistemas?: Sistema[]; data?: Sistema[]; segundoFactor?: Paso | null };
+    type Respuesta = Sistema[] | {
+      sistemas?: Sistema[]; data?: Sistema[]; segundoFactor?: Paso | null; cambioClave?: Partial<CambioClaveObligatorio> | null;
+    };
     return this.http.post<Respuesta>(`${this.baseUrl}/validate-credentials`, { correo, pass }).pipe(
       map(response => {
         if (Array.isArray(response)) return { sistemas: response, segundoFactor: null };
+        const cambio = response?.cambioClave;
+        if (cambio?.requerido === true && typeof cambio.token === 'string' && cambio.token && cambio.politica) {
+          return { sistemas: [], segundoFactor: null, cambioClave: { requerido: true, token: cambio.token, politica: cambio.politica } };
+        }
         const sistemas = Array.isArray(response?.sistemas) ? response.sistemas : (Array.isArray(response?.data) ? response.data : []);
         const paso = response?.segundoFactor;
         if (paso?.requerido === false) {
@@ -274,6 +295,17 @@ export class AuthService {
   // F-AUTH-04: Cambio de clave
   changePass(oldPass: string, newPass: string, confirmPass: string): Observable<any> {
     return this.http.post(`${this.baseUrl}/setChangePass`, { oldPass, newPass, confirmPass }, { headers: this.getHeaders() });
+  }
+
+  /**
+   * odd/tasks/politica-clave-parametrizable.md T3 (S6): forced change at login with the change token (no session).
+   * 400 (policy, confirmation, same password) and 401 (token expired or spent) are shown by the login screen, which
+   * needs their status and body: no toast, no session end.
+   */
+  cambiarClaveObligatoria(cambioClaveToken: string, newPass: string, confirmPass: string): Observable<{ status: number; message: string }> {
+    const context = new HttpContext().set(EXPECTED_ERROR_STATUSES, [400, 401]);
+    return this.http.post<{ status: number; message: string }>(`${this.baseUrl}/cambioClaveObligatorio`,
+      { cambioClaveToken, newPass, confirmPass }, { context });
   }
 
   // F-AUTH-05: CRUD Usuarios

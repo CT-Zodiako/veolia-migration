@@ -34,6 +34,7 @@ function setup(overrides: Record<string, unknown> = {}, sfOverrides: Record<stri
     getSistemasByCorreo: vi.fn(() => of(SISTEMAS)),
     validateCredentials: vi.fn(() => of({ sistemas: SISTEMAS, segundoFactor: PASO_ACTIVO })),
     login: vi.fn(() => of({ auth_token: 'tok', usuario: { SISU_ID: 9 }, sistema: SISTEMAS[0] })),
+    cambiarClaveObligatoria: vi.fn(() => of({ status: 200, message: 'Contraseña actualizada' })),
     ...overrides
   };
   const segundoFactor = {
@@ -1077,6 +1078,144 @@ describe('LoginComponent (legacy views/Auth/Login.vue)', () => {
       expect(component.password).toBe('');
       component.verificarCodigo('123456');
       expect(segundoFactor.verificar).not.toHaveBeenCalled();
+    });
+  });
+
+  // odd/tasks/politica-clave-parametrizable.md T3 (S6, "Forzar cambio en el próximo login"): the password is right but does not
+  // comply with the current policy; validate-credentials sends only the change token and the policy. The screen asks for a
+  // new password (policy checklist, same checks and messages as Cambiar Contraseña) and then continues the normal flow.
+  describe('forced password change (S6)', () => {
+    const POLITICA = {
+      longitudMinima: 16, minimoNumeros: 2, minimoEspeciales: 1, intentosBloqueo: 3,
+      longitudMinimaPiso: 10, longitudMinimaTecho: 72, intentosBloqueoMinimo: 1, intentosBloqueoMaximo: 10
+    };
+    const CAMBIO = { sistemas: [], segundoFactor: null, cambioClave: { requerido: true, token: 'cambio-secreto-1', politica: POLITICA } };
+    const NUEVA = 'aaaaaaaaaaaaa12#';
+
+    function forzado(overrides: Record<string, unknown> = {}) {
+      const validateCredentials = vi.fn()
+        .mockReturnValueOnce(of(CAMBIO))
+        .mockReturnValue(of({ sistemas: SISTEMAS, segundoFactor: PASO_ACTIVO }));
+      return validated({ validateCredentials, ...overrides });
+    }
+
+    it('shows the change step with the policy checklist, and no systems nor second factor', () => {
+      const { component, el, segundoFactor } = forzado();
+      expect(component.pantalla).toBe('cambioClave');
+      expect(component.step).toBe(3);
+      expect(component.sistemas).toEqual([]);
+      expect(component.credentialsValidated).toBe(false);
+      expect(texto(el, '#login-cambio-title')).toBe('Tu contraseña ya no cumple la política. Creá una nueva para continuar.');
+      expect(Array.from(el.querySelectorAll('.clave-requisitos li')).map(li => li.textContent?.trim()))
+        .toEqual(['Al menos 16 caracteres', 'Al menos 2 números', 'Al menos 1 carácter especial (no letra ni número)']);
+      expect(segundoFactor.iniciarEnrolamiento).not.toHaveBeenCalled();
+    });
+
+    it('checks the fields client-side with the same messages and sends nothing when they fail', () => {
+      const { component, authService } = forzado();
+      const casos: Array<[string, string, string]> = [
+        ['', '', 'Todos los campos son obligatorios'],
+        [NUEVA, NUEVA + 'x', 'El campo de "Nueva Clave" y "Confirmar Nueva Clave" no son iguales'],
+        ['aaaaaaaaaaaaaa12', 'aaaaaaaaaaaaaa12',
+          'La contraseña no cumple la política de seguridad: debe incluir al menos 1 carácter especial (cualquier carácter que no sea letra ni número).'],
+        ['secreta', 'secreta',
+          'La contraseña no cumple la política de seguridad: debe tener al menos 16 caracteres; debe incluir al menos 2 números; '
+          + 'debe incluir al menos 1 carácter especial (cualquier carácter que no sea letra ni número).']
+      ];
+      for (const [nueva, confirmar, mensaje] of casos) {
+        component.nuevaClave = nueva;
+        component.confirmarClave = confirmar;
+        component.cambiarClave();
+        expect(component.error).toBe(mensaje);
+      }
+      expect(authService.cambiarClaveObligatoria).not.toHaveBeenCalled();
+      expect(component.pantalla).toBe('cambioClave');
+    });
+
+    it('refuses the current password again before sending', () => {
+      const { component, authService } = forzado();
+      component.password = NUEVA;
+      component.nuevaClave = NUEVA;
+      component.confirmarClave = NUEVA;
+      component.cambiarClave();
+      expect(component.error).toBe('La nueva contraseña debe ser distinta de la actual.');
+      expect(authService.cambiarClaveObligatoria).not.toHaveBeenCalled();
+    });
+
+    it('changes it with the token and continues the normal flow with the new password up to the session', () => {
+      const { component, authService, router } = forzado();
+      component.nuevaClave = NUEVA;
+      component.confirmarClave = NUEVA;
+      component.cambiarClave();
+
+      expect(authService.cambiarClaveObligatoria).toHaveBeenCalledWith('cambio-secreto-1', NUEVA, NUEVA);
+      expect(authService.validateCredentials).toHaveBeenCalledTimes(2);
+      expect(authService.validateCredentials).toHaveBeenLastCalledWith('ana@veolia.com', NUEVA);
+      expect(component.pantalla).toBe('codigo');
+      expect(component.nuevaClave).toBe('');
+
+      component.verificarCodigo('123456');
+      component.selectSistema(1);
+      expect(authService.login).toHaveBeenCalledWith({ correo: 'ana@veolia.com', pass: NUEVA, idSistema: 1, segundoFactorToken: 'prueba-codigo' });
+      expect(router.navigate).toHaveBeenCalledWith(['/']);
+    });
+
+    it('shows the server message on a 400 and keeps the step (and the token) for another try', () => {
+      const cuerpo = { status: 400, message: 'La nueva contraseña debe ser distinta de la actual.', codigo: 'CLAVE_REPETIDA' };
+      const cambiarClaveObligatoria = vi.fn()
+        .mockReturnValueOnce(httpError(400, cuerpo))
+        .mockReturnValue(of({ status: 200, message: 'Contraseña actualizada' }));
+      const { component, fixture, el } = forzado({ cambiarClaveObligatoria });
+      component.nuevaClave = NUEVA;
+      component.confirmarClave = NUEVA;
+      component.cambiarClave();
+      fixture.detectChanges();
+
+      expect(component.error).toBe('La nueva contraseña debe ser distinta de la actual.');
+      expect(el.querySelector('.error-message')?.textContent?.trim()).toBe('La nueva contraseña debe ser distinta de la actual.');
+      expect(component.pantalla).toBe('cambioClave');
+
+      component.nuevaClave = NUEVA + '9';
+      component.confirmarClave = NUEVA + '9';
+      component.cambiarClave();
+      expect(cambiarClaveObligatoria).toHaveBeenLastCalledWith('cambio-secreto-1', NUEVA + '9', NUEVA + '9');
+      expect(component.pantalla).toBe('codigo');
+    });
+
+    it('goes back to the password step on a 401 (expired change) with a note, and drops the token', () => {
+      const cuerpo = { status: 401, message: 'El cambio de contraseña venció. Vuelva a ingresar su contraseña.', codigo: 'CAMBIO_CLAVE_VENCIDO' };
+      const { component, authService } = forzado({ cambiarClaveObligatoria: vi.fn(() => httpError(401, cuerpo)) });
+      component.nuevaClave = NUEVA;
+      component.confirmarClave = NUEVA;
+      component.cambiarClave();
+
+      expect(component.pantalla).toBe('clave');
+      expect(component.password).toBe('');
+      expect(component.notaClave).toBe('El cambio de contraseña venció. Volvé a ingresar tu contraseña actual.');
+      component.nuevaClave = NUEVA;
+      component.confirmarClave = NUEVA;
+      component.cambiarClave();
+      expect(authService.cambiarClaveObligatoria).toHaveBeenCalledTimes(1);
+    });
+
+    it('cancels back to the password step without changing anything', () => {
+      const { component, authService } = forzado();
+      component.cancelarCambioClave();
+      expect(component.pantalla).toBe('clave');
+      expect(component.password).toBe('');
+      expect(authService.cambiarClaveObligatoria).not.toHaveBeenCalled();
+      expect(authService.validateCredentials).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the change token out of storage and drops it when leaving the screen', () => {
+      const { component, fixture, authService } = forzado();
+      const guardado = [localStorage, sessionStorage].flatMap(s => Array.from({ length: s.length }, (_, i) => s.getItem(s.key(i)!))).join('\n');
+      expect(guardado).not.toContain('cambio-secreto-1');
+      fixture.destroy();
+      component.nuevaClave = NUEVA;
+      component.confirmarClave = NUEVA;
+      component.cambiarClave();
+      expect(authService.cambiarClaveObligatoria).not.toHaveBeenCalled();
     });
   });
 });
