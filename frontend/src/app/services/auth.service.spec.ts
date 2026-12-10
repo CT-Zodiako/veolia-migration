@@ -250,6 +250,58 @@ describe('AuthService second-factor login contract', () => {
     }
   });
 
+  // odd/tasks/politica-clave-parametrizable.md T3 (S6): a correct but non-compliant password gets only the change token and
+  // the policy; an incomplete answer is not a forced change (the screen then refuses to continue as before).
+  it('returns the forced password change (token and policy) with no systems nor second factor', () => {
+    const { service, backend } = setupConInterceptor();
+    const politica = {
+      longitudMinima: 15, minimoNumeros: 3, minimoEspeciales: 3, intentosBloqueo: 3,
+      longitudMinimaPiso: 10, longitudMinimaTecho: 72, intentosBloqueoMinimo: 1, intentosBloqueoMaximo: 10
+    };
+    let r: unknown;
+    service.validateCredentials('ana@veolia.com', 'x').subscribe(v => (r = v));
+    backend.expectOne(`${base}/validate-credentials`).flush({ cambioClave: { requerido: true, token: 'cambio', expiraEnSegundos: 300, politica } });
+    // T3b (L10 item 8): the lifetime is kept so the screen knows when the change expired.
+    expect(r).toStrictEqual({ sistemas: [], segundoFactor: null, cambioClave: { requerido: true, token: 'cambio', expiraEnSegundos: 300, politica } });
+
+    for (const cambioClave of [
+      { requerido: true, politica, expiraEnSegundos: 300 }, { requerido: true, token: '', politica, expiraEnSegundos: 300 },
+      { requerido: true, token: 'cambio', expiraEnSegundos: 300 }, { requerido: true, token: 'cambio', politica }
+    ]) {
+      let incompleto: unknown;
+      service.validateCredentials('ana@veolia.com', 'x').subscribe(v => (incompleto = v));
+      backend.expectOne(`${base}/validate-credentials`).flush({ cambioClave });
+      expect(incompleto).toEqual({ sistemas: [], segundoFactor: null });
+    }
+  });
+
+  it('posts the forced change with the token, and hands its 400 and 401 to the screen without toast or session end', () => {
+    const { service, backend, notification, navigate } = setupConInterceptor();
+    localStorage.setItem('jwtOken', 'otra-sesion');
+    let ok: unknown;
+    service.cambiarClaveObligatoria('cambio', 'nueva', 'nueva').subscribe(v => (ok = v));
+    const req = backend.expectOne(`${base}/cambioClaveObligatorio`);
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({ cambioClaveToken: 'cambio', newPass: 'nueva', confirmPass: 'nueva' });
+    expect(req.request.headers.has('x-access-token')).toBe(false);
+    req.flush({ status: 200, message: 'Contraseña actualizada' });
+    expect(ok).toEqual({ status: 200, message: 'Contraseña actualizada' });
+
+    for (const [status, body] of [
+      [400, { status: 400, message: 'La nueva contraseña debe ser distinta de la actual.', codigo: 'CLAVE_REPETIDA' }],
+      [401, { status: 401, message: 'El cambio de contraseña venció. Vuelva a ingresar su contraseña.', codigo: 'CAMBIO_CLAVE_VENCIDO' }]
+    ] as const) {
+      let recibido: unknown;
+      service.cambiarClaveObligatoria('cambio', 'nueva', 'nueva').subscribe({ error: e => (recibido = e) });
+      backend.expectOne(`${base}/cambioClaveObligatorio`).flush(body, { status, statusText: 'x' });
+      expect(recibido).toBeInstanceOf(HttpErrorResponse);
+      expect((recibido as HttpErrorResponse).error).toEqual(body);
+    }
+    expect(notification.error).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(localStorage.getItem('jwtOken')).toBe('otra-sesion');
+  });
+
   it('sends the proof in POST login', () => {
     const { service, backend } = setupConInterceptor();
     service.login({ correo: 'ana@veolia.com', pass: 'x', idSistema: 1, segundoFactorToken: 'prueba' }).subscribe();

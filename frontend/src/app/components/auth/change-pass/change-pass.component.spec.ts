@@ -8,10 +8,11 @@ import { POLITICA_CLAVE_POR_DEFECTO, PoliticaClave, PoliticaClaveService } from 
 // Legacy: front-tarificador/src/views/Auth/ChangePass.vue, service/AuthService.js:115-145,
 // back-tarificador/src/modules/auth/{routes.js:96-106,controller.js:157-214}.
 // F2 (odd/tasks/seguridad.md S2, RF-F2-6/7): the form mirrors the server password policy before sending.
-// Fake test values only: runs of "a" plus "1" and "#".
+// odd/tasks/politica-clave-parametrizable.md S8: the checks and messages state the counts (defaults 15, 3, 3).
+// Fake test values only: runs of "a" plus digits and specials.
 
-const NUEVA = 'a'.repeat(8) + '1#';
-const OTRA = 'a'.repeat(8) + '2#';
+const NUEVA = 'a'.repeat(9) + '123#$%';
+const OTRA = 'a'.repeat(9) + '456#$%';
 const PREFIJO = 'La contraseña no cumple la política de seguridad: ';
 
 function setup(
@@ -125,20 +126,20 @@ describe('ChangePassComponent (legacy views/Auth/ChangePass.vue)', () => {
     const { fixture, component, authService, politicaClave, el } = setup();
     expect(politicaClave.obtenerVigente).toHaveBeenCalledTimes(1);
     component.oldPass = 'vieja';
-    component.newPass = 'a'.repeat(7) + '1#';
-    component.confirmPass = 'a'.repeat(7) + '1#';
+    component.newPass = 'Abcdefghij12!!';
+    component.confirmPass = 'Abcdefghij12!!';
 
     component.changePassword();
     fixture.detectChanges();
 
-    const msg = `${PREFIJO}debe tener al menos 10 caracteres.`;
+    const msg = `${PREFIJO}debe tener al menos 15 caracteres; debe incluir al menos 3 números; debe incluir al menos 3 caracteres especiales (cualquier carácter que no sea letra ni número).`;
     expect(authService.changePass).not.toHaveBeenCalled();
     expect(component.error).toBe(msg);
     expect(el.querySelector('.error-message')?.textContent?.trim()).toBe(msg);
   });
 
-  it('applies the policy configured by the admin (12 characters, no number, special required)', () => {
-    const politica: PoliticaClave = { longitudMinima: 12, exigirNumeros: false, exigirEspecial: true, longitudMinimaPiso: 10, longitudMinimaTecho: 72 };
+  it('applies the policy configured by the superadmin (12 characters, no number, 2 specials)', () => {
+    const politica: PoliticaClave = { ...POLITICA_CLAVE_POR_DEFECTO, longitudMinima: 12, minimoNumeros: 0, minimoEspeciales: 2 };
     const { component, authService } = setup(undefined, () => of(politica));
     component.oldPass = 'vieja';
     component.newPass = 'a'.repeat(11);
@@ -147,40 +148,40 @@ describe('ChangePassComponent (legacy views/Auth/ChangePass.vue)', () => {
     component.changePassword();
     expect(authService.changePass).not.toHaveBeenCalled();
     expect(component.error).toBe(
-      `${PREFIJO}debe tener al menos 12 caracteres; debe incluir al menos un carácter especial (cualquier carácter que no sea letra ni número).`
+      `${PREFIJO}debe tener al menos 12 caracteres; debe incluir al menos 2 caracteres especiales (cualquier carácter que no sea letra ni número).`
     );
 
-    component.newPass = 'a'.repeat(11) + '#';
-    component.confirmPass = 'a'.repeat(11) + '#';
+    component.newPass = 'a'.repeat(10) + '##';
+    component.confirmPass = 'a'.repeat(10) + '##';
     component.changePassword();
-    expect(authService.changePass).toHaveBeenCalledWith('vieja', 'a'.repeat(11) + '#', 'a'.repeat(11) + '#');
+    expect(authService.changePass).toHaveBeenCalledWith('vieja', 'a'.repeat(10) + '##', 'a'.repeat(10) + '##');
   });
 
   // T2b (L9 R4-002/R3-003): if the policy cannot be read the form does not guess with strict defaults:
   // it sends, the server decides and its 400 message is shown; the checklist keeps the defaults as a hint.
   it('does not block client-side when the policy cannot be read; shows the server decision', () => {
-    const msg = `${PREFIJO}debe incluir al menos un número; debe incluir al menos un carácter especial (cualquier carácter que no sea letra ni número).`;
+    const msg = `${PREFIJO}debe incluir al menos 3 números; debe incluir al menos 3 caracteres especiales (cualquier carácter que no sea letra ni número).`;
     const { fixture, component, authService, el } = setup(
       vi.fn(() => throwError(() => ({ status: 400, error: { status: 400, response: msg, msg } }))),
       () => throwError(() => ({ status: 500 }))
     );
     component.oldPass = 'vieja';
-    component.newPass = 'a'.repeat(12);
-    component.confirmPass = 'a'.repeat(12);
+    component.newPass = 'a'.repeat(15);
+    component.confirmPass = 'a'.repeat(15);
     fixture.detectChanges();
 
     expect(el.querySelectorAll('.clave-requisitos li')).toHaveLength(3);
 
     component.changePassword();
 
-    expect(authService.changePass).toHaveBeenCalledWith('vieja', 'a'.repeat(12), 'a'.repeat(12));
+    expect(authService.changePass).toHaveBeenCalledWith('vieja', 'a'.repeat(15), 'a'.repeat(15));
     expect(component.error).toBe(msg);
   });
 
   // RF-F2-7: live strength indicator and requirement checklist while typing.
   it('shows the strength indicator and which requirements are still missing', () => {
     const { fixture, component, el } = setup();
-    component.newPass = 'a'.repeat(11) + '1';
+    component.newPass = 'a'.repeat(13) + '12';
     fixture.detectChanges();
 
     const requisitos = Array.from(el.querySelectorAll('.clave-requisitos li')).map((li) => [
@@ -188,16 +189,16 @@ describe('ChangePassComponent (legacy views/Auth/ChangePass.vue)', () => {
       li.classList.contains('cumple')
     ]);
     expect(requisitos).toEqual([
-      ['Al menos 10 caracteres', true],
-      ['Al menos un número', true],
-      ['Al menos un carácter especial (no letra ni número)', false]
+      ['Al menos 15 caracteres', true],
+      ['Al menos 3 números', false],
+      ['Al menos 3 caracteres especiales (no letra ni número)', false]
     ]);
     expect(el.querySelector('.fortaleza-etiqueta')?.textContent?.trim()).toBe('Fortaleza: Débil');
   });
 
   // The server stays authoritative: its 400 policy message is shown and the current password is kept.
   it('shows the server policy rejection (400) and keeps the current password field', () => {
-    const msg = `${PREFIJO}debe incluir al menos un número.`;
+    const msg = `${PREFIJO}debe incluir al menos 3 números.`;
     const { component } = setup(vi.fn(() => throwError(() => ({ status: 400, error: { status: 400, response: msg, msg } }))));
     component.oldPass = 'vieja';
     component.newPass = NUEVA;

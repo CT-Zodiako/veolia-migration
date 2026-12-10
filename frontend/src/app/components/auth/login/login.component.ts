@@ -5,28 +5,35 @@ import { Observable, finalize } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { CommonPrimeNgModules } from '../../../shared/primeng-imports';
-import { AuthService, Sistema, ValidacionCredenciales, esOpcionSuperAdmin } from '../../../services/auth.service';
+import { AuthService, CambioClaveObligatorio, Sistema, ValidacionCredenciales, esOpcionSuperAdmin, leerCambioClave } from '../../../services/auth.service';
+import { PoliticaClave, mensajeRechazoClave } from '../../../services/politica-clave.service';
+import { PasswordStrengthComponent } from '../../shared/password-strength.component';
 import {
-  PasoSegundoFactor, SegundoFactorActivado, SegundoFactorComprobante, SegundoFactorError, SegundoFactorService
+  PasoSegundoFactor, SegundoFactorActivado, SegundoFactorActivadoCambioClave, SegundoFactorCambioClave, SegundoFactorComprobante,
+  SegundoFactorError, SegundoFactorService
 } from '../../../services/segundo-factor.service';
 import { RUTA_INICIO_SUPERADMIN } from '../../../guards/super-admin-exclusivo.guard';
 import { CodigoOtpComponent } from './codigo-otp.component';
 import { generarQr, qrSvgPath } from './qr-code';
 
 /** Screens of the conversational login (design/login-dinamico/02-conversacional.html + design/doble-factor/03). */
-export type PantallaLogin = 'correo' | 'clave' | 'codigo' | 'recuperacion' | 'vencido' | 'enrolamiento' | 'codigos' | 'sistema';
-type PantallaSegundoFactor = Exclude<PantallaLogin, 'correo' | 'clave' | 'sistema'>;
+export type PantallaLogin = 'correo' | 'clave' | 'cambioClave' | 'codigo' | 'recuperacion' | 'vencido' | 'enrolamiento' | 'codigos' | 'sistema';
+type PantallaSegundoFactor = Exclude<PantallaLogin, 'correo' | 'clave' | 'cambioClave' | 'sistema'>;
 export type PasoEnrolamiento = 1 | 2 | 3 | 'ok';
 /** What the illustrated phone shows (S8): the app entry, the store, the camera, the saved code list. */
 export type GuiaTelefono = 'codigo' | 'bloqueo' | 'recuperacion' | 'instalar' | 'escanear' | 'escribir' | 'activado' | 'codigos';
 
 const ARCHIVO_CODIGOS = 'veolia-codigos-recuperacion.txt';
+const CAMBIO_VENCIDO = 'El cambio de contraseña venció. Volvé a ingresar tu contraseña actual.';
 const BLOQUEO_POR_DEFECTO_SEGUNDOS = 300;
+
+/** T3b, T3c: when a change token expires (Date.now() ms), counted from the moment its answer arrived. */
+const venceCambio = (cambio: CambioClaveObligatorio): number => Date.now() + cambio.expiraEnSegundos * 1000;
 
 @Component({
   selector: 'app-login',
   standalone: true,
-  imports: [CommonModule, FormsModule, CodigoOtpComponent, ...CommonPrimeNgModules],
+  imports: [CommonModule, FormsModule, CodigoOtpComponent, PasswordStrengthComponent, ...CommonPrimeNgModules],
   templateUrl: './login.component.html',
   styleUrls: ['./login.component.css']
 })
@@ -71,6 +78,20 @@ export class LoginComponent implements OnDestroy {
   readonly diezCodigos = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
   private bloqueoHasta = 0;
   private bloqueoTimer: ReturnType<typeof setInterval> | null = null;
+  // odd/tasks/politica-clave-parametrizable.md T3 (S6): forced change of a password that does not comply with the policy.
+  // The change token lives only here (never in storage, never logged) and is dropped when the step ends.
+  private cambioClaveToken: string | null = null;
+  /** T3b: when the change token expires (Date.now() ms, from expiraEnSegundos). */
+  private cambioClaveVence = 0;
+  /**
+   * T3b: change token of a first enrolment, used once the recovery codes were saved. T3c (L11 item 3): with its deadline,
+   * counted from the second-factor answer, not from leaving the codes screen.
+   */
+  private cambioTrasCodigos: { cambio: CambioClaveObligatorio; vence: number } | null = null;
+  politicaCambio: PoliticaClave | null = null;
+  nuevaClave = '';
+  confirmarClave = '';
+  cambiandoClave = false;
   /** Password eye: shown only while the mouse is over it, it is pressed, or Space/Enter is held on it. */
   private readonly revelado = { encima: false, presion: false, tecla: false };
 
@@ -95,6 +116,7 @@ export class LoginComponent implements OnDestroy {
   /** One question per screen: email, password, second factor (code or enrolment + recovery codes), system. */
   get pantalla(): PantallaLogin {
     if (this.showSistemas) return 'sistema';
+    if (this.cambioClaveToken) return 'cambioClave';
     if (this.pantallaSf) return this.pantallaSf;
     return this.emailConfirmed && this.email ? 'clave' : 'correo';
   }
@@ -247,6 +269,7 @@ export class LoginComponent implements OnDestroy {
     this.idSistema = null;
     this.error = '';
     this.limpiarSegundoFactor();
+    this.limpiarCambioClave();
   }
 
   onPasswordChange(): void {
@@ -285,9 +308,15 @@ export class LoginComponent implements OnDestroy {
         })
       )
       .subscribe({
-        next: ({ sistemas, segundoFactor }: ValidacionCredenciales) => {
+        next: ({ sistemas, segundoFactor, cambioClave }: ValidacionCredenciales) => {
           if (version !== this.validationVersion) return;
           this.validating = false;
+          if (cambioClave) {
+            // T3 (S6): the password is right but no longer complies: change it before anything else.
+            this.iniciarCambioClave(cambioClave);
+            this.changeDetectorRef.markForCheck();
+            return;
+          }
           this.credentialsValidated = true;
           this.sistemas = sistemas;
           this.idSistema = sistemas.length === 1 ? sistemas[0].SIST_ID : null;
@@ -310,6 +339,7 @@ export class LoginComponent implements OnDestroy {
           if (version !== this.validationVersion) return;
           this.validating = false;
           this.showSistemas = false;
+          // odd/tasks/politica-clave-parametrizable.md L8: a locked account is one more 401, shown with the generic text.
           this.error = err.status === 401 ? 'Usuario o Pass Incorrecto' : 'Error de conexión';
           this.changeDetectorRef.markForCheck();
           this.focusStep();
@@ -322,6 +352,110 @@ export class LoginComponent implements OnDestroy {
       this.showSistemas = true;
       this.focusStep();
     }
+  }
+
+  // ---------- forced password change (odd/tasks/politica-clave-parametrizable.md T3, S6) ----------
+
+  private iniciarCambioClave(cambio: CambioClaveObligatorio, vence = venceCambio(cambio)): void {
+    this.cambioClaveToken = cambio.token;
+    this.cambioClaveVence = vence;
+    this.politicaCambio = cambio.politica;
+    this.nuevaClave = '';
+    this.confirmarClave = '';
+    this.notaClave = '';
+    this.error = '';
+    this.focusStep();
+  }
+
+  /**
+   * T3b (L10 item 1): the accepted second-factor code answered the change token instead of the proof: the second factor is
+   * done for this attempt, so its state goes and the change step comes; afterwards the flow starts again from the password.
+   */
+  private cambioClaveTrasSegundoFactor(cambio: CambioClaveObligatorio, vence = venceCambio(cambio)): void {
+    this.limpiarSegundoFactor();
+    this.credentialsValidated = false;
+    this.sistemas = [];
+    this.idSistema = null;
+    this.iniciarCambioClave(cambio, vence);
+  }
+
+  /**
+   * Same checks and messages as the change-password screen, with the policy the server sent. On success the normal
+   * flow starts again with the new password (validate-credentials, then the second factor and the system).
+   * T3b (L10 items 5, 8): the passwords go as typed (the login does not trim either); an expired change goes back to the
+   * password without sending; an error other than 400/401 keeps the step, the typed values and the token for a retry.
+   */
+  cambiarClave(): void {
+    const token = this.cambioClaveToken;
+    const politica = this.politicaCambio;
+    if (!token || !politica || this.cambiandoClave) return;
+    if (Date.now() >= this.cambioClaveVence) {
+      this.cancelarCambioClave(CAMBIO_VENCIDO);
+      return;
+    }
+    if (!this.nuevaClave || !this.confirmarClave) {
+      this.error = 'Todos los campos son obligatorios';
+      return;
+    }
+    if (this.nuevaClave !== this.confirmarClave) {
+      this.error = 'El campo de "Nueva Clave" y "Confirmar Nueva Clave" no son iguales';
+      return;
+    }
+    const rechazo = mensajeRechazoClave(this.nuevaClave, politica);
+    if (rechazo) {
+      this.error = rechazo;
+      return;
+    }
+    if (this.nuevaClave === this.password) {
+      this.error = 'La nueva contraseña debe ser distinta de la actual.';
+      return;
+    }
+
+    const version = this.validationVersion;
+    const nueva = this.nuevaClave;
+    this.cambiandoClave = true;
+    this.error = '';
+    this.authService.cambiarClaveObligatoria(token, nueva, this.confirmarClave)
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => { this.cambiandoClave = false; }))
+      .subscribe({
+        next: () => {
+          if (version !== this.validationVersion) return;
+          this.password = nueva;
+          // validateCredentials resets the change step itself (onCredentialsChange).
+          this.validateCredentials();
+        },
+        error: (err) => {
+          if (version !== this.validationVersion) return;
+          const mensaje = typeof err?.error?.message === 'string' ? err.error.message : '';
+          if (err?.status === 401) {
+            this.cancelarCambioClave(CAMBIO_VENCIDO);
+          } else if (err?.status === 400) {
+            this.error = mensaje || 'Error de conexión';
+          } else {
+            this.error = 'No se pudo cambiar la contraseña. Intentá de nuevo.';
+          }
+          this.changeDetectorRef.markForCheck();
+        }
+      });
+  }
+
+  /** Back to the password step: nothing was changed and no session was started. */
+  cancelarCambioClave(nota = ''): void {
+    this.limpiarCambioClave();
+    this.credentialsValidated = false;
+    this.password = '';
+    this.error = '';
+    this.notaClave = nota;
+    this.focusStep();
+  }
+
+  private limpiarCambioClave(): void {
+    this.cambioClaveToken = null;
+    this.cambioClaveVence = 0;
+    this.politicaCambio = null;
+    this.nuevaClave = '';
+    this.confirmarClave = '';
+    this.cambiandoClave = false;
   }
 
   // ---------- second factor (odd/tasks/doble-factor.md T6) ----------
@@ -419,25 +553,29 @@ export class LoginComponent implements OnDestroy {
     const version = this.validationVersion;
     this.verificando = true;
     this.error = '';
-    const peticion: Observable<SegundoFactorComprobante | SegundoFactorActivado> = origen === 'codigo'
-      ? this.segundoFactor.verificar(token, codigo)
-      : this.segundoFactor.confirmarEnrolamiento(token, codigo);
+    const peticion: Observable<SegundoFactorComprobante | SegundoFactorCambioClave | SegundoFactorActivado | SegundoFactorActivadoCambioClave> =
+      origen === 'codigo' ? this.segundoFactor.verificar(token, codigo) : this.segundoFactor.confirmarEnrolamiento(token, codigo);
     peticion
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => { this.verificando = false; }))
       .subscribe({
         next: (respuesta) => {
           if (version !== this.validationVersion) return;
           this.verificando = false;
+          // T3b: the password of this login must be changed: the change token instead of the proof.
+          const cambio = 'cambioClave' in respuesta ? leerCambioClave(respuesta.cambioClave) : null;
           if ('codigosRecuperacion' in respuesta) {
             this.codigosRecuperacion = [...respuesta.codigosRecuperacion];
-            this.comprobante = respuesta.segundoFactorToken;
+            this.comprobante = 'segundoFactorToken' in respuesta ? respuesta.segundoFactorToken : null;
+            this.cambioTrasCodigos = cambio ? { cambio, vence: venceCambio(cambio) } : null;
             this.pasoToken = null;
             this.enPaso = 'ok';
             this.claveManual = '';
             this.qrPath = '';
             this.focusStep();
+          } else if (cambio) {
+            this.cambioClaveTrasSegundoFactor(cambio);
           } else {
-            this.irSistemas(respuesta.segundoFactorToken, null);
+            this.irSistemas((respuesta as SegundoFactorComprobante).segundoFactorToken, null);
           }
           this.changeDetectorRef.markForCheck();
         },
@@ -484,11 +622,17 @@ export class LoginComponent implements OnDestroy {
     this.segundoFactor.recuperacion(token, codigo)
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => { this.verificando = false; }))
       .subscribe({
-        next: ({ segundoFactorToken, codigosRecuperacionRestantes }) => {
+        next: (respuesta) => {
           if (version !== this.validationVersion) return;
           this.verificando = false;
           this.codigoRecuperacion = '';
-          this.irSistemas(segundoFactorToken, { tipo: 'recuperacion', restantes: codigosRecuperacionRestantes ?? null });
+          const cambio = 'cambioClave' in respuesta ? leerCambioClave(respuesta.cambioClave) : null;
+          if (cambio) {
+            this.cambioClaveTrasSegundoFactor(cambio);
+          } else {
+            const { segundoFactorToken, codigosRecuperacionRestantes } = respuesta as SegundoFactorComprobante;
+            this.irSistemas(segundoFactorToken, { tipo: 'recuperacion', restantes: codigosRecuperacionRestantes ?? null });
+          }
           this.changeDetectorRef.markForCheck();
         },
         error: (err) => {
@@ -510,9 +654,15 @@ export class LoginComponent implements OnDestroy {
 
   /** The codes are shown only once: leaving this screen drops them from memory. */
   continuarTrasCodigos(): void {
-    if (!this.codigosGuardados || !this.comprobante) return;
+    const cambio = this.cambioTrasCodigos;
+    if (!this.codigosGuardados || (!this.comprobante && !cambio)) return;
     this.codigosRecuperacion = [];
-    this.irSistemas(this.comprobante, { tipo: 'activado' });
+    if (cambio) {
+      // T3b: first enrolment of a login whose password must be changed (T3c: deadline from the code answer).
+      this.cambioClaveTrasSegundoFactor(cambio.cambio, cambio.vence);
+      return;
+    }
+    this.irSistemas(this.comprobante!, { tipo: 'activado' });
   }
 
   async copiarClave(): Promise<void> {
@@ -663,7 +813,7 @@ export class LoginComponent implements OnDestroy {
     }
   }
 
-  /** Drops every second-factor secret from memory (tokens, key, QR, recovery codes) and the lockout timer. */
+  /** Drops every second-factor secret from memory (tokens, key, QR, recovery codes, T3b pending change token) and the lockout timer. */
   private limpiarSegundoFactor(): void {
     this.pasoToken = null;
     this.comprobante = null;
@@ -676,6 +826,7 @@ export class LoginComponent implements OnDestroy {
     this.qrTamano = 0;
     this.codigosRecuperacion = [];
     this.codigosGuardados = false;
+    this.cambioTrasCodigos = null;
     this.codigoRecuperacion = '';
     this.verificando = false;
     this.otpInvalido = false;
@@ -690,6 +841,7 @@ export class LoginComponent implements OnDestroy {
   ngOnDestroy(): void {
     this.validationVersion++;
     this.limpiarSegundoFactor();
+    this.limpiarCambioClave();
     this.password = '';
   }
 

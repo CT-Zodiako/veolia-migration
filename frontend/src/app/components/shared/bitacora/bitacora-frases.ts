@@ -99,6 +99,8 @@ const FRASES: Readonly<Record<string, { verbo: string; propio?: string }>> = {
   USUARIO_MODIFICADO: { verbo: 'modificó los datos de', propio: 'modificó sus datos' },
   USUARIO_ACTIVADO: { verbo: 'activó la cuenta de' },
   USUARIO_DESACTIVADO: { verbo: 'desactivó la cuenta de' },
+  // odd/tasks/politica-clave-parametrizable.md T2 (S5).
+  USUARIO_DESBLOQUEADO: { verbo: 'desbloqueó la cuenta de' },
   CLAVE_RESTABLECIDA: { verbo: 'restableció la contraseña de' },
   CLAVE_CAMBIADA: { verbo: 'cambió la contraseña de', propio: 'cambió su contraseña' },
   ASIGNACION_SISTEMAS: { verbo: 'cambió los sistemas de' },
@@ -129,6 +131,7 @@ const ICONOS_CAMBIO: Readonly<Record<string, string>> = {
   USUARIO_MODIFICADO: 'pi-user-edit',
   USUARIO_ACTIVADO: 'pi-check-circle',
   USUARIO_DESACTIVADO: 'pi-ban',
+  USUARIO_DESBLOQUEADO: 'pi-lock-open',
   CLAVE_RESTABLECIDA: 'pi-key',
   CLAVE_CAMBIADA: 'pi-key',
   ASIGNACION_SISTEMAS: 'pi-list',

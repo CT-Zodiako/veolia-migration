@@ -2,14 +2,16 @@ import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { CommonPrimeNgModules } from '../../shared/primeng-imports';
-import { POLITICA_CLAVE_POR_DEFECTO, PoliticaClaveService } from '../../services/politica-clave.service';
+import { POLITICA_CLAVE_POR_DEFECTO, PoliticaClave, PoliticaClaveParametros, PoliticaClaveService } from '../../services/politica-clave.service';
 
 /**
  * F2 "Módulo de Seguridad" (docs/requerimientos-seguridad-accesos.md §4 RF-F2-1..4,
  * odd/tasks/seguridad.md S2): sets the password policy for new passwords. Since T9 (S2, S6) the screen
  * belongs to the Superadministrador section: the server checks the caller is an active superadmin
- * (403 otherwise, admins included) and enforces the 10-character floor; the checks here only avoid a
- * useless round trip.
+ * (403 otherwise, admins included) and enforces the limits; the checks here only avoid a useless round trip.
+ * odd/tasks/politica-clave-parametrizable.md S1-S4, S7: minimum length (10..72), minimum numbers and minimum
+ * special characters (0 or more, their sum not above the length) and failed attempts before the lockout (1..10),
+ * with the server messages.
  */
 @Component({
   selector: 'app-modulo-seguridad',
@@ -20,10 +22,14 @@ import { POLITICA_CLAVE_POR_DEFECTO, PoliticaClaveService } from '../../services
 })
 export class ModuloSeguridadComponent implements OnInit {
   longitudMinima: number | null = POLITICA_CLAVE_POR_DEFECTO.longitudMinima;
-  exigirNumeros = POLITICA_CLAVE_POR_DEFECTO.exigirNumeros;
-  exigirEspecial = POLITICA_CLAVE_POR_DEFECTO.exigirEspecial;
+  minimoNumeros: number | null = POLITICA_CLAVE_POR_DEFECTO.minimoNumeros;
+  minimoEspeciales: number | null = POLITICA_CLAVE_POR_DEFECTO.minimoEspeciales;
+  intentosBloqueo: number | null = POLITICA_CLAVE_POR_DEFECTO.intentosBloqueo;
   longitudMinimaPiso = POLITICA_CLAVE_POR_DEFECTO.longitudMinimaPiso;
   longitudMinimaTecho = POLITICA_CLAVE_POR_DEFECTO.longitudMinimaTecho;
+  intentosBloqueoMinimo = POLITICA_CLAVE_POR_DEFECTO.intentosBloqueoMinimo;
+  intentosBloqueoMaximo = POLITICA_CLAVE_POR_DEFECTO.intentosBloqueoMaximo;
+  readonly porDefecto = POLITICA_CLAVE_POR_DEFECTO;
 
   cargando = false;
   guardando = false;
@@ -58,11 +64,11 @@ export class ModuloSeguridadComponent implements OnInit {
     this.success = '';
     this.politicaClaveService.obtenerAdmin().subscribe({
       next: (politica) => {
-        this.longitudMinima = politica.longitudMinima;
-        this.exigirNumeros = politica.exigirNumeros;
-        this.exigirEspecial = politica.exigirEspecial;
+        this.mostrar(politica);
         this.longitudMinimaPiso = politica.longitudMinimaPiso;
         this.longitudMinimaTecho = politica.longitudMinimaTecho;
+        this.intentosBloqueoMinimo = politica.intentosBloqueoMinimo;
+        this.intentosBloqueoMaximo = politica.intentosBloqueoMaximo;
         this.cargando = false;
         this.cargada = true;
         this.cdr.markForCheck();
@@ -85,43 +91,60 @@ export class ModuloSeguridadComponent implements OnInit {
     this.error = '';
     this.success = '';
 
-    const longitud = this.longitudMinima;
-    if (longitud === null || longitud === undefined || !Number.isFinite(Number(longitud))) {
-      // Same message as the backend for a missing field (T2b, L9 R2).
-      this.error = 'Debe indicar longitudMinima, exigirNumeros y exigirEspecial';
-      return;
-    }
-    if (Number(longitud) < this.longitudMinimaPiso) {
-      this.error = `La longitud mínima no puede ser menor a ${this.longitudMinimaPiso} caracteres`;
-      return;
-    }
-    if (Number(longitud) > this.longitudMinimaTecho) {
-      this.error = `La longitud mínima no puede ser mayor a ${this.longitudMinimaTecho} caracteres`;
-      return;
-    }
-    if (!Number.isInteger(Number(longitud))) {
-      this.error = 'La longitud mínima debe ser un número entero';
+    const parametros = this.validar();
+    if (typeof parametros === 'string') {
+      this.error = parametros;
       return;
     }
 
     this.guardando = true;
-    this.politicaClaveService
-      .guardar({ longitudMinima: Number(longitud), exigirNumeros: this.exigirNumeros, exigirEspecial: this.exigirEspecial })
-      .subscribe({
-        next: (respuesta) => {
-          this.guardando = false;
-          this.longitudMinima = respuesta.politica.longitudMinima;
-          this.exigirNumeros = respuesta.politica.exigirNumeros;
-          this.exigirEspecial = respuesta.politica.exigirEspecial;
-          this.success = respuesta.message;
-          this.cdr.markForCheck();
-        },
-        error: (err: any) => {
-          this.guardando = false;
-          this.accesoDenegado = err?.status === 403;
-          this.error = err?.error?.message || 'No se pudo guardar la política de contraseñas';
-          this.cdr.markForCheck();
-        }
-      });
+    this.politicaClaveService.guardar(parametros).subscribe({
+      next: (respuesta) => {
+        this.guardando = false;
+        this.mostrar(respuesta.politica);
+        this.success = respuesta.message;
+        this.cdr.markForCheck();
+      },
+      error: (err: any) => {
+        this.guardando = false;
+        this.accesoDenegado = err?.status === 403;
+        this.error = err?.error?.message || 'No se pudo guardar la política de contraseñas';
+        this.cdr.markForCheck();
+      }
+    });
+  }
+
+  private mostrar(politica: PoliticaClave): void {
+    this.longitudMinima = politica.longitudMinima;
+    this.minimoNumeros = politica.minimoNumeros;
+    this.minimoEspeciales = politica.minimoEspeciales;
+    this.intentosBloqueo = politica.intentosBloqueo;
+  }
+
+  /** S7, in the server order (length, numbers, specials, their sum, attempts): the parameters, or the server message. */
+  private validar(): PoliticaClaveParametros | string {
+    const valores = [this.longitudMinima, this.minimoNumeros, this.minimoEspeciales, this.intentosBloqueo];
+    if (valores.some((valor) => valor === null || valor === undefined || !Number.isFinite(Number(valor)))) {
+      // Same message as the backend for a missing field (T2b, L9 R2).
+      return 'Debe indicar longitudMinima, minimoNumeros, minimoEspeciales e intentosBloqueo';
+    }
+
+    const [longitudMinima, minimoNumeros, minimoEspeciales, intentosBloqueo] = valores.map(Number);
+    if (longitudMinima < this.longitudMinimaPiso) return `La longitud mínima no puede ser menor a ${this.longitudMinimaPiso} caracteres`;
+    if (longitudMinima > this.longitudMinimaTecho) return `La longitud mínima no puede ser mayor a ${this.longitudMinimaTecho} caracteres`;
+    if (!Number.isInteger(longitudMinima)) return 'La longitud mínima debe ser un número entero';
+    if (minimoNumeros < 0) return 'El mínimo de números no puede ser negativo';
+    if (!Number.isInteger(minimoNumeros)) return 'El mínimo de números debe ser un número entero';
+    if (minimoEspeciales < 0) return 'El mínimo de caracteres especiales no puede ser negativo';
+    if (!Number.isInteger(minimoEspeciales)) return 'El mínimo de caracteres especiales debe ser un número entero';
+    if (minimoNumeros + minimoEspeciales > longitudMinima) {
+      return `La suma del mínimo de números (${minimoNumeros}) y de caracteres especiales (${minimoEspeciales}) no puede ser mayor a la longitud mínima (${longitudMinima})`;
+    }
+    if (intentosBloqueo < this.intentosBloqueoMinimo || intentosBloqueo > this.intentosBloqueoMaximo) {
+      return `Los intentos fallidos antes del bloqueo deben estar entre ${this.intentosBloqueoMinimo} y ${this.intentosBloqueoMaximo}`;
+    }
+    if (!Number.isInteger(intentosBloqueo)) return 'Los intentos fallidos antes del bloqueo deben ser un número entero';
+
+    return { longitudMinima, minimoNumeros, minimoEspeciales, intentosBloqueo };
   }
 }

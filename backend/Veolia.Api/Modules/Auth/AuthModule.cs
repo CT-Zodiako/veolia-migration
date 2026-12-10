@@ -42,6 +42,8 @@ public static class AuthModule
         services.AddScoped<ILogAccesoRegistrador, LogAccesoRegistrador>();
         services.AddScoped<IAuditoriaRepository, AuditoriaRepository>();
         services.AddScoped<ISuperAdminPerfilRepository, SuperAdminPerfilRepository>();
+        // odd/tasks/politica-clave-parametrizable.md T2 (S5): manual unlock of accounts locked by failed passwords.
+        services.AddScoped<ICuentaDesbloqueoRepository, CuentaDesbloqueoRepository>();
         services.AddScoped<IPanelRepository, PanelRepository>();
         services.AddScoped<IRolesRepository, RolesRepository>();
         services.AddScoped<IApiKeysRepository, ApiKeysRepository>();
@@ -56,6 +58,8 @@ public static class AuthModule
         services.AddScoped<ISegundoFactorService, SegundoFactorService>();
         // T4: login attempts between the password and the session (pending token → proof), one per process.
         services.AddSingleton<SegundoFactorSesiones>();
+        // odd/tasks/politica-clave-parametrizable.md T3 (S6): forced password changes at login, one per process (same rule).
+        services.AddSingleton<CambioClaveSesiones>();
         // odd/tasks/conectados.md T2 (S5): connected users, kept in memory, one per process — like the login attempts
         // above this requires a single API instance (or sticky sessions plus a shared store); see PresenciaUsuarios.
         services.AddSingleton(sp => new PresenciaUsuarios(sp.GetRequiredService<TimeProvider>()));

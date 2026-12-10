@@ -12,4 +12,10 @@ public sealed class OnceWarningLatch
 
     /// <summary>True only for the first caller.</summary>
     public bool TryFire() => Interlocked.Exchange(ref fired, 1) == 0;
+
+    /// <summary>
+    /// odd/tasks/politica-clave-parametrizable.md T3b (L10 item 6): the condition is over (e.g. the policy was read again),
+    /// so the next occurrence warns again.
+    /// </summary>
+    public void Rearmar() => Interlocked.Exchange(ref fired, 0);
 }

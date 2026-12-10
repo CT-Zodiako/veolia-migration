@@ -127,6 +127,9 @@ The scripts and their full instructions are in [`backend/Veolia.Api/Database/Seg
 - Without `SISU_SUPERADMIN` readable, the superadmin check fails closed and the normal API answers 503.
 - Without the F3 tables, no user with two-factor on can pass the two-factor step, and F8 stops before any change.
 - Without the F8 column `SISU_DOBLEFACTOR`, every login fails (ORA-00904): the API reads it on every login.
+- Without the F9 policy columns, the API applies the default password policy (15 characters, 3 numbers, 3 special characters, 3 attempts; a longer stored minimum length is kept) and saving the policy in Módulo de Seguridad fails (ORA-00904).
+- Without the F9-T2 lockout columns there is **no lockout**: logins work without lockout by failed passwords (passwords can be tried without limit; one warning in the technical log, ORA-00904) and accounts cannot be unlocked. Run F9-T2 **before** deploying the API.
+- Forced password change (`odd/tasks/politica-clave-parametrizable.md` T3, S6; no database object of its own): from this API on, a user who logs in with a correct password that does not comply with the current policy must change it in that login before getting a session. With the F9-T1 defaults (15 characters, 3 numbers, 3 special characters) expect most existing users to be asked once. The change token is kept in the API's memory, like the two-factor step: a single API instance (or sticky sessions plus a shared store), and a restart sends the user back to the password step. If the policy cannot be read at login, the API checks against the most lenient policy (10 characters, no counts) and counts failed passwords against 10 attempts (one warning in the technical log per outage; T3b: the change itself uses the same fallback). T3b: an account with the second factor on changes its password only after the second-factor code (the code answers the change token instead of the proof), and POST login re-checks the policy, so a proof obtained before a policy tightening opens no session.
 - Without the F5 scripts, every user, assignment or policy change fails without being applied.
 
 Rules:
@@ -151,6 +154,8 @@ Rules:
 | 11 | `F7-T2-APIKEYS.sql` | API keys table `VEOLIA_SEG.AUGE_APIKEY`. **Case A** (APItarifasOCI connects as `TARIFICADOR`, as in the test installation): in the main script replace `<USUARIO_APITARIFAS>` in `c_usuario_apitarifas` with `TARIFICADOR`; in DBeaver run only the case A statement `GRANT UPDATE (APIK_ULTIMOUSO) ON VEOLIA_SEG.AUGE_APIKEY TO TARIFICADOR` and skip case B. Verification 4b then shows 5 rows. APItarifasOCI production Oracle user: `<APITARIFAS_ORACLE_USER>`. If it is another user, follow case B in the README. |
 | 12 | `F6-T1-SEED_SUPERADMIN.sql` | First superadmin: `DEFINE SUPERADMIN_SISU_ID = <SISU_ID>`. SQL Developer/SQL*Plus only (no DBeaver version). It works only while no superadmin exists, and the user must be active. |
 | 13 | `F8-T1-SISU_DOBLEFACTOR.sql` | Per-user two-factor flag `SISU_DOBLEFACTOR` in `AUGE_SISUSUARIO` (README step 13): 0 by default, 1 for users whose two-factor is already active. Explicit `COMMIT` after its `UPDATE`. **Order: this script, then the API and frontend together.** The API reads the column on every login, so without it every login fails (ORA-00904); for flag-0 users validate-credentials returns a new response (`segundoFactor.requerido: false`) that only the new frontend understands. Run it right before the merge (rerun it if time passed): while the current API is live, a user can enroll with the flag at 0. |
+| 14 | `F9-T1-POLITICACLAVE_CANTIDADES.sql` | Password policy counts (README step 14): minimum numbers, minimum special characters and failed attempts before lockout on `VEOLIA_SEG.AUGE_POLITICACLAVE`, 3 by default; the existing policy row becomes 15 characters, 3 numbers, 3 specials, 3 attempts (only on the first run; a longer stored minimum length is kept). Run it before the merge: without it the new API applies those defaults and cannot save the policy (ORA-00904). The current API keeps working with it (the F2 switch columns are kept), and the new API keeps the F2 switch columns in sync on every policy save (1 when the count is above 0), so after an API rollback the current API enforces what the superadmin set. |
+| 15 | `F9-T2-SISU_BLOQUEO.sql` | Lockout by failed passwords (README step 15): counter `SISU_INTENTOS_FALLIDOS`, flag `SISU_BLOQUEADO` (0 by default, nobody starts locked) and lock date `SISU_FECHA_BLOQUEO` in `AUGE_SISUSUARIO`; no data step. The new API locks an account when consecutive wrong passwords reach the policy's attempts (3 by default) and a correct password resets the counter; only an admin (Usuarios) or, for a superadmin account, another superadmin (Superadministradores) unlocks it, audited. Run it **before** deploying the API: without the script there is **no lockout** (the new API logs in without lockout, warned once, ORA-00904, and cannot unlock accounts). |
 
 Not before the merge:
 
@@ -206,9 +211,31 @@ Rollback:
 
 - `.\deploy\deploy.ps1 -Rollback` restores the API and frontend files and their configuration from the latest snapshot. It **does not undo the Oracle scripts**, machine environment variables (`SegundoFactor__ClaveCifrado` stays) or IIS settings.
 - The previous release has no two-factor step, so users sign in with the password only until the release is deployed again. Enrolments stay in Oracle and remain valid on redeployment as long as the same `SegundoFactor__ClaveCifrado` is kept.
-- Leave the Oracle objects in place after an application rollback. Each script ends with a **commented rollback section**. Run it only as a deliberate decision, in reverse order (`F8` … `F0`; `F0` drops `VEOLIA_SEG` with everything in it, so it goes last). Back up any table that has rows first. Reverting F3, F7, F4 or F5 deletes enrolments, keys, access logs or audit history. The menu 205 deactivation is reverted with `MENU_ESTADO = 1`.
+- Leave the Oracle objects in place after an application rollback. Each script ends with a **commented rollback section**. Run it only as a deliberate decision, in reverse order (`F9` … `F0`; `F0` drops `VEOLIA_SEG` with everything in it, so it goes last). Back up any table that has rows first. Reverting F3, F7, F4 or F5 deletes enrolments, keys, access logs or audit history. The menu 205 deactivation is reverted with `MENU_ESTADO = 1`.
 - If APItarifasOCI is already reading database keys, set `ApiKeys:BaseDeDatos:Habilitada=false` there before reverting F7.
 - Never revert F8 (drop `SISU_DOBLEFACTOR`) while the API of this release is live: every login would fail (ORA-00904). Roll back the API and frontend first.
+- Reverting F9-T2 (dropping the lockout columns) unlocks every account. Roll back the API and frontend first: the new API keeps logging in without the columns, but cannot unlock accounts.
+
+### 7. Emergency: unlock an account when no administrator can sign in
+
+An account is locked after the policy's consecutive wrong passwords (Módulo de Seguridad, 3 by default) and stays locked until it is unlocked by hand: an admin uses **Desbloquear** in Configuración › Usuarios, and a superadmin account is unlocked by another superadmin in **Superadministradores** (both audited). There is no time-based unlock.
+
+If nobody who could unlock it can sign in (for example the only admin, or the only superadmin, is the locked account), a DBA unlocks it in Oracle. Connect as **TARIFICADOR_ADMIN** (DBA role), replace `<correo>` with the account's e-mail, check that the `SELECT` returns exactly that one account, then run the `UPDATE` and the `COMMIT`:
+
+```sql
+SELECT SISU_ID, SISU_CORREO, SISU_ESTADO, SISU_BLOQUEADO, SISU_INTENTOS_FALLIDOS, SISU_FECHA_BLOQUEO
+FROM TARIFICADOR.AUGE_SISUSUARIO
+WHERE LOWER(SISU_CORREO) = LOWER('<correo>');
+
+UPDATE TARIFICADOR.AUGE_SISUSUARIO
+SET SISU_BLOQUEADO = 0, SISU_INTENTOS_FALLIDOS = 0, SISU_FECHA_BLOQUEO = NULL
+WHERE LOWER(SISU_CORREO) = LOWER('<correo>');
+COMMIT;
+```
+
+- It must update 1 row. The user can sign in again with the current password; if it is lost too, an admin (or another superadmin) resets it after signing in.
+- This bypasses the application, so no audit row is written: record who ran it, when, for which account and why in [`BITACORA-BD.md`](../backend/Veolia.Api/Database/SeguridadAccesos/BITACORA-BD.md).
+- Use it only for this emergency; in normal operation unlock from the application so the unlock is audited.
 
 ## First deployment
 

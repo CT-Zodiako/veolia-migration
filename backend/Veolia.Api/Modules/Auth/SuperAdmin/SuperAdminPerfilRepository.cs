@@ -2,6 +2,8 @@ using System.Data;
 using System.Data.Common;
 using Dapper;
 using Microsoft.Extensions.Logging.Abstractions;
+using Oracle.ManagedDataAccess.Client;
+using Veolia.Api.Infrastructure.Auth;
 using Veolia.Api.Infrastructure.Data;
 using Veolia.Api.Modules.Auth.Auditoria;
 using Veolia.Api.Modules.Auth.SegundoFactor;
@@ -25,10 +27,22 @@ public class SuperAdminPerfilRepository(IOracleConnectionFactory connectionFacto
     {
     }
 
+    // odd/tasks/politica-clave-parametrizable.md T2 (S5): SISU_BLOQUEADO (F9-T2-SISU_BLOQUEO.sql); before that script the list
+    // is read without it (ORA-00904, every user unlocked) and the missing script is warned once per process.
     private const string ListarSql = @"
+SELECT SISU_ID, SISU_NOMBRES, SISU_APELLIDOS, SISU_CORREO, SISU_ESTADO, SISU_SUPERADMIN, SISU_DOBLEFACTOR, SISU_BLOQUEADO
+FROM AUGE_SISUSUARIO
+ORDER BY SISU_APELLIDOS, SISU_NOMBRES, SISU_ID";
+
+    private const string ListarSinBloqueoSql = @"
 SELECT SISU_ID, SISU_NOMBRES, SISU_APELLIDOS, SISU_CORREO, SISU_ESTADO, SISU_SUPERADMIN, SISU_DOBLEFACTOR
 FROM AUGE_SISUSUARIO
 ORDER BY SISU_APELLIDOS, SISU_NOMBRES, SISU_ID";
+
+    private static readonly OnceWarningLatch AvisoBloqueoFaltante = new();
+
+    // ORA-00904 "invalid identifier".
+    private const int InvalidIdentifierOraCode = 904;
 
     private const string ObjetivoSql = "SELECT SISU_ESTADO, SISU_SUPERADMIN FROM AUGE_SISUSUARIO WHERE SISU_ID = :id FOR UPDATE";
 
@@ -44,7 +58,21 @@ ORDER BY SISU_APELLIDOS, SISU_NOMBRES, SISU_ID";
     public async Task<IReadOnlyList<UsuarioPerfil>> ListarUsuariosAsync(CancellationToken cancellationToken)
     {
         using var connection = await OpenConnectionAsync(cancellationToken);
-        var rows = await connection.QueryAsync(new CommandDefinition(ListarSql, cancellationToken: cancellationToken));
+        IEnumerable<dynamic> rows;
+        try
+        {
+            rows = await connection.QueryAsync(new CommandDefinition(ListarSql, cancellationToken: cancellationToken));
+        }
+        catch (OracleException ex) when (ex.Number == InvalidIdentifierOraCode)
+        {
+            rows = await connection.QueryAsync(new CommandDefinition(ListarSinBloqueoSql, cancellationToken: cancellationToken));
+            if (AvisoBloqueoFaltante.TryFire())
+            {
+                logger.LogWarning(
+                    "La columna de bloqueo por intentos de AUGE_SISUSUARIO no existe (ORA-00904): aplique el script Database/SeguridadAccesos/F9-T2-SISU_BLOQUEO.sql. Mientras tanto Superadministradores no muestra cuentas bloqueadas. Este aviso se registra una sola vez por proceso.");
+            }
+        }
+
         return rows.Select(row =>
         {
             var values = (IDictionary<string, object?>)row;
@@ -55,7 +83,8 @@ ORDER BY SISU_APELLIDOS, SISU_NOMBRES, SISU_ID";
                 Convert.ToString(values["SISU_CORREO"]) ?? string.Empty,
                 values["SISU_ESTADO"] is not null && Convert.ToInt32(values["SISU_ESTADO"]) == 1,
                 values["SISU_SUPERADMIN"] is not null && Convert.ToInt32(values["SISU_SUPERADMIN"]) == 1,
-                DobleFactor: values["SISU_DOBLEFACTOR"] is not null && Convert.ToInt32(values["SISU_DOBLEFACTOR"]) == 1);
+                DobleFactor: values["SISU_DOBLEFACTOR"] is not null && Convert.ToInt32(values["SISU_DOBLEFACTOR"]) == 1,
+                Bloqueado: values.TryGetValue("SISU_BLOQUEADO", out var bloqueado) && bloqueado is not null && Convert.ToInt32(bloqueado) == 1);
         }).ToList();
     }
 

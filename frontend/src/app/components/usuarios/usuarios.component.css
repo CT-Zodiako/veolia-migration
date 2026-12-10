@@ -362,3 +362,22 @@
 .accion-segundo-factor {
   display: inline-flex;
 }
+
+/* odd/tasks/politica-clave-parametrizable.md T2 (S5): account locked by failed passwords, under the Estado button. */
+.bloqueado {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border-danger-soft);
+  background: var(--color-bg-danger-soft);
+  color: var(--color-brand-accent);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.accion-desbloquear {
+  display: inline-flex;
+}

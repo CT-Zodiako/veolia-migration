@@ -16,6 +16,9 @@ public static class AuditoriaTipos
     public const string AsignacionMenus = "ASIGNACION_MENUS";
     public const string AsignacionAps = "ASIGNACION_APS";
     public const string PoliticaClave = "POLITICA_CLAVE";
+    // odd/tasks/politica-clave-parametrizable.md T2 (S5): an account locked by failed passwords unlocked by hand (Usuarios,
+    // or Superadministradores for another superadmin account). Campo "Bloqueo por intentos fallidos", "Sí" -> "No".
+    public const string UsuarioDesbloqueado = "USUARIO_DESBLOQUEADO";
     public const string SuperAdminOtorgado = "SUPERADMIN_OTORGADO";
     public const string SuperAdminRetirado = "SUPERADMIN_RETIRADO";
 
@@ -54,6 +57,7 @@ public static class AuditoriaTipos
         [UsuarioModificado] = "Usuario modificado",
         [UsuarioActivado] = "Usuario activado",
         [UsuarioDesactivado] = "Usuario desactivado",
+        [UsuarioDesbloqueado] = "Usuario desbloqueado",
         [ClaveRestablecida] = "Contraseña restablecida por el administrador",
         [ClaveCambiada] = "Contraseña cambiada por el usuario",
         [AsignacionSistemas] = "Asignación de sistemas",

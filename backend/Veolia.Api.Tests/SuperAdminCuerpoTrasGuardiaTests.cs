@@ -10,6 +10,7 @@ using Veolia.Api.Modules.Auth.ApiKeys;
 using Veolia.Api.Modules.Auth.SegundoFactor;
 using Veolia.Api.Modules.Auth.Seguridad;
 using Veolia.Api.Modules.Auth.SuperAdmin;
+using Veolia.Api.Modules.Auth.Usuarios;
 
 namespace Veolia.Api.Tests;
 
@@ -38,6 +39,8 @@ public sealed class SuperAdminCuerpoTrasGuardiaTests(SuperAdminCuerpoTrasGuardia
         // odd/tasks/doble-factor-por-usuario.md T3 (S5).
         "/api/v1/auth/superadmin/activarDobleFactor",
         "/api/v1/auth/superadmin/desactivarDobleFactor",
+        // odd/tasks/politica-clave-parametrizable.md T2 (S5).
+        "/api/v1/auth/superadmin/desbloquear",
     ];
 
     // Broken JSON; valid JSON with the wrong types for every route's fields; a non-JSON content type.
@@ -126,6 +129,77 @@ public sealed class SuperAdminCuerpoTrasGuardiaTests(SuperAdminCuerpoTrasGuardia
         Assert.Equal(antes, host.Llamadas.Count);
     }
 
+    // odd/tasks/politica-clave-parametrizable.md T2b (L7): desbloquearUsuario (users screen) follows the same rule with the
+    // user-admin guard: a caller without menu 204 sending a malformed body gets that guard's 403 and nothing runs; an admin
+    // sending one gets 400 with the same Spanish message; an empty body keeps the missing-user message.
+    private const string DesbloquearUsuario = "/api/v1/auth/desbloquearUsuario";
+    private const string NotAdminMessage = "No tiene permisos para administrar usuarios";
+
+    // Broken JSON; the wrong JSON type for its id; a non-JSON content type.
+    private static readonly (string Cuerpo, string Tipo)[] CuerposDesbloqueo =
+    [
+        ("{", "application/json"),
+        ("{\"id\":\"x\"}", "application/json"),
+        ("id=44", "text/plain"),
+    ];
+
+    public static TheoryData<int, long> NoAdmins()
+    {
+        var data = new TheoryData<int, long>();
+        for (var cuerpo = 0; cuerpo < CuerposDesbloqueo.Length; cuerpo++)
+        {
+            foreach (var sisuId in new[] { TestJwt.NonAdminSisuId, SisuDesconocido })
+            {
+                data.Add(cuerpo, sisuId);
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(NoAdmins))]
+    public async Task DesbloquearUsuario_NonAdmin_MalformedBody_Gets403_AndNothingRuns(int cuerpo, long sisuId)
+    {
+        var antes = host.Llamadas.Count;
+
+        var response = await PostAsync(DesbloquearUsuario, CuerposDesbloqueo[cuerpo], TestJwt.Build(sisuId, idSistema: 1));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(NotAdminMessage, await MessageAsync(response));
+        Assert.Equal(antes, host.Llamadas.Count);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task DesbloquearUsuario_Admin_MalformedBody_Gets400WithASpanishMessage_AndNothingRuns(int cuerpo)
+    {
+        var antes = host.Llamadas.Count;
+
+        var response = await PostAsync(DesbloquearUsuario, CuerposDesbloqueo[cuerpo], TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(SolicitudInvalida, await MessageAsync(response));
+        Assert.Equal(antes, host.Llamadas.Count);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    public async Task DesbloquearUsuario_Admin_EmptyBody_KeepsTheMissingUserMessage(string cuerpo)
+    {
+        var antes = host.Llamadas.Count;
+
+        var response = await PostAsync(DesbloquearUsuario, (cuerpo, "application/json"), TestJwt.Build(TestJwt.AdminSisuId, idSistema: 1));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("Debe indicar el usuario (id)", await MessageAsync(response));
+        Assert.Equal(antes, host.Llamadas.Count);
+    }
+
     [Fact]
     public void Messages_AreTheSameSpanishText()
     {
@@ -161,6 +235,7 @@ public sealed class SuperAdminCuerpoTrasGuardiaTests(SuperAdminCuerpoTrasGuardia
                 Reemplazar<ISuperAdminPerfilRepository>(services);
                 Reemplazar<ISegundoFactorService>(services);
                 Reemplazar<IPoliticaClaveRepository>(services);
+                Reemplazar<ICuentaDesbloqueoRepository>(services);
             }));
             Client = factory.CreateClient();
         }

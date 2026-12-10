@@ -56,11 +56,12 @@ public sealed class ApiRouteProtectionContractTests(AuthApiSmokeFactory factory)
     [InlineData("/api/v1/auth/validate-credentials")]
     public async Task PreLoginRoute_WithoutToken_StaysAnonymous(string url)
     {
-        // T4 (doble-factor): login also carries the second-factor proof (not a session token).
+        // T4 (doble-factor): login also carries the second-factor proof (not a session token). politica-clave-parametrizable
+        // T3b: with a password that complies with the policy (login re-checks it).
         var proof = Veolia.Api.Tests.SegundoFactorPrueba.Comprobante(factory.Services, TestJwt.AdminSisuId);
         using var request = new HttpRequestMessage(HttpMethod.Post, url)
         {
-            Content = new StringContent($"{{\"correo\":\"ada@veolia.com\",\"pass\":\"secret\",\"idSistema\":10,\"segundoFactorToken\":\"{proof}\"}}", Encoding.UTF8, "application/json")
+            Content = new StringContent($"{{\"correo\":\"ada@veolia.com\",\"pass\":\"{TestPasswords.Compliant()}\",\"idSistema\":10,\"segundoFactorToken\":\"{proof}\"}}", Encoding.UTF8, "application/json")
         };
 
         var response = await client.SendAsync(request);
@@ -83,6 +84,26 @@ public sealed class ApiRouteProtectionContractTests(AuthApiSmokeFactory factory)
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Equal("PASO_VENCIDO", payload.GetProperty("codigo").GetString());
+    }
+
+    // odd/tasks/politica-clave-parametrizable.md T3 (S6): the forced password change runs before any session exists, so it
+    // skips the session-token middleware (never its 403), but it is not open: without a live change token issued by
+    // validate-credentials it answers 401 CAMBIO_CLAVE_VENCIDO, and a session token is not a change token.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("session")]
+    public async Task ForcedPasswordChange_WithoutChangeToken_ReachesTheController_AndAnswers401(string? sesion)
+    {
+        var token = sesion is null ? null : TestJwt.Build();
+        using var request = BuildRequest("POST", "/api/v1/auth/cambioClaveObligatorio", token);
+        request.Content = new StringContent($"{{\"cambioClaveToken\":{(token is null ? "null" : $"\"{token}\"")},\"newPass\":\"x\",\"confirmPass\":\"x\"}}",
+            Encoding.UTF8, "application/json");
+
+        var response = await client.SendAsync(request);
+        var payload = await ReadJsonAsync(response);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("CAMBIO_CLAVE_VENCIDO", payload.GetProperty("codigo").GetString());
     }
 
     [Theory]

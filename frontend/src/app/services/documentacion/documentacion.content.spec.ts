@@ -188,6 +188,42 @@ describe('Contenido del Centro de documentación: seguridad', () => {
     expect(texto('Gestionar los superadministradores')).toMatch(/No podés cambiar tu propio doble factor/);
   });
 
+  // odd/tasks/politica-clave-parametrizable.md T2 (S4, S5): the lockout by failed passwords, the manual unlock in Usuarios
+  // (another superadmin for a superadmin account, nobody their own: L8) and that a password reset does not unlock.
+  // T2b (L8): the help says the account locks and an administrator unlocks it, but never promises a locked message: the
+  // login screen keeps the generic "Usuario o Pass Incorrecto".
+  // odd/tasks/politica-clave-parametrizable.md T3 (S6, "Forzar cambio en el próximo login"): no article still says that a
+  // non-compliant password keeps working; the login and policy articles say it must be changed at the next login.
+  it('explains the forced change of a password that does not comply with the policy', () => {
+    const texto = (titulo: string) => (articulo(titulo) ? textoDe(articulo(titulo)!) : '');
+    const todo = DOCUMENTACION.map(textoDe).join(' ');
+    expect(todo).not.toMatch(/nadie (es obligado|te obliga) a cambiarla/);
+    expect(todo).not.toMatch(/Tu contraseña actual sigue sirviendo/);
+    expect(texto('Ingresar y elegir el sistema')).toMatch(/ya no cumple la política de contraseñas vigente, antes de seguir la pantalla te pide una nueva/);
+    expect(texto('Ingresar y elegir el sistema')).toMatch(/"Cambiar y continuar"/);
+    // T3b (L10 item 1): with the second factor on, the code comes before the new password.
+    expect(texto('Ingresar y elegir el sistema')).toMatch(/Si tenés la verificación en dos pasos, primero te pide el código de la app y recién después la contraseña nueva/);
+    expect(texto('Crear una contraseña segura')).toMatch(/en tu próximo ingreso la pantalla te pide una nueva antes de entrar/);
+    expect(texto('Configurar la política de contraseñas')).toMatch(/no cumpla la política vigente debe cambiarla en ese ingreso/);
+  });
+
+  it('explains the lockout by failed passwords and the manual unlock', () => {
+    const texto = (titulo: string) => (articulo(titulo) ? textoDe(articulo(titulo)!) : '');
+    expect(texto('Ingresar y elegir el sistema')).toMatch(/tu cuenta se bloquea/);
+    expect(texto('Ingresar y elegir el sistema')).toMatch(/la pantalla no avisa del bloqueo: seguís viendo "Usuario o Pass Incorrecto"/);
+    expect(texto('Crear y editar usuarios')).toMatch(/No podés desbloquear tu propia cuenta/);
+    const todo = DOCUMENTACION.map(textoDe).join(' ');
+    expect(todo).not.toMatch(/Su cuenta está bloqueada/);
+    expect(texto('Crear y editar usuarios')).toMatch(/"Bloqueado"/);
+    expect(texto('Crear y editar usuarios')).toMatch(/"Desbloquear"/);
+    expect(texto('Crear y editar usuarios')).toMatch(/reiniciar la contraseña no la desbloquea/);
+    expect(texto('Gestionar los superadministradores')).toMatch(/"Desbloquear".*otro superadministrador/);
+    expect(texto('Configurar la política de contraseñas')).toMatch(/no se desbloquea sola/);
+    const faq = articulo('¿Qué hago si mi cuenta quedó bloqueada?');
+    expect(faq?.categoria).toBe(CATEGORIA_FAQ);
+    expect(textoDe(faq!)).toMatch(/administrador.*Desbloquear/);
+  });
+
   // odd/tasks/roles-prevalecen.md T2/T3 (S7, rule S2-S5 with S4 as rewritten by L14; supersedes the union of roles.md
   // S1/S2): a user with an active role has only the options of their roles, in every system (none where the roles have
   // none); assigning it turns off every individual permission outside the roles, in all systems, and removing it does

@@ -28,7 +28,8 @@ public sealed class SeguridadAccesosT6VerifierProbeTests
     [InlineData("F4-T3-LOGACCESO.sql", "AUGE_LOGACCESO", "LOAC_", "Modules/Auth/LogAcceso/LogAccesoRepository.cs")]
     [InlineData("F5-T4-AUDITORIA.sql", "AUGE_AUDITORIA", "AUDI_", "Modules/Auth/Auditoria/AuditoriaEscritura.cs")]
     [InlineData("F5-T4-AUDITORIA.sql", "AUGE_AUDITORIA", "AUDI_", "Modules/Auth/Auditoria/AuditoriaRepository.cs")]
-    [InlineData("F2-T2-POLITICACLAVE.sql", "AUGE_POLITICACLAVE", "POCL_", "Modules/Auth/Seguridad/PoliticaClaveRepository.cs")]
+    // AUGE_POLITICACLAVE: its columns come from F2 and F9 (politica-clave-parametrizable T1), checked by
+    // SeguridadAccesosPoliticaClaveCantidadesScriptTests.EveryColumnTheRepositoryUses_ExistsInF2OrIsAddedByF9.
     public void EveryColumnTheCodeUses_ExistsInTheVeoliaSegTable(string script, string table, string prefix, string source)
     {
         var create = CreateBlock(Script(script), table);

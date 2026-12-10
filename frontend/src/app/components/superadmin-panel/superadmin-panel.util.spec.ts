@@ -177,7 +177,11 @@ describe('texts', () => {
     ['SEGUNDO_FACTOR_RESTABLECIDO', 'Doble factor restablecido'],
     ['CODIGOS_REGENERADOS', 'Códigos de recuperación regenerados'],
     ['CODIGO_RECUPERACION', 'Código de recuperación usado'],
-    ['BLOQUEO_SEGUNDO_FACTOR', 'Bloqueo por códigos fallidos']
+    ['BLOQUEO_SEGUNDO_FACTOR', 'Bloqueo por códigos fallidos'],
+    // odd/tasks/politica-clave-parametrizable.md T2 (S4): same label as LogAccesoEventos.Etiqueta.
+    ['BLOQUEO_CUENTA', 'Cuenta bloqueada por contraseñas fallidas'],
+    // T3 (S6): same label as LogAccesoEventos.Etiqueta.
+    ['CAMBIO_CLAVE_OBLIGATORIO', 'Cambio obligatorio de contraseña']
   ])('labels the access event %s as "%s"', (evento, etiqueta) => {
     expect(etiquetaEventoAcceso(evento)).toBe(etiqueta);
   });

@@ -30,6 +30,8 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
     ],
     notas: [
       'Si el correo o la contraseña no coinciden, vas a ver "Usuario o Pass Incorrecto".',
+      'Si tu contraseña es correcta pero ya no cumple la política de contraseñas vigente, antes de seguir la pantalla te pide una nueva: escribila dos veces (la lista de requisitos se marca a medida que se cumplen; tiene que ser distinta de la actual) y tocá "Cambiar y continuar". Si tenés la verificación en dos pasos, primero te pide el código de la app y recién después la contraseña nueva. El ingreso sigue solo con la contraseña nueva: código de verificación, si lo tenés (esperá el código siguiente de la app, el que ya usaste no vuelve a servir), y sistema. Si tardás más de 5 minutos, volvé a escribir tu contraseña actual.',
+      'Después de varias contraseñas incorrectas seguidas (3 por defecto; lo define un superadministrador) tu cuenta se bloquea y ya no podés ingresar, aunque escribas la contraseña correcta. Por seguridad la pantalla no avisa del bloqueo: seguís viendo "Usuario o Pass Incorrecto". No se desbloquea sola: pedile a un administrador que la desbloquee.',
       'Si tu usuario está inactivo, vas a ver "Usuario no existe o inactivo"; pedile a un administrador que lo active.',
       'Si no tenés ningún sistema asignado, vas a ver "No tiene sistemas activos asignados"; un administrador te lo asigna desde Configuración > Usuarios, pestaña Sistemas.',
       'Para salir, tocá tu nombre arriba a la derecha y elegí "Salir".',
@@ -214,7 +216,7 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
     ],
     notas: [
       'Los tres campos son obligatorios, y la nueva contraseña y su confirmación tienen que ser iguales.',
-      'La nueva contraseña tiene que cumplir la política de seguridad vigente (por defecto, al menos 10 caracteres, un número y un carácter especial); mientras escribís ves qué requisito falta. Ver "Crear una contraseña segura".',
+      'La nueva contraseña tiene que cumplir la política de seguridad vigente (por defecto, al menos 15 caracteres, 3 números y 3 caracteres especiales; un superadministrador puede cambiar estas cantidades); mientras escribís ves qué requisito falta y cuántos caracteres de cada tipo pide. Ver "Crear una contraseña segura".',
       'Si la contraseña actual no es correcta, vas a ver "Clave Actual Erronea" y tenés que escribirla de nuevo.'
     ]
   },
@@ -237,7 +239,8 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
         titulo: 'Qué muestra la pestaña Usuarios',
         parrafos: [
           'Una tabla con ID, Apellido, Nombre, Correo, Estado, las fechas de creación, último cambio y desactivación, Roles y Doble factor, ordenada por apellido. Podés buscar por apellido, nombre o correo en los campos "Buscar" de cada columna.',
-          'En Acciones, el lápiz abre la edición, la llave reinicia la contraseña y el celular restablece el doble factor (ver "Restablecer el doble factor de un usuario").'
+          'En Acciones, el lápiz abre la edición, la llave reinicia la contraseña y el celular restablece el doble factor (ver "Restablecer el doble factor de un usuario").',
+          'Una cuenta bloqueada por contraseñas incorrectas seguidas muestra "Bloqueado" debajo de su estado, y en Acciones aparece el candado abierto "Desbloquear".'
         ]
       }
     ],
@@ -246,7 +249,8 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
       'Completá Nombre, Apellido, Correo, Contraseña, Confirmar Contraseña y Estado, y tocá "Guardar".',
       'Para editar, tocá el lápiz de la fila, cambiá los datos y tocá "Guardar". Al editar no se cambia la contraseña.',
       'Para activar o desactivar un usuario, tocá el botón "Activo" o "Inactivo" de su fila.',
-      'Para reiniciar la contraseña, tocá la llave y confirmá con "Reiniciar". Anotá la nueva contraseña que aparece en la ventana "Reinicio de clave" y pasásela al usuario.'
+      'Para reiniciar la contraseña, tocá la llave y confirmá con "Reiniciar". Anotá la nueva contraseña que aparece en la ventana "Reinicio de clave" y pasásela al usuario.',
+      'Para desbloquear una cuenta marcada "Bloqueado", tocá el candado abierto "Desbloquear" y confirmá. El usuario vuelve a ingresar con su contraseña actual.'
     ],
     notas: [
       'Nombre, Apellido y Correo son obligatorios; al crear, la contraseña y su confirmación también, y tienen que ser iguales.',
@@ -255,6 +259,7 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
       'La contraseña reiniciada se muestra una sola vez; al cerrar la ventana ya no se puede volver a ver. Recomendale al usuario cambiarla desde "Cambiar Clave".',
       'Un usuario nuevo no ve nada hasta que le asignes sistemas, permisos (o roles) y APS en las otras pestañas.',
       'La contraseña de un usuario nuevo tiene que cumplir la política de seguridad vigente.',
+      'Una cuenta se bloquea sola después de los intentos de contraseña fallidos seguidos que fija la política (3 por defecto) y solo se desbloquea a mano con "Desbloquear"; reiniciar la contraseña no la desbloquea. Si el usuario también olvidó la contraseña, desbloqueala y reiniciala. No podés desbloquear tu propia cuenta: la desbloquea otro administrador. Cada desbloqueo queda en la auditoría.',
       'A una cuenta de superadministrador podés asignar sistemas, permisos y roles como a cualquier usuario: lo hace quien tenga acceso de administrador en este sistema, también un superadministrador que trabaje acá con ese acceso (con "Control" no hay pantallas de asignación). Lo demás sigue restringido: no podés editarla, reiniciarle la contraseña, desactivarla, cambiarle los APS ni restablecerle el doble factor; la contraseña, la activación y el doble factor los gestiona otro superadministrador desde Superadministradores.'
     ]
   },
@@ -480,6 +485,17 @@ export const DOCS_GENERAL: ArticuloDocumentacion[] = [
     notas: [
       'El administrador toca la llave de tu fila en la pestaña Usuarios y la aplicación genera una contraseña nueva, que se muestra una sola vez.',
       'Si recordás tu contraseña y solo querés cambiarla, hacelo vos desde tu perfil > "Cambiar Clave".'
+    ]
+  },
+  // odd/tasks/politica-clave-parametrizable.md T2 (S4, S5).
+  {
+    categoria: 'Preguntas frecuentes',
+    titulo: '¿Qué hago si mi cuenta quedó bloqueada?',
+    contenido: 'Tu cuenta se bloquea después de varias contraseñas incorrectas seguidas (3 por defecto) y no se desbloquea sola. Pedile a un administrador que la desbloquee desde Configuración > Usuarios con el botón "Desbloquear".',
+    notas: [
+      'Mientras esté bloqueada no podés ingresar, aunque escribas la contraseña correcta. Por seguridad la pantalla no avisa del bloqueo: muestra el mismo "Usuario o Pass Incorrecto" de una contraseña equivocada.',
+      'Una vez desbloqueada, ingresás con tu contraseña de siempre. Si tampoco la recordás, pedile además que te la reinicie.',
+      'Si tu cuenta es de superadministrador, la desbloquea otro superadministrador desde Superadministradores.'
     ]
   },
   {

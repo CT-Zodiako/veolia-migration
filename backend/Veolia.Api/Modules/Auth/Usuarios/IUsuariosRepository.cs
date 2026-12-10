@@ -16,4 +16,24 @@ public interface IUsuariosRepository
     // F2 (RF-F2-5): the controller generates the new password from the active policy; the
     // repository only stores its bcrypt hash (never audited).
     Task ResetPassAsync(long id, string newPass, long actorSisuId, CancellationToken cancellationToken);
+
+    // odd/tasks/politica-clave-parametrizable.md T3 (S6): forced change at login of an active user (the caller already
+    // checked the policy). Refuses the current password; otherwise calls reclamarCambio (spends the single-use change
+    // token) right before storing it with the same write and audit as SetChangePassAsync. T3b: a locked account is
+    // UsuarioNoEncontrado (also when locked between the read and the write). T3c (L11 items 1, 2): alConfirmar runs right
+    // before the commit; an error thrown before it stored nothing, one thrown after it may have stored the password.
+    Task<CambioClaveObligatorioResultado> CambiarClaveObligatoriaAsync(long sisuId, string newPass, Func<bool> reclamarCambio, Action alConfirmar,
+        CancellationToken cancellationToken);
+}
+
+/// <summary>odd/tasks/politica-clave-parametrizable.md T3 (S6): outcome of <see cref="IUsuariosRepository.CambiarClaveObligatoriaAsync"/>.</summary>
+public enum CambioClaveObligatorioResultado
+{
+    Cambiada,
+    /// <summary>The new password is the current one; nothing claimed nor written.</summary>
+    ClaveRepetida,
+    /// <summary>No active, unlocked user with that id (T3b: locked counts as missing); nothing written.</summary>
+    UsuarioNoEncontrado,
+    /// <summary>The change token was spent by another request first; nothing written.</summary>
+    CambioNoVigente
 }

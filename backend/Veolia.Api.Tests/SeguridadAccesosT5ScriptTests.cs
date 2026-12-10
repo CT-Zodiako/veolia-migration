@@ -28,14 +28,16 @@ public sealed class SeguridadAccesosT5ScriptTests
     private const string SegundoFactor = "F3-T2-SEGUNDO_FACTOR.sql"; // odd/tasks/doble-factor.md T2: 2FA tables in VEOLIA_SEG.
     private const string ApiKeys = "F7-T2-APIKEYS.sql"; // odd/tasks/apikeys.md T2: API keys shared with APItarifasOCI.
     private const string DobleFactorUsuario = "F8-T1-SISU_DOBLEFACTOR.sql"; // odd/tasks/doble-factor-por-usuario.md T1: per-user 2FA flag.
+    private const string PoliticaCantidades = "F9-T1-POLITICACLAVE_CANTIDADES.sql"; // odd/tasks/politica-clave-parametrizable.md T1: counts + attempts.
+    private const string SisuBloqueo = "F9-T2-SISU_BLOQUEO.sql"; // odd/tasks/politica-clave-parametrizable.md T2: per-user lockout columns.
     private const string RevokeNoteHeading = "## Opcional: retirar privilegios del usuario administrador";
     private const string AdminUser = "TARIFICADOR_ADMIN";
 
-    private static readonly string[] AllScripts = [F0, SuperAdmin, Seed, Politica, Menu, LogAcceso, Purga, Fechas, Auditoria, Roles, MenuRoles, Menu205Desactivar, SegundoFactor, ApiKeys, DobleFactorUsuario];
+    private static readonly string[] AllScripts = [F0, SuperAdmin, Seed, Politica, Menu, LogAcceso, Purga, Fechas, Auditoria, Roles, MenuRoles, Menu205Desactivar, SegundoFactor, ApiKeys, DobleFactorUsuario, PoliticaCantidades, SisuBloqueo];
 
     public static TheoryData<string> Scripts() => new(AllScripts);
 
-    public static TheoryData<string> TarificadorScripts() => new([SuperAdmin, Seed, Menu, Fechas, MenuRoles, Menu205Desactivar]);
+    public static TheoryData<string> TarificadorScripts() => new([SuperAdmin, Seed, Menu, Fechas, MenuRoles, Menu205Desactivar, SisuBloqueo]);
 
     public static TheoryData<string> VeoliaSegTableScripts() => new([Politica, LogAcceso, Auditoria, SegundoFactor, ApiKeys]);
 
@@ -75,7 +77,7 @@ public sealed class SeguridadAccesosT5ScriptTests
         .ToHashSet();
 
     [Fact]
-    public void F0SchemaScript_IsBack_AndOnlyTheFifteenScriptsExist()
+    public void F0SchemaScript_IsBack_AndOnlyTheSeventeenScriptsExist()
     {
         Assert.True(File.Exists(Path.Combine(Folder, F0)), $"{F0} missing");
         Assert.Equal(
@@ -356,7 +358,7 @@ public sealed class SeguridadAccesosT5ScriptTests
             ["SELECT ON VEOLIA_SEG.SAUGE_APIKEY TO TARIFICADOR", "SELECT, INSERT ON VEOLIA_SEG.AUGE_APIKEY TO TARIFICADOR"],
             Grants(ApiKeys).OrderBy(grant => grant, StringComparer.Ordinal));
 
-        foreach (var name in new[] { F0, SuperAdmin, Seed, Menu, Purga, Fechas, MenuRoles, Menu205Desactivar, DobleFactorUsuario })
+        foreach (var name in new[] { F0, SuperAdmin, Seed, Menu, Purga, Fechas, MenuRoles, Menu205Desactivar, DobleFactorUsuario, SisuBloqueo })
         {
             Assert.Empty(Grants(name));
         }
@@ -395,7 +397,7 @@ public sealed class SeguridadAccesosT5ScriptTests
             ["TARIFICADOR.AUGE_APIKEY FOR VEOLIA_SEG.AUGE_APIKEY", "TARIFICADOR.SAUGE_APIKEY FOR VEOLIA_SEG.SAUGE_APIKEY"],
             Synonyms(ApiKeys).OrderBy(synonym => synonym, StringComparer.Ordinal));
 
-        foreach (var name in new[] { F0, SuperAdmin, Seed, Menu, Purga, Fechas, MenuRoles, Menu205Desactivar, DobleFactorUsuario })
+        foreach (var name in new[] { F0, SuperAdmin, Seed, Menu, Purga, Fechas, MenuRoles, Menu205Desactivar, DobleFactorUsuario, SisuBloqueo })
         {
             Assert.Empty(Synonyms(name));
         }

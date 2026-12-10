@@ -18,7 +18,13 @@ public enum LoginMotivoFallo
     UsuarioInexistente,
     ClaveIncorrecta,
     UsuarioInactivo,
-    SistemaNoAsignado
+    SistemaNoAsignado,
+
+    /// <summary>
+    /// odd/tasks/politica-clave-parametrizable.md T2 (S4): the account is locked by failed passwords; refused whatever
+    /// the typed password (Login/CuentaBloqueo).
+    /// </summary>
+    CuentaBloqueada
 }
 
 /// <param name="Motivo">F4: failure reason for the access log (null on success).</param>
@@ -26,6 +32,8 @@ public enum LoginMotivoFallo
 /// <param name="DobleFactorRequerido">odd/tasks/doble-factor-por-usuario.md T3b: SISU_DOBLEFACTOR of the user read by this
 /// login (false only for an exact 0; the default, for results that do not report it, is required: fail closed). POST
 /// login refuses a proof minted without second factor unless this is false.</param>
+/// <param name="BloqueoAplicado">politica-clave-parametrizable T2 (S4): this wrong password reached the policy's
+/// IntentosBloqueo and locked the account (Login/CuentaBloqueo).</param>
 public sealed record LoginRepositoryResult(
     LoginOutcomeKind Kind,
     string Message,
@@ -34,17 +42,20 @@ public sealed record LoginRepositoryResult(
     string? AuthToken = null,
     LoginMotivoFallo? Motivo = null,
     long? SisuIdIntento = null,
-    bool DobleFactorRequerido = true);
+    bool DobleFactorRequerido = true,
+    bool BloqueoAplicado = false);
 
 /// <summary>F4: validate-credentials outcome; <see cref="Sistemas"/> is null when the credentials are rejected.</summary>
 /// <param name="SisuIdIntento">F4: user of a failed attempt; T4 (doble-factor): also the user who passed, so the
 /// second-factor step is bound to them.</param>
 /// <param name="Correo">T4: stored e-mail of the user who passed (label of the authenticator entry).</param>
+/// <param name="BloqueoAplicado">politica-clave-parametrizable T2 (S4): this wrong password locked the account.</param>
 public sealed record ValidacionCredencialesResult(
     IReadOnlyList<object>? Sistemas,
     LoginMotivoFallo? Motivo = null,
     long? SisuIdIntento = null,
-    string? Correo = null);
+    string? Correo = null,
+    bool BloqueoAplicado = false);
 
 public sealed record SwitchSistemaRepositoryResult(
     LoginOutcomeKind Kind,

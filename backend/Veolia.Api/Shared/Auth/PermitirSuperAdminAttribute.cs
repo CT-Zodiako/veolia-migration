@@ -9,7 +9,8 @@ namespace Veolia.Api.Infrastructure.Auth;
 /// The allowlist (pinned by SuperAdminExclusivoContractTests): session routes (validate-credentials, login,
 /// switchSistema, allSistemas, getSistemasByCorreo, logout, the presence heartbeat presencia of
 /// odd/tasks/conectados.md T2, and the F3 second-factor login steps
-/// segundoFactor/estado, enrolamiento/iniciar, enrolamiento/confirmar, verificar and recuperacion), own password change (setChangePass), policy read
+/// segundoFactor/estado, enrolamiento/iniciar, enrolamiento/confirmar, verificar and recuperacion, and the forced password change
+/// cambioClaveObligatorio of odd/tasks/politica-clave-parametrizable.md T3), own password change (setChangePass), policy read
 /// (politicaClave), the layout's menu calls (getUserMenu, getGeneralMenuTree, both empty in the superadmin mode) and the
 /// superadmin section (logsAcceso, auditoria, panel — including panel/conectados of conectados T2 —, superadmin — including the T8b account actions on other
 /// superadmins: superadmin/restablecerClave, superadmin/desactivar and superadmin/reactivar — and, since T9, the

@@ -93,7 +93,8 @@ public sealed class DobleFactorUsuarioSuperAdminTests(AuthApiSmokeFactory factor
              new UsuarioPerfil(44, "Ada", "Lovelace", "ada@veolia.com", true, false, DobleFactor: false)],
             usuarios);
         Assert.Equal(
-            "SELECT SISU_ID, SISU_NOMBRES, SISU_APELLIDOS, SISU_CORREO, SISU_ESTADO, SISU_SUPERADMIN, SISU_DOBLEFACTOR FROM AUGE_SISUSUARIO ORDER BY SISU_APELLIDOS, SISU_NOMBRES, SISU_ID",
+            // politica-clave-parametrizable T2 (S5): the lockout flag is listed too.
+            "SELECT SISU_ID, SISU_NOMBRES, SISU_APELLIDOS, SISU_CORREO, SISU_ESTADO, SISU_SUPERADMIN, SISU_DOBLEFACTOR, SISU_BLOQUEADO FROM AUGE_SISUSUARIO ORDER BY SISU_APELLIDOS, SISU_NOMBRES, SISU_ID",
             Assert.Single(db.Sqls));
     }
 
@@ -381,6 +382,33 @@ public sealed class DobleFactorUsuarioSuperAdminTests(AuthApiSmokeFactory factor
 
         await AssertRequeridoAsync(await LoginAsync(e, LoginConBandera.Ana, comprobante));
         Assert.Equal(HttpStatusCode.OK, (await LoginAsync(e, AuthApiSmokeFactory.SuperAdminCorreo, ajeno)).StatusCode);
+    }
+
+    // politica-clave-parametrizable T3c (L11 item 4): a pending forced-change token of the user (issued while the second factor
+    // was off, so without a code) dies when the second factor is turned on: cambioClaveObligatorio answers 401
+    // CAMBIO_CLAVE_VENCIDO; other users keep theirs.
+    [Fact]
+    public async Task Activar_RevokesThePendingPasswordChangeTokensOfThatUser_OtherUsersKeepTheirs()
+    {
+        using var app = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.RemoveAll<ISuperAdminPerfilRepository>();
+            services.AddSingleton<ISuperAdminPerfilRepository>(new PerfilDobleFactor());
+        }));
+        var client = app.CreateClient();
+        var cambios = app.Services.GetRequiredService<CambioClaveSesiones>();
+        var token = cambios.Emitir(LoginConBandera.AnaId);
+        var ajeno = cambios.Emitir(LoginConBandera.BetoId);
+
+        var activar = await PostAsync(client, Activar, new { sisuId = LoginConBandera.AnaId }, TestJwt.BuildModoSuperAdmin());
+        Assert.Equal(HttpStatusCode.OK, activar.StatusCode);
+
+        var nueva = TestPasswords.Compliant(18);
+        var cambio = await client.PostAsJsonAsync("/api/v1/auth/cambioClaveObligatorio", new { cambioClaveToken = token, newPass = nueva, confirmPass = nueva });
+        Assert.Equal(HttpStatusCode.Unauthorized, cambio.StatusCode);
+        Assert.Equal("CAMBIO_CLAVE_VENCIDO", (await ReadJsonAsync(cambio)).GetProperty("codigo").GetString());
+        Assert.Null(cambios.Leer(token));
+        Assert.Equal(LoginConBandera.BetoId, cambios.Leer(ajeno));
     }
 
     // A refused or no-op request revokes nothing.

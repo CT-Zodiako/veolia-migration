@@ -24,7 +24,8 @@ public sealed class DobleFactorUsuarioLoginRepositoryTests
         await Repository(db).ValidarCredencialesDobleFactorAsync("ana@veolia.com", Pass, default);
 
         var (sql, binds) = Assert.Single(db.Commands);
-        Assert.Contains("SISU_DOBLEFACTOR FROM AUGE_SISUSUARIO WHERE LOWER(SISU_CORREO) = LOWER(:correo)", sql);
+        // politica-clave-parametrizable T2 (S4): the lockout state is read with the same row too.
+        Assert.Contains("SISU_DOBLEFACTOR, SISU_INTENTOS_FALLIDOS, SISU_BLOQUEADO FROM AUGE_SISUSUARIO WHERE LOWER(SISU_CORREO) = LOWER(:correo)", sql);
         Assert.Equal("ana@veolia.com", binds["correo"]);
     }
 

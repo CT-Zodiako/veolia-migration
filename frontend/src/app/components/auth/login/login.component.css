@@ -158,6 +158,24 @@
   color: var(--color-text-muted);
 }
 
+/* odd/tasks/politica-clave-parametrizable.md T3 (S6): forced password change step. */
+.cambio-clave-campo {
+  max-width: 720px;
+  margin-bottom: 24px;
+}
+
+.cambio-clave-campo label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.login-step .cambio-clave-campo .step-input.p-inputtext {
+  font-size: 24px;
+}
+
 /* Password eye: inside the field, on the right; reveals while hovered/held (no click toggle). */
 .password-field {
   position: relative;

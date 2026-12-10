@@ -98,11 +98,12 @@ public sealed class SuperAdminCuentasContractTests(AuthApiSmokeFactory factory) 
     }
 
     // Criteria F2: a direct API call with a non-compliant password is rejected with the unmet rules; nothing stored.
+    // Default policy (odd/tasks/politica-clave-parametrizable.md S1-S3): 15 characters, 3 numbers, 3 specials.
     [Theory]
-    [InlineData("aaaaaaa1#", "La contraseña no cumple la política de seguridad: debe tener al menos 10 caracteres.")]
-    [InlineData("aaaaaaaaaa#", "La contraseña no cumple la política de seguridad: debe incluir al menos un número.")]
-    [InlineData("aaaaaaaaaa1", "La contraseña no cumple la política de seguridad: debe incluir al menos un carácter especial (cualquier carácter que no sea letra ni número).")]
-    [InlineData(null, "La contraseña no cumple la política de seguridad: debe tener al menos 10 caracteres; debe incluir al menos un número; debe incluir al menos un carácter especial (cualquier carácter que no sea letra ni número).")]
+    [InlineData("aaaaaaaa123#$%", "La contraseña no cumple la política de seguridad: debe tener al menos 15 caracteres.")]
+    [InlineData("aaaaaaaaaa12#$%", "La contraseña no cumple la política de seguridad: debe incluir al menos 3 números.")]
+    [InlineData("aaaaaaaaaa123#$", "La contraseña no cumple la política de seguridad: debe incluir al menos 3 caracteres especiales (cualquier carácter que no sea letra ni número).")]
+    [InlineData(null, "La contraseña no cumple la política de seguridad: debe tener al menos 15 caracteres; debe incluir al menos 3 números; debe incluir al menos 3 caracteres especiales (cualquier carácter que no sea letra ni número).")]
     public async Task RestablecerClave_PolicyViolation_Returns400WithTheRules_AndNothingIsStored(string? clave, string message)
     {
         var (client, perfil) = Build();

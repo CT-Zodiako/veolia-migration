@@ -51,7 +51,7 @@ WHERE SISU_ID = :id
 FOR UPDATE";
 
     // RF-F5-6: the three dates are returned as is; NULL ("No disponible", D10) for users created before F5.
-    private const string UsuarioColumnas = @"
+    private const string UsuarioColumnasF5 = @"
     SISU_ID,
     SISU_NOMBRES AS SISU_NOMBRE,
     SISU_APELLIDOS AS SISU_APELLIDO,
@@ -60,6 +60,14 @@ FOR UPDATE";
     SISU_FECHA_CREACION,
     SISU_FECHA_MODIFICACION,
     SISU_FECHA_DESACTIVACION";
+
+    // odd/tasks/politica-clave-parametrizable.md T2 (S5): SISU_BLOQUEADO (1 = locked by failed passwords) for the
+    // "Bloqueado" badge and the unlock action; 0 before F9-T2-SISU_BLOQUEO.sql (ORA-00904, UsuarioColumnasSinBloqueo).
+    private const string UsuarioColumnas = UsuarioColumnasF5 + @",
+    SISU_BLOQUEADO";
+
+    private const string UsuarioColumnasSinBloqueo = UsuarioColumnasF5 + @",
+    0 AS SISU_BLOQUEADO";
 
     // T4b (L16): same response shape before the F5 scripts (ORA-00904), with the dates NULL.
     private const string UsuarioColumnasSinF5 = @"
@@ -70,7 +78,8 @@ FOR UPDATE";
     SISU_ESTADO,
     NULL AS SISU_FECHA_CREACION,
     NULL AS SISU_FECHA_MODIFICACION,
-    NULL AS SISU_FECHA_DESACTIVACION";
+    NULL AS SISU_FECHA_DESACTIVACION,
+    0 AS SISU_BLOQUEADO";
 
     // T4b (L17): rows the caller may not change (superadmins, for a caller who is not superadmin), so the
     // screen can hide the actions the server refuses anyway.
@@ -95,24 +104,11 @@ WHERE SISU_ID = :id";
             return (403, "Las contraseñas no coinciden", "Las contraseñas no coinciden");
         }
 
-        const string currentPassSql = @"
-SELECT SISU_PASS
-FROM AUGE_SISUSUARIO
-WHERE SISU_ID = :sisuId
-  AND SISU_ESTADO = 1";
-
-        // F5 RF-F5-3: a password change is a change of the user.
-        const string updateSql = @"
-UPDATE AUGE_SISUSUARIO
-SET SISU_PASS = :newPass, SISU_FECHA_MODIFICACION = SYSDATE
-WHERE SISU_ID = :sisuId
-  AND SISU_ESTADO = 1";
-
         try
         {
             using var connection = await OpenConnectionAsync(cancellationToken);
             var currentPass = await connection.QueryFirstOrDefaultAsync<string>(
-                new CommandDefinition(currentPassSql, new { sisuId }, cancellationToken: cancellationToken));
+                new CommandDefinition(ClaveActualSql, new { sisuId }, cancellationToken: cancellationToken));
 
             if (string.IsNullOrEmpty(currentPass))
             {
@@ -126,17 +122,12 @@ WHERE SISU_ID = :sisuId
 
             var hashedNewPass = UsuarioEscritura.HashClave(newPass);
             using var transaction = connection.BeginTransaction();
-            var rowsAffected = await connection.ExecuteAsync(
-                new CommandDefinition(updateSql, new { newPass = hashedNewPass, sisuId }, transaction, cancellationToken: cancellationToken));
-
-            if (rowsAffected <= 0)
+            // F5: the user's own change, audited without any password value.
+            if (await UsuarioEscritura.CambiarClavePropiaAsync(connection, transaction, sisuId, hashedNewPass, logger, cancellationToken) <= 0)
             {
                 return (500, "No se actualizó la contraseña", "No se actualizó la contraseña");
             }
 
-            // F5: the user's own change, audited without any password value.
-            await AuditoriaEscritura.InsertarAsync(connection, transaction,
-                new RegistroAuditoria(AuditoriaTipos.ClaveCambiada, sisuId, sisuId, CampoContrasena, null, null), logger, cancellationToken);
             transaction.Commit();
             return (200, "OK", "Contraseña actualizada");
         }
@@ -146,9 +137,76 @@ WHERE SISU_ID = :sisuId
         }
     }
 
+    // Stored hash of an active user (own change and forced change).
+    private const string ClaveActualSql = @"
+SELECT SISU_PASS
+FROM AUGE_SISUSUARIO
+WHERE SISU_ID = :sisuId
+  AND SISU_ESTADO = 1";
+
+    // T3b (L10 item 4): the forced change reads (and writes) only an unlocked account.
+    private const string ClaveActualDesbloqueadaSql = ClaveActualSql + @"
+  AND SISU_BLOQUEADO = 0";
+
+    /// <summary>
+    /// odd/tasks/politica-clave-parametrizable.md T3 (S6): the forced change at login. The current password is refused before
+    /// anything is claimed or written; the change token is claimed right before the write (a refused attempt keeps it), and
+    /// the password is stored with the own-change write and audit (<see cref="UsuarioEscritura.CambiarClavePropiaAsync"/>).
+    /// Unlike SetChangePassAsync, errors propagate (the global handler answers 500 and logs them).
+    /// T3b (L10 item 4): a locked account is not found (read and write filter SISU_BLOQUEADO = 0, so a lock taken after the
+    /// read changes no row); before F9-T2 (ORA-00904 on that column) there is no lockout and the plain statements run.
+    /// T3c (L11 items 1, 2): <paramref name="alConfirmar"/> runs right before the commit, so the caller tells a failure that
+    /// stored nothing (rolled back) from one whose commit may have stored the password.
+    /// </summary>
+    public async Task<CambioClaveObligatorioResultado> CambiarClaveObligatoriaAsync(long sisuId, string newPass, Func<bool> reclamarCambio, Action alConfirmar,
+        CancellationToken cancellationToken)
+    {
+        using var connection = await OpenConnectionAsync(cancellationToken);
+        var conBloqueo = true;
+        string? currentPass;
+        try
+        {
+            currentPass = await connection.QueryFirstOrDefaultAsync<string>(
+                new CommandDefinition(ClaveActualDesbloqueadaSql, new { sisuId }, cancellationToken: cancellationToken));
+        }
+        catch (OracleException ex) when (ex.Number == InvalidIdentifierOraCode)
+        {
+            conBloqueo = false;
+            currentPass = await connection.QueryFirstOrDefaultAsync<string>(
+                new CommandDefinition(ClaveActualSql, new { sisuId }, cancellationToken: cancellationToken));
+        }
+
+        if (string.IsNullOrEmpty(currentPass))
+        {
+            return CambioClaveObligatorioResultado.UsuarioNoEncontrado;
+        }
+
+        if (BCrypt.Net.BCrypt.Verify(newPass, currentPass))
+        {
+            return CambioClaveObligatorioResultado.ClaveRepetida;
+        }
+
+        var hash = UsuarioEscritura.HashClave(newPass);
+        if (!reclamarCambio())
+        {
+            return CambioClaveObligatorioResultado.CambioNoVigente;
+        }
+
+        using var transaction = connection.BeginTransaction();
+        if (await UsuarioEscritura.CambiarClavePropiaAsync(connection, transaction, sisuId, hash, logger, cancellationToken, soloDesbloqueada: conBloqueo) <= 0)
+        {
+            return CambioClaveObligatorioResultado.UsuarioNoEncontrado;
+        }
+
+        alConfirmar();
+        transaction.Commit();
+        return CambioClaveObligatorioResultado.Cambiada;
+    }
+
     public Task<IReadOnlyList<object>> GetAllUsersAsync(bool marcarProtegidos, CancellationToken cancellationToken)
         => LeerUsuariosAsync(
             "SELECT" + UsuarioColumnas + (marcarProtegidos ? ProtegidoColumna : NoProtegidoColumna) + ListaOrden,
+            "SELECT" + UsuarioColumnasSinBloqueo + (marcarProtegidos ? ProtegidoColumna : NoProtegidoColumna) + ListaOrden,
             "SELECT" + UsuarioColumnasSinF5 + NoProtegidoColumna + ListaOrden,
             null, cancellationToken);
 
@@ -251,15 +309,35 @@ WHERE SISU_ID = :id";
     }
 
     public Task<IReadOnlyList<object>> GetUserByIdAsync(long id, CancellationToken cancellationToken)
-        => LeerUsuariosAsync("SELECT" + UsuarioColumnas + DetalleFiltro, "SELECT" + UsuarioColumnasSinF5 + DetalleFiltro, new { id }, cancellationToken);
+        => LeerUsuariosAsync("SELECT" + UsuarioColumnas + DetalleFiltro, "SELECT" + UsuarioColumnasSinBloqueo + DetalleFiltro,
+            "SELECT" + UsuarioColumnasSinF5 + DetalleFiltro, new { id }, cancellationToken);
 
-    /// <summary>T4b (L16): the users screen keeps working before the F5 scripts, without dates; warned once per process.</summary>
-    private async Task<IReadOnlyList<object>> LeerUsuariosAsync(string sql, string sqlSinF5, object? parameters, CancellationToken cancellationToken)
+    /// <summary>
+    /// T4b (L16): the users screen keeps working before the F5 scripts, without dates; politica-clave-parametrizable T2:
+    /// before F9-T2 only the lockout flag is missing (read as 0). The script that is missing is warned once per process.
+    /// </summary>
+    private async Task<IReadOnlyList<object>> LeerUsuariosAsync(string sql, string sqlSinBloqueo, string sqlSinF5, object? parameters, CancellationToken cancellationToken)
     {
         using var connection = await OpenConnectionAsync(cancellationToken);
         try
         {
             var rows = await connection.QueryAsync(new CommandDefinition(sql, parameters, cancellationToken: cancellationToken));
+            return rows.Select(ToDictionaryObject).ToList();
+        }
+        catch (OracleException ex) when (ex.Number == InvalidIdentifierOraCode)
+        {
+            // A missing column: read again without the F9-T2 flag, then without the F5 dates.
+        }
+
+        try
+        {
+            var rows = await connection.QueryAsync(new CommandDefinition(sqlSinBloqueo, parameters, cancellationToken: cancellationToken));
+            if (missingColumnsWarning.TryFire())
+            {
+                logger.LogWarning(
+                    "La columna de bloqueo por intentos de AUGE_SISUSUARIO no existe (ORA-00904): aplique el script Database/SeguridadAccesos/F9-T2-SISU_BLOQUEO.sql. Mientras tanto la lista y el detalle de usuarios no muestran cuentas bloqueadas. Este aviso se registra una sola vez por proceso.");
+            }
+
             return rows.Select(ToDictionaryObject).ToList();
         }
         catch (OracleException ex) when (ex.Number == InvalidIdentifierOraCode)
@@ -289,7 +367,6 @@ WHERE SISU_ID = :id";
     }
 
     private const string DuplicateEmailMessage = "El correo ya se encuentra registrado";
-    private const string CampoContrasena = UsuarioEscritura.CampoContrasena;
 
     private static void AgregarCambio(List<RegistroAuditoria> cambios, long actorSisuId, long id, string campo, string? anterior, string nuevo)
     {

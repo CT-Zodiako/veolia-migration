@@ -25,8 +25,17 @@ public static class LogAccesoEventos
     public static readonly IReadOnlyList<string> SegundoFactorTodos =
         [SegundoFactor, SegundoFactorActivado, SegundoFactorDesactivado, SegundoFactorRestablecido, CodigosRegenerados, CodigoRecuperacion, BloqueoSegundoFactor];
 
+    // odd/tasks/politica-clave-parametrizable.md T2 (S4): the wrong password that reached the policy's attempts locked the
+    // account (FALLIDO, motivo CUENTA_BLOQUEADA), written by the login controller after that attempt's LOGIN event.
+    public const string BloqueoCuenta = "BLOQUEO_CUENTA";
+
+    // odd/tasks/politica-clave-parametrizable.md T3 (S6): the forced password change at login, written by the login
+    // controller: FALLIDO with CLAVE_NO_CUMPLE_POLITICA when validate-credentials stops a correct, non-compliant password
+    // (no session; the change is required), EXITOSO when POST cambioClaveObligatorio stored the new password.
+    public const string CambioClaveObligatorio = "CAMBIO_CLAVE_OBLIGATORIO";
+
     /// <summary>Every event the log filter accepts (declared after <see cref="SegundoFactorTodos"/>: static initialization order).</summary>
-    public static readonly IReadOnlyList<string> Todos = [Login, Logout, .. SegundoFactorTodos];
+    public static readonly IReadOnlyList<string> Todos = [Login, Logout, .. SegundoFactorTodos, BloqueoCuenta, CambioClaveObligatorio];
 
     /// <summary>
     /// Short Spanish label for screens (odd/tasks/conectados.md L11). An unknown code is never shown raw: its words are
@@ -43,6 +52,8 @@ public static class LogAccesoEventos
         CodigosRegenerados => "Códigos de recuperación regenerados",
         CodigoRecuperacion => "Código de recuperación usado",
         BloqueoSegundoFactor => "Bloqueo por códigos fallidos",
+        BloqueoCuenta => "Cuenta bloqueada por contraseñas fallidas",
+        CambioClaveObligatorio => "Cambio obligatorio de contraseña",
         _ => Legible(evento)
     };
 
@@ -77,6 +88,14 @@ public static class LogAccesoMotivos
     public const string CodigoRecuperacionInvalido = "CODIGO_RECUPERACION_INVALIDO";
     public const string SegundoFactorBloqueado = "SEGUNDO_FACTOR_BLOQUEADO";
 
+    // odd/tasks/politica-clave-parametrizable.md T2 (S4): a LOGIN refused because the account is locked by failed
+    // passwords (any password), and the reason of the BLOQUEO_CUENTA event.
+    public const string CuentaBloqueada = "CUENTA_BLOQUEADA";
+
+    // odd/tasks/politica-clave-parametrizable.md T3 (S6): reason of CAMBIO_CLAVE_OBLIGATORIO FALLIDO (the typed password is
+    // correct but does not comply with the current policy). Never written on LOGIN, so it stays out of Todos (panel chart).
+    public const string ClaveNoCumplePolitica = "CLAVE_NO_CUMPLE_POLITICA";
+
     /// <summary>
     /// Every known reason, in the order the superadmin panel lists them. The panel's "motivos" chart counts failed
     /// LOGIN events only (PanelRepository), so this lists the reasons a failed LOGIN can carry. T4 decision:
@@ -84,7 +103,7 @@ public static class LogAccesoMotivos
     /// (CODIGO_RECUPERACION, BLOQUEO_SEGUNDO_FACTOR), never on LOGIN, so they stay out (they would always show 0);
     /// they keep their labels in <see cref="Etiqueta"/> for the access list and exports.
     /// </summary>
-    public static readonly IReadOnlyList<string> Todos = [ClaveIncorrecta, UsuarioInexistente, UsuarioInactivo, SistemaNoAsignado, SegundoFactorInvalido];
+    public static readonly IReadOnlyList<string> Todos = [ClaveIncorrecta, UsuarioInexistente, UsuarioInactivo, SistemaNoAsignado, SegundoFactorInvalido, CuentaBloqueada];
 
     public static string? Desde(LoginMotivoFallo? motivo) => motivo switch
     {
@@ -92,6 +111,7 @@ public static class LogAccesoMotivos
         LoginMotivoFallo.ClaveIncorrecta => ClaveIncorrecta,
         LoginMotivoFallo.UsuarioInactivo => UsuarioInactivo,
         LoginMotivoFallo.SistemaNoAsignado => SistemaNoAsignado,
+        LoginMotivoFallo.CuentaBloqueada => CuentaBloqueada,
         _ => null
     };
 
@@ -106,6 +126,8 @@ public static class LogAccesoMotivos
         SegundoFactorInvalido => "Segundo factor inválido",
         CodigoRecuperacionInvalido => "Código de recuperación inválido",
         SegundoFactorBloqueado => "Segundo factor bloqueado por intentos",
+        CuentaBloqueada => "Cuenta bloqueada por intentos fallidos",
+        ClaveNoCumplePolitica => "La contraseña no cumple la política",
         _ => motivo
     };
 }

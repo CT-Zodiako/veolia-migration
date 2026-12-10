@@ -3,6 +3,7 @@ import { HttpClient, HttpContext, HttpHeaders } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { EXPECTED_ERROR_STATUSES } from '../interceptors/http-context.tokens';
+import type { CambioClaveObligatorio } from './auth.service';
 
 export type EstadoSegundoFactor = 'SIN_ENROLAR' | 'PENDIENTE' | 'ACTIVO';
 
@@ -36,6 +37,21 @@ export interface SegundoFactorActivado {
   expiraEnSegundos: number;
 }
 
+/**
+ * odd/tasks/politica-clave-parametrizable.md T3b (L10 item 1): the password of this login must be changed, so the accepted
+ * code (or recovery code) answers the change token instead of the proof. Read with `leerCambioClave` (auth.service).
+ */
+export interface SegundoFactorCambioClave {
+  cambioClave: CambioClaveObligatorio;
+  codigosRecuperacionRestantes?: number;
+}
+
+/** T3b: first enrolment code when the password must be changed: the recovery codes and the change token, no proof. */
+export interface SegundoFactorActivadoCambioClave {
+  codigosRecuperacion: string[];
+  cambioClave: CambioClaveObligatorio;
+}
+
 /** Body of a step error: 400 CODIGO_INVALIDO/CODIGO_YA_USADO, 401 PASO_VENCIDO, 409 *, 429 BLOQUEADO. */
 export interface SegundoFactorError {
   status: number;
@@ -66,16 +82,16 @@ export class SegundoFactorService {
     return this.http.post<SegundoFactorEnrolamiento>(`${this.baseUrl}/enrolamiento/iniciar`, {}, this.opciones(token));
   }
 
-  confirmarEnrolamiento(token: string, codigoSecreto: string): Observable<SegundoFactorActivado> {
-    return this.http.post<SegundoFactorActivado>(`${this.baseUrl}/enrolamiento/confirmar`, { codigoSecreto }, this.opciones(token));
+  confirmarEnrolamiento(token: string, codigoSecreto: string): Observable<SegundoFactorActivado | SegundoFactorActivadoCambioClave> {
+    return this.http.post<SegundoFactorActivado | SegundoFactorActivadoCambioClave>(`${this.baseUrl}/enrolamiento/confirmar`, { codigoSecreto }, this.opciones(token));
   }
 
-  verificar(token: string, codigoSecreto: string): Observable<SegundoFactorComprobante> {
-    return this.http.post<SegundoFactorComprobante>(`${this.baseUrl}/verificar`, { codigoSecreto }, this.opciones(token));
+  verificar(token: string, codigoSecreto: string): Observable<SegundoFactorComprobante | SegundoFactorCambioClave> {
+    return this.http.post<SegundoFactorComprobante | SegundoFactorCambioClave>(`${this.baseUrl}/verificar`, { codigoSecreto }, this.opciones(token));
   }
 
-  recuperacion(token: string, codigoSecreto: string): Observable<SegundoFactorComprobante> {
-    return this.http.post<SegundoFactorComprobante>(`${this.baseUrl}/recuperacion`, { codigoSecreto }, this.opciones(token));
+  recuperacion(token: string, codigoSecreto: string): Observable<SegundoFactorComprobante | SegundoFactorCambioClave> {
+    return this.http.post<SegundoFactorComprobante | SegundoFactorCambioClave>(`${this.baseUrl}/recuperacion`, { codigoSecreto }, this.opciones(token));
   }
 
   private opciones(token: string) {

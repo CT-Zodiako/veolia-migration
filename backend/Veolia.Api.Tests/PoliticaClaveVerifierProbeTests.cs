@@ -15,8 +15,8 @@ using Veolia.Api.Modules.Auth.Usuarios;
 
 namespace Veolia.Api.Tests;
 
-// Independent verifier probes for odd/tasks/seguridad.md S2 (doc §4 F2). Fake values only:
-// runs of "a" plus "1" and "#". P6 (generator compliance) dropped: duplicates
+// Independent verifier probes for odd/tasks/seguridad.md S2 (doc §4 F2), adapted to the counts of
+// odd/tasks/politica-clave-parametrizable.md S1-S3, S7. Fake values only: runs of "a" plus digits and "#". P6 (generator compliance) dropped: duplicates
 // PoliticaClaveValidatorTests.Generador_AlwaysCompliesWithThePolicy and Generador_UsesUnambiguousCharacters_AndVaries.
 public sealed class PoliticaClaveVerifierProbeTests : IClassFixture<AuthApiSmokeFactory>, IDisposable
 {
@@ -43,23 +43,24 @@ public sealed class PoliticaClaveVerifierProbeTests : IClassFixture<AuthApiSmoke
         const long id = 9901;
         var before = BCrypt.Net.BCrypt.HashPassword("x", workFactor: 4);
         factory.UsuariosRepository.StoredHashes[id] = before;
-        var r = await Send("POST", "/api/v1/auth/setChangePass", new { oldPass = "z", newPass = A(7) + "1#", confirmPass = A(9) }, TestJwt.Build(id));
+        var r = await Send("POST", "/api/v1/auth/setChangePass", new { oldPass = "z", newPass = A(8) + "123###", confirmPass = A(9) }, TestJwt.Build(id));
         Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
         var p = await Json(r);
-        Assert.Equal(Prefijo + "debe tener al menos 10 caracteres.", p.GetProperty("msg").GetString());
+        Assert.Equal(Prefijo + "debe tener al menos 15 caracteres.", p.GetProperty("msg").GetString());
         Assert.DoesNotContain($"SetChangePass:{id}", factory.UsuariosRepository.Calls);
         Assert.Equal(before, factory.UsuariosRepository.StoredHashes[id]);
     }
 
     // RF-F2-8 exact messages, server side (frontend probe asserts the same strings).
     [Theory]
-    [InlineData(10, true, true, "aaaaaaaaa", "debe tener al menos 10 caracteres; debe incluir al menos un número; debe incluir al menos un carácter especial (cualquier carácter que no sea letra ni número).")]
-    [InlineData(10, true, true, "aaaaaaaaa#", "debe incluir al menos un número.")]
-    [InlineData(10, true, true, "aaaaaaaaa1", "debe incluir al menos un carácter especial (cualquier carácter que no sea letra ni número).")]
-    [InlineData(15, false, false, "aaaaaaaaaaaaaa", "debe tener al menos 15 caracteres.")]
-    [InlineData(10, false, true, "aaaaaaaaaé٣", "debe incluir al menos un carácter especial (cualquier carácter que no sea letra ni número).")]
-    public void P2_ServerMessages(int min, bool num, bool esp, string clave, string reglas)
-        => Assert.Equal(Prefijo + reglas, PoliticaClaveValidator.MensajeRechazo(clave, new PoliticaClave(min, num, esp)));
+    [InlineData(10, 1, 1, "aaaaaaaaa", "debe tener al menos 10 caracteres; debe incluir al menos 1 número; debe incluir al menos 1 carácter especial (cualquier carácter que no sea letra ni número).")]
+    [InlineData(10, 1, 1, "aaaaaaaaa#", "debe incluir al menos 1 número.")]
+    [InlineData(10, 1, 1, "aaaaaaaaa1", "debe incluir al menos 1 carácter especial (cualquier carácter que no sea letra ni número).")]
+    [InlineData(15, 0, 0, "aaaaaaaaaaaaaa", "debe tener al menos 15 caracteres.")]
+    [InlineData(10, 0, 1, "aaaaaaaaaé٣", "debe incluir al menos 1 carácter especial (cualquier carácter que no sea letra ni número).")]
+    [InlineData(15, 3, 3, "Abcdefghij12!!", "debe tener al menos 15 caracteres; debe incluir al menos 3 números; debe incluir al menos 3 caracteres especiales (cualquier carácter que no sea letra ni número).")]
+    public void P2_ServerMessages(int min, int num, int esp, string clave, string reglas)
+        => Assert.Equal(Prefijo + reglas, PoliticaClaveValidator.MensajeRechazo(clave, new PoliticaClave(min, num, esp, 3)));
 
     // D3 classification probes (frontend probe asserts the same results).
     [Theory]
@@ -70,18 +71,29 @@ public sealed class PoliticaClaveVerifierProbeTests : IClassFixture<AuthApiSmoke
     [InlineData(" ", true)]
     [InlineData("😀", true)] // emoji (surrogate pair)
     public void P3_SpecialClassification(string c, bool especial)
-        => Assert.Equal(especial, PoliticaClaveValidator.Incumplimientos(A(10) + c, new PoliticaClave(10, false, true)).Count == 0);
+        => Assert.Equal(especial, PoliticaClaveValidator.Incumplimientos(A(10) + c, new PoliticaClave(10, 0, 1, 3)).Count == 0);
 
-    // RF-F2-2 / AC4: floor and malformed bodies never reach UpdateAsync.
+    // T1b: one emoji (surrogate pair) is one special code point, not two (frontend probe asserts the same).
+    [Fact]
+    public void P3b_EmojiCountsAsOneSpecial()
+    {
+        Assert.NotEmpty(PoliticaClaveValidator.Incumplimientos(A(10) + "😀", new PoliticaClave(10, 0, 2, 3)));
+        Assert.Empty(PoliticaClaveValidator.Incumplimientos(A(10) + "😀😀", new PoliticaClave(10, 0, 2, 3)));
+    }
+
+    // RF-F2-2 / AC4, S7: out-of-range and malformed bodies never reach UpdateAsync.
     [Theory]
-    [InlineData("{\"longitudMinima\":8,\"exigirNumeros\":true,\"exigirEspecial\":true}", "La longitud mínima no puede ser menor a 10 caracteres")]
-    [InlineData("{\"longitudMinima\":9,\"exigirNumeros\":false,\"exigirEspecial\":false}", "La longitud mínima no puede ser menor a 10 caracteres")]
-    [InlineData("{\"longitudMinima\":-2147483648,\"exigirNumeros\":true,\"exigirEspecial\":true}", "La longitud mínima no puede ser menor a 10 caracteres")]
-    [InlineData("{\"longitudMinima\":73,\"exigirNumeros\":true,\"exigirEspecial\":true}", "La longitud mínima no puede ser mayor a 72 caracteres")]
-    [InlineData("{\"longitudMinima\":9.5,\"exigirNumeros\":true,\"exigirEspecial\":true}", null)]
-    [InlineData("{\"longitudMinima\":\"8\",\"exigirNumeros\":true,\"exigirEspecial\":true}", null)]
-    [InlineData("{\"longitudMinima\":null,\"exigirNumeros\":true,\"exigirEspecial\":true}", "Debe indicar longitudMinima, exigirNumeros y exigirEspecial")]
-    [InlineData("null", "Debe indicar longitudMinima, exigirNumeros y exigirEspecial")]
+    [InlineData("{\"longitudMinima\":8,\"minimoNumeros\":3,\"minimoEspeciales\":3,\"intentosBloqueo\":3}", "La longitud mínima no puede ser menor a 10 caracteres")]
+    [InlineData("{\"longitudMinima\":9,\"minimoNumeros\":0,\"minimoEspeciales\":0,\"intentosBloqueo\":3}", "La longitud mínima no puede ser menor a 10 caracteres")]
+    [InlineData("{\"longitudMinima\":-2147483648,\"minimoNumeros\":3,\"minimoEspeciales\":3,\"intentosBloqueo\":3}", "La longitud mínima no puede ser menor a 10 caracteres")]
+    [InlineData("{\"longitudMinima\":73,\"minimoNumeros\":3,\"minimoEspeciales\":3,\"intentosBloqueo\":3}", "La longitud mínima no puede ser mayor a 72 caracteres")]
+    [InlineData("{\"longitudMinima\":15,\"minimoNumeros\":2147483647,\"minimoEspeciales\":2147483647,\"intentosBloqueo\":3}", "La suma del mínimo de números (2147483647) y de caracteres especiales (2147483647) no puede ser mayor a la longitud mínima (15)")]
+    [InlineData("{\"longitudMinima\":15,\"minimoNumeros\":3,\"minimoEspeciales\":3,\"intentosBloqueo\":-2147483648}", "Los intentos fallidos antes del bloqueo deben estar entre 1 y 10")]
+    [InlineData("{\"longitudMinima\":9.5,\"minimoNumeros\":3,\"minimoEspeciales\":3,\"intentosBloqueo\":3}", null)]
+    [InlineData("{\"longitudMinima\":\"8\",\"minimoNumeros\":3,\"minimoEspeciales\":3,\"intentosBloqueo\":3}", null)]
+    [InlineData("{\"longitudMinima\":15,\"minimoNumeros\":true,\"minimoEspeciales\":3,\"intentosBloqueo\":3}", null)]
+    [InlineData("{\"longitudMinima\":null,\"minimoNumeros\":3,\"minimoEspeciales\":3,\"intentosBloqueo\":3}", "Debe indicar longitudMinima, minimoNumeros, minimoEspeciales e intentosBloqueo")]
+    [InlineData("null", "Debe indicar longitudMinima, minimoNumeros, minimoEspeciales e intentosBloqueo")]
     public async Task P4_PutRejectsWithoutUpdate(string json, string? message)
     {
         var before = factory.PoliticaClaveRepository.Calls.Count(c => c.StartsWith("Update"));
@@ -101,7 +113,7 @@ public sealed class PoliticaClaveVerifierProbeTests : IClassFixture<AuthApiSmoke
     [InlineData("PUT", TestJwt.AdminSisuId)]
     public async Task P5_NonSuperAdmin403(string method, long sisuId)
     {
-        var r = await SendRaw(method, Url, method == "PUT" ? "{\"longitudMinima\":8,\"exigirNumeros\":false,\"exigirEspecial\":false}" : null, TestJwt.Build(sisuId));
+        var r = await SendRaw(method, Url, method == "PUT" ? "{\"longitudMinima\":8,\"minimoNumeros\":0,\"minimoEspeciales\":0,\"intentosBloqueo\":3}" : null, TestJwt.Build(sisuId));
         Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode);
         Assert.Equal("Acceso denegado: esta opción es exclusiva del superadministrador", (await Json(r)).GetProperty("message").GetString());
         Assert.DoesNotContain(factory.PoliticaClaveRepository.Calls, c => c.StartsWith("Update"));
@@ -111,7 +123,7 @@ public sealed class PoliticaClaveVerifierProbeTests : IClassFixture<AuthApiSmoke
     [Fact]
     public async Task P7_ResetAtCeiling()
     {
-        factory.PoliticaClaveRepository.Politica = new PoliticaClave(72, false, false);
+        factory.PoliticaClaveRepository.Politica = new PoliticaClave(72, 0, 0, 3);
         var r = await Send("POST", "/api/v1/auth/resetPass", new { id = 9902 }, TestJwt.Build(TestJwt.AdminSisuId));
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
         var text = await r.Content.ReadAsStringAsync();
@@ -130,8 +142,8 @@ public sealed class PoliticaClaveVerifierProbeTests : IClassFixture<AuthApiSmoke
         ctl.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
         ctl.ControllerContext.HttpContext.Request.Headers["x-access-token"] = TestJwt.Build(TestJwt.AdminSisuId);
         await Assert.ThrowsAsync<OracleException>(() => ctl.ResetPass(new IdRequest(5), default));
-        await Assert.ThrowsAsync<OracleException>(() => ctl.Registro(new RegistroRequest("n", "a", "c@x", A(10) + "1#", 1), default));
-        await Assert.ThrowsAsync<OracleException>(() => ctl.SetChangePass(new SetChangePassRequest("o", A(10) + "1#", A(10) + "1#"), default));
+        await Assert.ThrowsAsync<OracleException>(() => ctl.Registro(new RegistroRequest("n", "a", "c@x", TestPasswords.Compliant(), 1), default));
+        await Assert.ThrowsAsync<OracleException>(() => ctl.SetChangePass(new SetChangePassRequest("o", TestPasswords.Compliant(), TestPasswords.Compliant()), default));
         Assert.Empty(repo.Calls);
     }
 
@@ -141,7 +153,7 @@ public sealed class PoliticaClaveVerifierProbeTests : IClassFixture<AuthApiSmoke
     {
         var repo = new PoliticaClaveRepository(new Throwing(SuperAdminRepositoryFailClosedTests.MakeOra(942)), NullLogger<PoliticaClaveRepository>.Instance);
         Assert.Equal(PoliticaClave.PorDefecto, await repo.GetAsync(default));
-        var ex = await Assert.ThrowsAsync<OracleException>(() => repo.UpdateAsync(new PoliticaClave(12, true, true), 1, default));
+        var ex = await Assert.ThrowsAsync<OracleException>(() => repo.UpdateAsync(new PoliticaClave(12, 1, 1, 3), 1, default));
         Assert.Equal(942, ex.Number);
     }
 

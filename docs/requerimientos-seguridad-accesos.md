@@ -95,6 +95,8 @@ Permitir agrupar funcionalidades (ítems de menú) en roles y asignarlos a los u
 ### Objetivo
 Garantizar contraseñas robustas mediante una política configurable por el administrador desde un "Módulo de Seguridad".
 
+> **Actualización (2026-12-07, `odd/tasks/politica-clave-parametrizable.md`):** la política pasa a cantidades configurables por el superadministrador desde el Módulo de Seguridad: longitud mínima (por defecto 15, entre 10 y 72), mínimo de números y mínimo de caracteres especiales (por defecto 3 cada uno; 0 = no se exige; su suma no puede superar la longitud mínima) e intentos fallidos antes del bloqueo de la cuenta (por defecto 3, entre 1 y 10). Reemplaza los interruptores de RF-F2-3 y RF-F2-4 y el valor por defecto 10 de RF-F2-2 (el piso de 10 se mantiene). Los mensajes de error indican las cantidades (por ejemplo, "debe incluir al menos 3 números"). El bloqueo por intentos fallidos, fuera de alcance en D4, se incorpora en esa funcionalidad.
+
 ### Alcance (incluye)
 - Pantalla de administración "Módulo de Seguridad".
 - Parámetro de longitud mínima (por defecto y mínimo del sistema: 10 caracteres).
@@ -122,7 +124,7 @@ Garantizar contraseñas robustas mediante una política configurable por el admi
 | RF-F2-9 | Cada cambio de un parámetro de la política queda registrado en la auditoría (F5) con valor anterior y nuevo, usuario y fecha-hora. |
 
 ### Reglas de negocio
-- Un cambio de política aplica solo a contraseñas nuevas; los hashes existentes no se tocan y los usuarios no son forzados a cambiar su contraseña.
+- Un cambio de política aplica solo a contraseñas nuevas; los hashes existentes no se tocan. **Actualizado (odd/tasks/politica-clave-parametrizable.md S6, decisión "Forzar cambio en el próximo login"):** quien ingresa con una contraseña correcta que no cumple la política vigente debe cambiarla en ese ingreso, antes de obtener sesión; la nueva debe cumplir la política vigente y ser distinta de la actual. Si la cuenta tiene doble factor, el cambio se pide recién después de un código válido (T3b).
 - El servidor es la autoridad: la validación del frontend es una ayuda, no una garantía.
 - El mínimo de 10 caracteres es un piso del sistema y no puede reducirse desde la pantalla.
 
@@ -130,7 +132,7 @@ Garantizar contraseñas robustas mediante una política configurable por el admi
 - **Seguridad:** la contraseña nunca se registra en logs ni en auditoría; se sigue usando bcrypt para el almacenamiento.
 - **Rendimiento:** la lectura de la política no agrega una latencia perceptible al cambio de contraseña.
 - **Retención:** el historial de cambios de parámetros se conserva según F5.
-- **Compatibilidad:** los usuarios existentes pueden iniciar sesión con su contraseña actual aunque no cumpla la nueva política.
+- **Compatibilidad:** los usuarios existentes conservan su contraseña actual; si no cumple la política vigente, el ingreso les pide cambiarla antes de entrar (S6 de odd/tasks/politica-clave-parametrizable.md).
 
 ### Criterios de aceptación
 - **Dado** longitud mínima 10, **cuando** un usuario cambia su contraseña a una de 9 caracteres, **entonces** se rechaza con un mensaje que indica la longitud mínima.

@@ -4,8 +4,9 @@
   <div *ngIf="!accesoDenegado" class="card-section">
     <h3 class="section-title">Política de contraseñas</h3>
     <p class="section-help">
-      Se aplica a las contraseñas nuevas: registro de usuarios, cambio de contraseña y restablecimiento
-      por el administrador. Las contraseñas actuales no cambian y nadie es obligado a cambiarla.
+      La longitud y los mínimos de números y de caracteres especiales se aplican a las contraseñas nuevas: registro
+      de usuarios, cambio de contraseña y restablecimiento por el administrador. Quien ingrese con una contraseña que
+      no cumpla la política vigente deberá cambiarla en ese ingreso, antes de entrar al sistema.
     </p>
 
     <div *ngIf="error" class="error-message">{{ error }}</div>
@@ -22,36 +23,89 @@
     <div *ngIf="success" class="success-message">{{ success }}</div>
 
     <form (ngSubmit)="guardar()">
-      <div class="form-group">
-        <label for="seg-longitud">Longitud mínima</label>
-        <input
-          pInputText
-          id="seg-longitud"
-          type="number"
-          name="longitudMinima"
-          [(ngModel)]="longitudMinima"
-          [min]="longitudMinimaPiso"
-          [max]="longitudMinimaTecho"
-          step="1"
-          [disabled]="cargando || cargaFallida"
-          class="longitud-input"
-        />
-        <small class="field-help">
-          Mínimo del sistema: {{ longitudMinimaPiso }} caracteres; no se puede fijar un valor menor.
-        </small>
-      </div>
+      <div class="campos-grid">
+        <div class="form-group">
+          <label for="seg-longitud">Longitud mínima</label>
+          <input
+            pInputText
+            id="seg-longitud"
+            type="number"
+            name="longitudMinima"
+            [(ngModel)]="longitudMinima"
+            [min]="longitudMinimaPiso"
+            [max]="longitudMinimaTecho"
+            step="1"
+            [disabled]="cargando || cargaFallida"
+            class="numero-input"
+            aria-describedby="seg-longitud-ayuda"
+          />
+          <small id="seg-longitud-ayuda" class="field-help">
+            Entre {{ longitudMinimaPiso }} y {{ longitudMinimaTecho }} caracteres. Por defecto {{ porDefecto.longitudMinima }}.
+          </small>
+        </div>
 
-      <div class="checks-grid">
-        <div class="check-item">
-          <p-checkbox [(ngModel)]="exigirNumeros" [binary]="true" inputId="seg-numeros" name="exigirNumeros" [disabled]="cargando || cargaFallida"></p-checkbox>
-          <label for="seg-numeros">Exigir al menos un número</label>
+        <div class="form-group">
+          <label for="seg-intentos">Intentos fallidos antes del bloqueo</label>
+          <input
+            pInputText
+            id="seg-intentos"
+            type="number"
+            name="intentosBloqueo"
+            [(ngModel)]="intentosBloqueo"
+            [min]="intentosBloqueoMinimo"
+            [max]="intentosBloqueoMaximo"
+            step="1"
+            [disabled]="cargando || cargaFallida"
+            class="numero-input"
+            aria-describedby="seg-intentos-ayuda"
+          />
+          <small id="seg-intentos-ayuda" class="field-help">
+            Entre {{ intentosBloqueoMinimo }} y {{ intentosBloqueoMaximo }}. Por defecto {{ porDefecto.intentosBloqueo }}.
+            Intentos de contraseña fallidos seguidos antes de bloquear la cuenta; solo un administrador la desbloquea.
+          </small>
         </div>
-        <div class="check-item">
-          <p-checkbox [(ngModel)]="exigirEspecial" [binary]="true" inputId="seg-especial" name="exigirEspecial" [disabled]="cargando || cargaFallida"></p-checkbox>
-          <label for="seg-especial">Exigir al menos un carácter especial</label>
+
+        <div class="form-group">
+          <label for="seg-numeros">Mínimo de números</label>
+          <input
+            pInputText
+            id="seg-numeros"
+            type="number"
+            name="minimoNumeros"
+            [(ngModel)]="minimoNumeros"
+            min="0"
+            [max]="longitudMinimaTecho"
+            step="1"
+            [disabled]="cargando || cargaFallida"
+            class="numero-input"
+            aria-describedby="seg-numeros-ayuda"
+          />
+          <small id="seg-numeros-ayuda" class="field-help">0 = no se exige. Por defecto {{ porDefecto.minimoNumeros }}.</small>
+        </div>
+
+        <div class="form-group">
+          <label for="seg-especiales">Mínimo de caracteres especiales</label>
+          <input
+            pInputText
+            id="seg-especiales"
+            type="number"
+            name="minimoEspeciales"
+            [(ngModel)]="minimoEspeciales"
+            min="0"
+            [max]="longitudMinimaTecho"
+            step="1"
+            [disabled]="cargando || cargaFallida"
+            class="numero-input"
+            aria-describedby="seg-especiales-ayuda"
+          />
+          <small id="seg-especiales-ayuda" class="field-help">
+            Cualquier carácter que no sea letra ni número. 0 = no se exige. Por defecto {{ porDefecto.minimoEspeciales }}.
+          </small>
         </div>
       </div>
-      <small class="field-help">Carácter especial: cualquier carácter que no sea letra ni número.</small>
+      <small id="seg-cantidades-ayuda" class="field-help">
+        La suma del mínimo de números y de caracteres especiales no puede superar la longitud mínima.
+      </small>
 
       <div class="form-actions">
         <p-button

@@ -10,7 +10,7 @@ import { AuthService } from '../../services/auth.service';
 import { NotificationService } from '../../services/notification.service';
 import { SuperAdminPerfilComponent } from './superadmin-perfil.component';
 import { SuperAdminPerfilService, UsuarioPerfil } from '../../services/superadmin-perfil.service';
-import { PoliticaClave, PoliticaClaveService } from '../../services/politica-clave.service';
+import { POLITICA_CLAVE_POR_DEFECTO, PoliticaClave, PoliticaClaveService } from '../../services/politica-clave.service';
 
 // F6 exclusive superadmin screen (docs/requerimientos-seguridad-accesos.md §8 RF-F6-3..6;
 // odd/tasks/seguridad.md S1, S4): users with their flag, grant/revoke after a confirmation; the server
@@ -33,7 +33,7 @@ const CUENTAS: UsuarioPerfil[] = [
   { sisuId: 44, nombre: 'Ada', apellido: 'Lovelace', correo: 'ada@veolia.com', activo: true, superAdmin: false }
 ];
 
-const POLITICA: PoliticaClave = { longitudMinima: 12, exigirNumeros: true, exigirEspecial: true, longitudMinimaPiso: 10, longitudMinimaTecho: 72 };
+const POLITICA: PoliticaClave = { ...POLITICA_CLAVE_POR_DEFECTO, longitudMinima: 12, minimoNumeros: 1, minimoEspeciales: 2 };
 
 function setup(servicio: Partial<Record<keyof SuperAdminPerfilService, unknown>> = {}, politicaGet: () => unknown = () => of(POLITICA)) {
   const perfil = {
@@ -46,6 +46,7 @@ function setup(servicio: Partial<Record<keyof SuperAdminPerfilService, unknown>>
     reactivar: vi.fn(() => of({ message: 'Superadministrador reactivado' })),
     activarDobleFactor: vi.fn(() => of({ message: 'Doble factor activado: se pedirá en el próximo ingreso del usuario (si no está enrolado, deberá escanear el código QR).' })),
     desactivarDobleFactor: vi.fn(() => of({ message: 'Doble factor desactivado: se borró su enrolamiento; si se activa de nuevo deberá escanear un nuevo código QR.' })),
+    desbloquear: vi.fn(() => of({ message: 'Superadministrador desbloqueado: ya puede ingresar con su contraseña.' })),
     ...servicio
   };
   const politica = { obtenerVigente: vi.fn(politicaGet) };
@@ -338,7 +339,7 @@ describe('SuperAdminPerfilComponent', () => {
     expect(dialogo.textContent).toContain('Restablecer contraseña');
     expect(dialogo.textContent).toContain('Sol Admin (sol@veolia.com)');
     const requisitos = Array.from(dialogo.querySelectorAll('.clave-requisitos li')).map((li) => li.textContent?.trim());
-    expect(requisitos).toEqual(['Al menos 12 caracteres', 'Al menos un número', 'Al menos un carácter especial (no letra ni número)']);
+    expect(requisitos).toEqual(['Al menos 12 caracteres', 'Al menos 1 número', 'Al menos 2 caracteres especiales (no letra ni número)']);
     expect(dialogo.textContent).toContain('Fortaleza: Débil');
   });
 
@@ -349,13 +350,13 @@ describe('SuperAdminPerfilComponent', () => {
     component.restablecer();
     expect(component.errorClave).toBe('Ingrese y confirme la nueva contraseña');
 
-    component.nuevaClave = 'aaaaaaaaaaa1#';
+    component.nuevaClave = 'aaaaaaaaaa1##';
     component.confirmarClave = 'otra';
     component.restablecer();
     expect(component.errorClave).toBe('La nueva contraseña y su confirmación no coinciden');
 
-    component.nuevaClave = 'aaaaaaa1#';
-    component.confirmarClave = 'aaaaaaa1#';
+    component.nuevaClave = 'aaaaaa1##';
+    component.confirmarClave = 'aaaaaa1##';
     component.restablecer();
     expect(component.errorClave).toBe('La contraseña no cumple la política de seguridad: debe tener al menos 12 caracteres.');
     expect(perfil.restablecerClave).not.toHaveBeenCalled();
@@ -364,12 +365,12 @@ describe('SuperAdminPerfilComponent', () => {
   it('sends the reset, closes the dialog and shows the server message', () => {
     const { component, perfil } = setupCuentas();
     component.abrirRestablecer(CUENTAS[1]);
-    component.nuevaClave = 'aaaaaaaaaa1#';
-    component.confirmarClave = 'aaaaaaaaaa1#';
+    component.nuevaClave = 'aaaaaaaaa1##';
+    component.confirmarClave = 'aaaaaaaaa1##';
 
     component.restablecer();
 
-    expect(perfil.restablecerClave).toHaveBeenCalledWith(304, 'aaaaaaaaaa1#');
+    expect(perfil.restablecerClave).toHaveBeenCalledWith(304, 'aaaaaaaaa1##');
     expect(component.dialogoClave).toBe(false);
     expect(component.nuevaClave).toBe('');
     expect(component.confirmarClave).toBe('');
@@ -378,11 +379,11 @@ describe('SuperAdminPerfilComponent', () => {
 
   // The server is the authority: its 400 (policy or target) is shown inside the dialog, which stays open.
   it('shows the server 400 message inside the dialog and keeps it open', () => {
-    const mensaje = 'La contraseña no cumple la política de seguridad: debe incluir al menos un carácter especial (cualquier carácter que no sea letra ni número).';
+    const mensaje = 'La contraseña no cumple la política de seguridad: debe incluir al menos 2 caracteres especiales (cualquier carácter que no sea letra ni número).';
     const { component } = setupCuentas({ restablecerClave: vi.fn(() => throwError(() => ({ status: 400, error: { message: mensaje } }))) });
     component.abrirRestablecer(CUENTAS[1]);
-    component.nuevaClave = 'aaaaaaaaaa1#';
-    component.confirmarClave = 'aaaaaaaaaa1#';
+    component.nuevaClave = 'aaaaaaaaa1##';
+    component.confirmarClave = 'aaaaaaaaa1##';
 
     component.restablecer();
 
@@ -396,8 +397,8 @@ describe('SuperAdminPerfilComponent', () => {
       restablecerClave: vi.fn(() => throwError(() => ({ status: 403, error: { message: 'Acceso denegado: esta opción es exclusiva del superadministrador' } })))
     });
     component.abrirRestablecer(CUENTAS[1]);
-    component.nuevaClave = 'aaaaaaaaaa1#';
-    component.confirmarClave = 'aaaaaaaaaa1#';
+    component.nuevaClave = 'aaaaaaaaa1##';
+    component.confirmarClave = 'aaaaaaaaa1##';
 
     component.restablecer();
     fixture.detectChanges();
@@ -455,6 +456,40 @@ describe('SuperAdminPerfilComponent', () => {
 
     expect(el.querySelector('.error-message')?.textContent?.trim()).toBe(mensaje);
     expect(component.accesoDenegado).toBe(false);
+  });
+
+  // odd/tasks/politica-clave-parametrizable.md T2 (S5): accounts locked by failed passwords. Every locked person shows it; only
+  // another superadmin account is unlocked here (normal accounts are unlocked by the admins in Usuarios).
+  it('marks locked people and offers "Desbloquear" only on the other locked superadmin accounts', () => {
+    const bloqueadas = CUENTAS.map((u) => ({ ...u, bloqueado: u.sisuId !== 305 }));
+    const { el } = setupCuentas({ listar: vi.fn(() => of(bloqueadas)) });
+
+    const personas = Array.from(el.querySelectorAll('.person'));
+    expect(personas.map((p) => texto(p.querySelector('.st.bloqueado')))).toEqual(['Bloqueado', 'Bloqueado', '', 'Bloqueado']);
+    expect(personas.map((p) => !!p.querySelector('.accion-desbloquear button'))).toEqual([false, true, false, false]);
+  });
+
+  it('unlocks another superadmin account after a confirmation and reloads the list', () => {
+    const { component, perfil, confirmation } = setupCuentas();
+
+    component.desbloquear({ ...CUENTAS[1], bloqueado: true });
+
+    expect(confirmation.confirm).toHaveBeenCalledWith(expect.objectContaining({ header: 'Desbloquear superadministrador', acceptLabel: 'Desbloquear' }));
+    expect(confirmation.confirm.mock.calls[0][0].message).toBe('¿Seguro que desea desbloquear la cuenta de Sol Admin (sol@veolia.com)? '
+      + 'Podrá volver a ingresar con su contraseña actual. La acción queda registrada en la auditoría.');
+    expect(perfil.desbloquear).toHaveBeenCalledWith(304);
+    expect(component.exito).toBe('Superadministrador desbloqueado: ya puede ingresar con su contraseña.');
+    expect(perfil.listar).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the server 400 message when the unlock is refused', () => {
+    const mensaje = 'No puede desbloquear su propia cuenta: pídaselo a otro superadministrador.';
+    const { fixture, component, el } = setupCuentas({ desbloquear: vi.fn(() => throwError(() => ({ status: 400, error: { message: mensaje } }))) });
+
+    component.desbloquear({ ...CUENTAS[1], bloqueado: true });
+    fixture.detectChanges();
+
+    expect(el.querySelector('.error-message')?.textContent?.trim()).toBe(mensaje);
   });
 
   it('does not deactivate when the confirmation is rejected', () => {

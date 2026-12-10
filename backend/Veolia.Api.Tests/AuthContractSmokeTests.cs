@@ -41,10 +41,11 @@ public sealed class AuthContractSmokeTests(AuthApiSmokeFactory factory) : IClass
     [Fact]
     public async Task R_AUTH_01_Login_ReturnsLegacyContractShape()
     {
-        // T4 (doble-factor): the session comes only with the second-factor proof.
+        // T4 (doble-factor): the session comes only with the second-factor proof. politica-clave-parametrizable T3b: and a
+        // password that complies with the policy (login re-checks it).
         var response = await client.PostAsJsonAsync("/api/v1/auth/login", new
         {
-            correo = "ada@veolia.com", pass = "secret", idSistema = 10, segundoFactorToken = SegundoFactorPrueba.Comprobante(factory.Services, TestJwt.AdminSisuId)
+            correo = "ada@veolia.com", pass = TestPasswords.Compliant(), idSistema = 10, segundoFactorToken = SegundoFactorPrueba.Comprobante(factory.Services, TestJwt.AdminSisuId)
         });
         var payload = await ReadJsonAsync(response);
 

@@ -15,16 +15,18 @@ namespace Veolia.Api.Tests;
 /// repository, so the stored hash stays as it was. The "Módulo de Seguridad" endpoints keep the
 /// 10-character floor (RF-F2-2) and, since T9 (S2, S6; user: "lo de modulo de seguridad paso a lo de
 /// superusuarios a ese menu"), are superadmin-only: admins (menu 204) get the NotSuperAdmin 403 like
-/// everyone else who is not an active superadmin.
+/// everyone else who is not an active superadmin. odd/tasks/politica-clave-parametrizable.md S1-S4, S7: the policy is
+/// minimum length (15), minimum numbers (3), minimum special characters (3) and lockout attempts (3, stored only);
+/// the PUT enforces length 10..72, attempts 1..10, counts >= 0 and numbers + specials <= length.
 /// </summary>
 public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFactory>, IDisposable
 {
     private const string NotAdminMessage = "No tiene permisos para administrar usuarios";
     private const string NotSuperAdminMessage = "Acceso denegado: esta opción es exclusiva del superadministrador";
     private const string Prefijo = "La contraseña no cumple la política de seguridad: ";
-    private const string ReglaLongitud10 = "debe tener al menos 10 caracteres";
-    private const string ReglaNumero = "debe incluir al menos un número";
-    private const string ReglaEspecial = "debe incluir al menos un carácter especial (cualquier carácter que no sea letra ni número)";
+    private const string ReglaLongitud15 = "debe tener al menos 15 caracteres";
+    private const string ReglaNumero = "debe incluir al menos 3 números";
+    private const string ReglaEspecial = "debe incluir al menos 3 caracteres especiales (cualquier carácter que no sea letra ni número)";
     private const string PoliticaAdminUrl = "/api/v1/auth/seguridad/politicaClave";
     private const string PoliticaVigenteUrl = "/api/v1/auth/politicaClave";
 
@@ -42,18 +44,18 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
     public void Dispose() => factory.PoliticaClaveRepository.Politica = PoliticaClave.PorDefecto;
 
     // ---------- Criterio: "Dado longitud mínima 10, cuando un usuario cambia su contraseña a una de 9 caracteres,
-    // entonces se rechaza con un mensaje que indica la longitud mínima."
+    // entonces se rechaza con un mensaje que indica la longitud mínima." (S1: the default minimum is now 15.)
     [Fact]
-    public async Task SetChangePass_NineCharacters_Returns400WithLengthMessage_AndKeepsStoredHash()
+    public async Task SetChangePass_FourteenCharacters_Returns400WithLengthMessage_AndKeepsStoredHash()
     {
         var sisuId = 9101L;
         var storedBefore = SeedStoredHash(sisuId);
 
         var response = await SendAsync("POST", "/api/v1/auth/setChangePass",
-            new { oldPass = "actual", newPass = TestPasswords.Compliant(9), confirmPass = TestPasswords.Compliant(9) }, TestJwt.Build(sisuId));
+            new { oldPass = "actual", newPass = TestPasswords.Compliant(14), confirmPass = TestPasswords.Compliant(14) }, TestJwt.Build(sisuId));
         var payload = await ReadJsonAsync(response);
 
-        var expected = Prefijo + ReglaLongitud10 + ".";
+        var expected = Prefijo + ReglaLongitud15 + ".";
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(400, payload.GetProperty("status").GetInt32());
         Assert.Equal(expected, payload.GetProperty("msg").GetString());
@@ -70,7 +72,7 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
         var storedBefore = SeedStoredHash(sisuId);
 
         var response = await SendAsync("POST", "/api/v1/auth/setChangePass",
-            new { oldPass = "actual", newPass = TestPasswords.WithoutDigit(12), confirmPass = TestPasswords.WithoutDigit(12) }, TestJwt.Build(sisuId));
+            new { oldPass = "actual", newPass = TestPasswords.WithoutDigit(15), confirmPass = TestPasswords.WithoutDigit(15) }, TestJwt.Build(sisuId));
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -87,7 +89,7 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
         var storedBefore = SeedStoredHash(sisuId);
 
         var response = await SendAsync("POST", "/api/v1/auth/setChangePass",
-            new { oldPass = "actual", newPass = TestPasswords.WithoutSpecial(12), confirmPass = TestPasswords.WithoutSpecial(12) }, TestJwt.Build(sisuId));
+            new { oldPass = "actual", newPass = TestPasswords.WithoutSpecial(15), confirmPass = TestPasswords.WithoutSpecial(15) }, TestJwt.Build(sisuId));
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -105,7 +107,7 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal(Prefijo + ReglaLongitud10 + "; " + ReglaNumero + "; " + ReglaEspecial + ".", payload.GetProperty("msg").GetString());
+        Assert.Equal(Prefijo + ReglaLongitud15 + "; " + ReglaNumero + "; " + ReglaEspecial + ".", payload.GetProperty("msg").GetString());
         Assert.DoesNotContain("SetChangePass:9104", factory.UsuariosRepository.Calls);
     }
 
@@ -114,7 +116,7 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
     {
         var sisuId = 9105L;
         var storedBefore = SeedStoredHash(sisuId);
-        var nueva = TestPasswords.Compliant(10);
+        var nueva = TestPasswords.Compliant(15);
 
         var response = await SendAsync("POST", "/api/v1/auth/setChangePass",
             new { oldPass = "actual", newPass = nueva, confirmPass = nueva }, TestJwt.Build(sisuId));
@@ -133,12 +135,12 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
         var correo = "politica-debil@veolia.com";
 
         var response = await SendAsync("POST", "/api/v1/auth/registro",
-            new { nombre = "Ada", apellido = "Lovelace", correo, password = TestPasswords.WithoutDigit(9), estado = 1 }, TestJwt.Build(TestJwt.AdminSisuId));
+            new { nombre = "Ada", apellido = "Lovelace", correo, password = TestPasswords.WithoutDigit(14), estado = 1 }, TestJwt.Build(TestJwt.AdminSisuId));
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal(Prefijo + ReglaLongitud10 + "; " + ReglaNumero + ".", payload.GetProperty("message").GetString());
-        Assert.Equal(new[] { ReglaLongitud10, ReglaNumero },
+        Assert.Equal(Prefijo + ReglaLongitud15 + "; " + ReglaNumero + ".", payload.GetProperty("message").GetString());
+        Assert.Equal(new[] { ReglaLongitud15, ReglaNumero },
             payload.GetProperty("incumplimientos").EnumerateArray().Select(item => item.GetString() ?? string.Empty).ToArray());
         Assert.DoesNotContain($"Registro:{correo}", factory.UsuariosRepository.Calls);
         Assert.False(factory.UsuariosRepository.RegisteredHashes.ContainsKey(correo));
@@ -154,7 +156,7 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal(Prefijo + ReglaLongitud10 + "; " + ReglaNumero + "; " + ReglaEspecial + ".", payload.GetProperty("message").GetString());
+        Assert.Equal(Prefijo + ReglaLongitud15 + "; " + ReglaNumero + "; " + ReglaEspecial + ".", payload.GetProperty("message").GetString());
         Assert.DoesNotContain($"Registro:{correo}", factory.UsuariosRepository.Calls);
     }
 
@@ -162,7 +164,7 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
     public async Task Registro_CompliantPassword_ReachesRepository()
     {
         var correo = "politica-ok@veolia.com";
-        var clave = TestPasswords.Compliant(10);
+        var clave = TestPasswords.Compliant(15);
 
         var response = await SendAsync("POST", "/api/v1/auth/registro",
             new { nombre = "Ada", apellido = "Lovelace", correo, password = clave, estado = 1 }, TestJwt.Build(TestJwt.AdminSisuId));
@@ -201,7 +203,7 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
     [Fact]
     public async Task ResetPass_LongerConfiguredMinimum_GeneratesPasswordOfThatLength()
     {
-        factory.PoliticaClaveRepository.Politica = new PoliticaClave(24, ExigirNumeros: true, ExigirEspecial: true);
+        factory.PoliticaClaveRepository.Politica = new PoliticaClave(24, MinimoNumeros: 5, MinimoEspeciales: 4, IntentosBloqueo: 3);
 
         var response = await SendAsync("POST", "/api/v1/auth/resetPass", new { id = 9202 }, TestJwt.Build(TestJwt.AdminSisuId));
         var clave = await response.Content.ReadAsStringAsync();
@@ -212,10 +214,12 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
         Assert.Equal(clave, factory.UsuariosRepository.ResetPasswords[9202]);
     }
 
-    // ---------- Criterio: "Dado un usuario existente con una contraseña anterior que no cumple la política,
-    // cuando inicia sesión, entonces accede normalmente." Login never consults the policy.
+    // ---------- Former criterio "Dado un usuario existente con una contraseña anterior que no cumple la política, cuando
+    // inicia sesión, entonces accede normalmente", replaced by odd/tasks/politica-clave-parametrizable.md S6 ("Forzar cambio
+    // en el próximo login"). T3b (L10 item 7): POST login re-checks the policy, so even with a valid proof a non-compliant
+    // password opens no session (SEGUNDO_FACTOR_REQUERIDO: the screen goes back to the password and the forced change).
     [Fact]
-    public async Task Login_ExistingUserWithNonCompliantPassword_LogsIn_WithoutReadingThePolicy()
+    public async Task Login_ExistingUserWithNonCompliantPassword_AndAProof_OpensNoSession_AfterReadingThePolicy()
     {
         var callsBefore = factory.PoliticaClaveRepository.Calls.Count;
 
@@ -223,8 +227,10 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
             new { correo = "antiguo@veolia.com", pass = TestPasswords.LettersOnly(4), idSistema = 1,
                 segundoFactorToken = SegundoFactorPrueba.Comprobante(factory.Services, TestJwt.AdminSisuId) });
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(callsBefore, factory.PoliticaClaveRepository.Calls.Count);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("SEGUNDO_FACTOR_REQUERIDO", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("codigo").GetString());
+        Assert.DoesNotContain("auth_token", await response.Content.ReadAsStringAsync());
+        Assert.True(factory.PoliticaClaveRepository.Calls.Count > callsBefore);
     }
 
     // ---------- RF-F2-1 + T9 (S2, S6): Módulo de Seguridad endpoints are superadmin-only (server-side).
@@ -245,7 +251,7 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
     public async Task PoliticaAdmin_NotAnActiveSuperAdmin_Returns403NotSuperAdmin_AndDoesNotTouchThePolicy(string method, long sisuId)
     {
         var callsBefore = factory.PoliticaClaveRepository.Calls.Count;
-        object? body = method == "PUT" ? new { longitudMinima = 12, exigirNumeros = true, exigirEspecial = true } : null;
+        object? body = method == "PUT" ? new { longitudMinima = 12, minimoNumeros = 1, minimoEspeciales = 1, intentosBloqueo = 3 } : null;
 
         var response = await SendAsync(method, PoliticaAdminUrl, body, TestJwt.Build(sisuId, idSistema: 1));
         var payload = await ReadJsonAsync(response);
@@ -261,7 +267,7 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
     public async Task PoliticaAdmin_Put_AdminWithBelowFloorBody_Returns403NotSuperAdmin()
     {
         var response = await SendAsync("PUT", PoliticaAdminUrl,
-            new { longitudMinima = 8, exigirNumeros = true, exigirEspecial = true }, TestJwt.Build(TestJwt.AdminSisuId));
+            new { longitudMinima = 8, minimoNumeros = 3, minimoEspeciales = 3, intentosBloqueo = 3 }, TestJwt.Build(TestJwt.AdminSisuId));
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal(NotSuperAdminMessage, (await ReadJsonAsync(response)).GetProperty("message").GetString());
@@ -272,13 +278,13 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
     [InlineData(TestJwt.AdminSuperAdminSisuId)]
     public async Task PoliticaAdmin_Get_SuperAdmin_ReturnsActivePolicyAndLimits(long sisuId)
     {
-        factory.PoliticaClaveRepository.Politica = new PoliticaClave(14, ExigirNumeros: false, ExigirEspecial: true);
+        factory.PoliticaClaveRepository.Politica = new PoliticaClave(14, MinimoNumeros: 0, MinimoEspeciales: 2, IntentosBloqueo: 5);
 
         var response = await SendAsync("GET", PoliticaAdminUrl, null, TestJwt.BuildModoSuperAdmin(sisuId));
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        AssertPolitica(payload, 14, false, true);
+        AssertPolitica(payload, 14, 0, 2, 5);
     }
 
     // RF-F2-6: every signed-in user reads the active policy to validate before sending (unchanged by T9: plain
@@ -293,7 +299,7 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        AssertPolitica(payload, 10, true, true);
+        AssertPolitica(payload, 15, 3, 3, 3);
     }
 
     [Theory]
@@ -308,46 +314,58 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
         Assert.Equal("No existe token de verificacion", payload.GetProperty("message").GetString());
     }
 
-    // ---------- Criterio: "Dado un administrador, cuando intenta fijar la longitud mínima en 8, entonces el sistema lo impide."
-    // (T9: the policy is now administered by the superadmin.)
-    [Theory]
-    [InlineData(8)]
-    [InlineData(9)]
-    [InlineData(0)]
-    [InlineData(-10)]
-    public async Task PoliticaAdmin_Put_BelowFloor_Returns400_AndKeepsPolicy(int longitudMinima)
+    // ---------- S7: out-of-range values are rejected with a clear Spanish message and nothing is stored.
+    // Criterio: "Dado un administrador, cuando intenta fijar la longitud mínima en 8, entonces el sistema lo impide."
+    public static TheoryData<int, int, int, int, string> FueraDeRango => new()
     {
+        { 9, 3, 3, 3, "La longitud mínima no puede ser menor a 10 caracteres" },
+        { 8, 0, 0, 3, "La longitud mínima no puede ser menor a 10 caracteres" },
+        { 0, 0, 0, 3, "La longitud mínima no puede ser menor a 10 caracteres" },
+        { -10, 0, 0, 3, "La longitud mínima no puede ser menor a 10 caracteres" },
+        { 73, 3, 3, 3, "La longitud mínima no puede ser mayor a 72 caracteres" },
+        { 15, -1, 3, 3, "El mínimo de números no puede ser negativo" },
+        { 15, 3, -1, 3, "El mínimo de caracteres especiales no puede ser negativo" },
+        { 10, 6, 5, 3, "La suma del mínimo de números (6) y de caracteres especiales (5) no puede ser mayor a la longitud mínima (10)" },
+        { 15, 16, 0, 3, "La suma del mínimo de números (16) y de caracteres especiales (0) no puede ser mayor a la longitud mínima (15)" },
+        { 15, 3, 3, 0, "Los intentos fallidos antes del bloqueo deben estar entre 1 y 10" },
+        { 15, 3, 3, -1, "Los intentos fallidos antes del bloqueo deben estar entre 1 y 10" },
+        { 15, 3, 3, 11, "Los intentos fallidos antes del bloqueo deben estar entre 1 y 10" }
+    };
+
+    [Theory]
+    [MemberData(nameof(FueraDeRango))]
+    public async Task PoliticaAdmin_Put_OutOfRange_Returns400WithTheMessage_AndStoresNothing(
+        int longitudMinima, int minimoNumeros, int minimoEspeciales, int intentosBloqueo, string mensaje)
+    {
+        var stored = new PoliticaClave(20, 2, 2, 4);
+        factory.PoliticaClaveRepository.Politica = stored;
         var callsBefore = factory.PoliticaClaveRepository.Calls.Count;
 
         var response = await SendAsync("PUT", PoliticaAdminUrl,
-            new { longitudMinima, exigirNumeros = true, exigirEspecial = true }, TestJwt.BuildModoSuperAdmin());
+            new { longitudMinima, minimoNumeros, minimoEspeciales, intentosBloqueo }, TestJwt.BuildModoSuperAdmin());
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("La longitud mínima no puede ser menor a 10 caracteres", payload.GetProperty("message").GetString());
+        Assert.Equal(mensaje, payload.GetProperty("message").GetString());
         Assert.Equal(callsBefore, factory.PoliticaClaveRepository.Calls.Count);
-        Assert.Equal(PoliticaClave.PorDefecto, factory.PoliticaClaveRepository.Politica);
+        Assert.Equal(stored, factory.PoliticaClaveRepository.Politica);
+
+        // The stored policy is still the one every form reads.
+        var vigente = await ReadJsonAsync(await SendAsync("GET", PoliticaVigenteUrl, null, TestJwt.Build(TestJwt.NonAdminSisuId)));
+        AssertPolitica(vigente, 20, 2, 2, 4);
     }
 
-    [Fact]
-    public async Task PoliticaAdmin_Put_AboveCeiling_Returns400_AndKeepsPolicy()
-    {
-        var response = await SendAsync("PUT", PoliticaAdminUrl,
-            new { longitudMinima = 73, exigirNumeros = true, exigirEspecial = true }, TestJwt.BuildModoSuperAdmin());
-        var payload = await ReadJsonAsync(response);
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("La longitud mínima no puede ser mayor a 72 caracteres", payload.GetProperty("message").GetString());
-        Assert.Equal(PoliticaClave.PorDefecto, factory.PoliticaClaveRepository.Politica);
-    }
-
+    // Every field is required; the F2 body (exigirNumeros / exigirEspecial switches) is no longer accepted.
     [Theory]
-    [InlineData("{\"exigirNumeros\":true,\"exigirEspecial\":true}")]
-    [InlineData("{\"longitudMinima\":12,\"exigirEspecial\":true}")]
-    [InlineData("{\"longitudMinima\":12,\"exigirNumeros\":true}")]
+    [InlineData("{\"minimoNumeros\":3,\"minimoEspeciales\":3,\"intentosBloqueo\":3}")]
+    [InlineData("{\"longitudMinima\":15,\"minimoEspeciales\":3,\"intentosBloqueo\":3}")]
+    [InlineData("{\"longitudMinima\":15,\"minimoNumeros\":3,\"intentosBloqueo\":3}")]
+    [InlineData("{\"longitudMinima\":15,\"minimoNumeros\":3,\"minimoEspeciales\":3}")]
+    [InlineData("{\"longitudMinima\":15,\"exigirNumeros\":true,\"exigirEspecial\":true}")]
     [InlineData("{}")]
     public async Task PoliticaAdmin_Put_MissingField_Returns400_AndKeepsPolicy(string json)
     {
+        var callsBefore = factory.PoliticaClaveRepository.Calls.Count;
         using var request = new HttpRequestMessage(HttpMethod.Put, PoliticaAdminUrl)
         {
             Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
@@ -358,27 +376,30 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("Debe indicar longitudMinima, exigirNumeros y exigirEspecial", payload.GetProperty("message").GetString());
+        Assert.Equal("Debe indicar longitudMinima, minimoNumeros, minimoEspeciales e intentosBloqueo", payload.GetProperty("message").GetString());
+        Assert.Equal(callsBefore, factory.PoliticaClaveRepository.Calls.Count);
         Assert.Equal(PoliticaClave.PorDefecto, factory.PoliticaClaveRepository.Politica);
     }
 
-    // RF-F2-2..4: the superadmin (T9) sets the minimum (boundary 10 and ceiling 72 accepted) and both switches;
-    // the acting superadmin is the author recorded with the change (RF-F2-9 audit unchanged).
+    // S1-S4, S7: the superadmin (T9) sets the four values (boundaries: length 10 and 72, attempts 1 and 10, counts 0,
+    // numbers + specials equal to the length); the acting superadmin is the author recorded with the change.
     [Theory]
-    [InlineData(10, false, false)]
-    [InlineData(72, true, false)]
-    [InlineData(16, false, true)]
-    public async Task PoliticaAdmin_Put_Valid_SavesWithActingSuperAdmin_AndReturnsPolicy(int longitudMinima, bool exigirNumeros, bool exigirEspecial)
+    [InlineData(10, 0, 0, 1)]
+    [InlineData(72, 3, 3, 10)]
+    [InlineData(10, 5, 5, 3)]
+    [InlineData(10, 10, 0, 3)]
+    [InlineData(16, 0, 2, 5)]
+    public async Task PoliticaAdmin_Put_Valid_SavesWithActingSuperAdmin_AndReturnsPolicy(int longitudMinima, int minimoNumeros, int minimoEspeciales, int intentosBloqueo)
     {
         var response = await SendAsync("PUT", PoliticaAdminUrl,
-            new { longitudMinima, exigirNumeros, exigirEspecial }, TestJwt.BuildModoSuperAdmin());
+            new { longitudMinima, minimoNumeros, minimoEspeciales, intentosBloqueo }, TestJwt.BuildModoSuperAdmin());
         var payload = await ReadJsonAsync(response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("Política de contraseñas actualizada", payload.GetProperty("message").GetString());
-        AssertPolitica(payload.GetProperty("politica"), longitudMinima, exigirNumeros, exigirEspecial);
-        Assert.Contains($"Update:{TestJwt.SuperAdminSisuId}:{longitudMinima}:{exigirNumeros}:{exigirEspecial}", factory.PoliticaClaveRepository.Calls);
-        Assert.Equal(new PoliticaClave(longitudMinima, exigirNumeros, exigirEspecial), factory.PoliticaClaveRepository.Politica);
+        AssertPolitica(payload.GetProperty("politica"), longitudMinima, minimoNumeros, minimoEspeciales, intentosBloqueo);
+        Assert.Contains($"Update:{TestJwt.SuperAdminSisuId}:{longitudMinima}:{minimoNumeros}:{minimoEspeciales}:{intentosBloqueo}", factory.PoliticaClaveRepository.Calls);
+        Assert.Equal(new PoliticaClave(longitudMinima, minimoNumeros, minimoEspeciales, intentosBloqueo), factory.PoliticaClaveRepository.Politica);
     }
 
     // A saved change applies to the next new password without restarting (rule: only new passwords).
@@ -386,7 +407,7 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
     public async Task PolicyChange_AppliesToTheNextPassword()
     {
         var put = await SendAsync("PUT", PoliticaAdminUrl,
-            new { longitudMinima = 12, exigirNumeros = false, exigirEspecial = false }, TestJwt.BuildModoSuperAdmin());
+            new { longitudMinima = 12, minimoNumeros = 0, minimoEspeciales = 0, intentosBloqueo = 3 }, TestJwt.BuildModoSuperAdmin());
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
 
         var corta = await SendAsync("POST", "/api/v1/auth/setChangePass",
@@ -412,7 +433,7 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
 
-        var result = await controller.PutPoliticaAdmin(new PoliticaClaveRequest(12, true, true), default);
+        var result = await controller.PutPoliticaAdmin(new PoliticaClaveRequest(12, 1, 1, 3), default);
 
         var unauthorized = Assert.IsType<UnauthorizedObjectResult>(result);
         Assert.Equal("No Autorizado!", JsonSerializer.SerializeToElement(unauthorized.Value).GetProperty("message").GetString());
@@ -436,18 +457,23 @@ public sealed class PoliticaClaveContractTests : IClassFixture<AuthApiSmokeFacto
     private static void AssertCumple(string clave, PoliticaClave politica)
     {
         Assert.True(clave.Length >= politica.LongitudMinima, $"length {clave.Length} < {politica.LongitudMinima}");
-        Assert.Contains(clave, char.IsDigit);
-        Assert.Contains(clave, c => !char.IsLetter(c) && !char.IsDigit(c));
+        Assert.True(clave.Count(char.IsDigit) >= politica.MinimoNumeros, clave);
+        Assert.True(clave.Count(c => !char.IsLetter(c) && !char.IsDigit(c)) >= politica.MinimoEspeciales, clave);
         Assert.Empty(PoliticaClaveValidator.Incumplimientos(clave, politica));
     }
 
-    private static void AssertPolitica(JsonElement payload, int longitudMinima, bool exigirNumeros, bool exigirEspecial)
+    private static void AssertPolitica(JsonElement payload, int longitudMinima, int minimoNumeros, int minimoEspeciales, int intentosBloqueo)
     {
         Assert.Equal(longitudMinima, payload.GetProperty("longitudMinima").GetInt32());
-        Assert.Equal(exigirNumeros, payload.GetProperty("exigirNumeros").GetBoolean());
-        Assert.Equal(exigirEspecial, payload.GetProperty("exigirEspecial").GetBoolean());
+        Assert.Equal(minimoNumeros, payload.GetProperty("minimoNumeros").GetInt32());
+        Assert.Equal(minimoEspeciales, payload.GetProperty("minimoEspeciales").GetInt32());
+        Assert.Equal(intentosBloqueo, payload.GetProperty("intentosBloqueo").GetInt32());
         Assert.Equal(10, payload.GetProperty("longitudMinimaPiso").GetInt32());
         Assert.Equal(72, payload.GetProperty("longitudMinimaTecho").GetInt32());
+        Assert.Equal(1, payload.GetProperty("intentosBloqueoMinimo").GetInt32());
+        Assert.Equal(10, payload.GetProperty("intentosBloqueoMaximo").GetInt32());
+        Assert.False(payload.TryGetProperty("exigirNumeros", out _));
+        Assert.False(payload.TryGetProperty("exigirEspecial", out _));
     }
 
     private async Task<HttpResponseMessage> SendAsync(string method, string url, object? body, string token)

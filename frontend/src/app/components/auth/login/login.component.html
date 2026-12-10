@@ -99,6 +99,62 @@
           </div>
         </form>
       }
+      @case ('cambioClave') {
+        <!-- odd/tasks/politica-clave-parametrizable.md T3 (S6): the password is right but no longer complies with the policy. -->
+        <form class="login-step" (ngSubmit)="cambiarClave()" novalidate aria-labelledby="login-cambio-title">
+          <div class="step-num"><i>3</i> Nueva contraseña</div>
+          <h1 id="login-cambio-title" class="step-question step-question-md">Tu contraseña ya no cumple la política. <b>Creá una nueva</b> para continuar.</h1>
+          <p class="step-lead">
+            Por seguridad, antes de ingresar tenés que cambiarla. La nueva tiene que cumplir estos requisitos y ser distinta de la actual.
+          </p>
+          <div class="cambio-clave-campo">
+            <label for="login-nueva-clave">Nueva contraseña</label>
+            <input
+              id="login-nueva-clave"
+              pInputText
+              class="step-input"
+              type="password"
+              name="nuevaClave"
+              autocomplete="new-password"
+              [(ngModel)]="nuevaClave"
+              [disabled]="cambiandoClave"
+              placeholder="••••••••"
+              data-autofocus
+            />
+            @if (politicaCambio) {
+              <app-password-strength [clave]="nuevaClave" [politica]="politicaCambio"></app-password-strength>
+            }
+          </div>
+          <div class="cambio-clave-campo">
+            <label for="login-confirmar-clave">Confirmar nueva contraseña</label>
+            <input
+              id="login-confirmar-clave"
+              pInputText
+              class="step-input"
+              type="password"
+              name="confirmarClave"
+              autocomplete="new-password"
+              [(ngModel)]="confirmarClave"
+              [disabled]="cambiandoClave"
+              placeholder="••••••••"
+            />
+          </div>
+          <ng-container *ngTemplateOutlet="errorTpl"></ng-container>
+          <p *ngIf="cambiandoClave" class="sr-only" role="status" aria-live="polite">Cambiando la contraseña...</p>
+          <div class="step-actions">
+            <p-button
+              type="submit"
+              [label]="cambiandoClave ? 'Cambiando' : 'Cambiar y continuar'"
+              icon="pi pi-arrow-right"
+              iconPos="right"
+              [loading]="cambiandoClave"
+              [disabled]="cambiandoClave"
+              styleClass="login-cta"
+            ></p-button>
+            <p-button type="button" label="Cancelar" [link]="true" [disabled]="cambiandoClave" styleClass="step-link" (onClick)="cancelarCambioClave()"></p-button>
+          </div>
+        </form>
+      }
       @case ('codigo') {
         <section class="login-step" aria-labelledby="login-codigo-title">
           <div class="step-num"><i>3</i> Verificación</div>
