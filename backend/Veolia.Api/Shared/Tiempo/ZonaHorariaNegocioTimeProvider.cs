@@ -55,7 +55,8 @@ public sealed class ZonaHorariaNegocioTimeProvider(TimeProvider sistema, TimeZon
             {
                 return buscar(candidata);
             }
-            catch (Exception e) when (e is TimeZoneNotFoundException or InvalidTimeZoneException)
+            // ArgumentException: a malformed id (null character, too long) on some platforms.
+            catch (Exception e) when (e is TimeZoneNotFoundException or InvalidTimeZoneException or ArgumentException)
             {
             }
         }

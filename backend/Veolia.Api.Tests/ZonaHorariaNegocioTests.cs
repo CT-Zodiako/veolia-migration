@@ -46,6 +46,18 @@ public sealed class ZonaHorariaNegocioTests
         Assert.Equal(TimeSpan.FromHours(9), reloj.GetLocalNow().Offset);
     }
 
+    [Fact]
+    public void RegisteredClock_UtcNowIsTheSystemUtc_WhateverTheZone()
+    {
+        using var factory = Factory(zona: "Asia/Tokyo");
+        var reloj = factory.Services.GetRequiredService<TimeProvider>();
+
+        var utc = reloj.GetUtcNow();
+        Assert.Equal(TimeSpan.Zero, utc.Offset);
+        Assert.InRange((utc - DateTimeOffset.UtcNow).Duration(), TimeSpan.Zero, TimeSpan.FromSeconds(5));
+        Assert.Equal(reloj.GetLocalNow().UtcDateTime, utc.UtcDateTime, TimeSpan.FromSeconds(5));
+    }
+
     // ---------- S2: the provider ----------
 
     [Fact]
@@ -114,6 +126,25 @@ public sealed class ZonaHorariaNegocioTests
 
         Assert.Equal(string.Format(MensajeDesconocida, "Marte/Olympus"), error.Message);
         Assert.Equal(["Marte/Olympus"], buscados);
+    }
+
+    public static TheoryData<string> IdsMalformados => new() { "America/\0Bogota", new string('x', 256) };
+
+    [Theory]
+    [MemberData(nameof(IdsMalformados))]
+    public void Zona_MalformedId_ThrowsClearMessage(string id)
+    {
+        var error = Assert.Throws<InvalidOperationException>(() => ZonaHorariaNegocioTimeProvider.Zona(id, TimeZoneInfo.FindSystemTimeZoneById));
+
+        Assert.Equal(string.Format(MensajeDesconocida, id), error.Message);
+    }
+
+    [Fact]
+    public void Zona_LookupRejectsTheIdAsArgument_ThrowsClearMessage()
+    {
+        var error = Assert.Throws<InvalidOperationException>(() => ZonaHorariaNegocioTimeProvider.Zona("Marte/Olympus", _ => throw new ArgumentException("bad id")));
+
+        Assert.Equal(string.Format(MensajeDesconocida, "Marte/Olympus"), error.Message);
     }
 
     [Fact]
