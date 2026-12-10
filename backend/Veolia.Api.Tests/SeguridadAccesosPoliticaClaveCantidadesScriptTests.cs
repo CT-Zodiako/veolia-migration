@@ -289,20 +289,27 @@ public sealed class SeguridadAccesosPoliticaClaveCantidadesScriptTests
         Assert.Contains("keeps the F2 switch columns in sync", row);
     }
 
-    // Not run yet: a Pendiente step, no run row (rows are only real executions).
+    // Run on the test database on 2026-12-09 (DBeaver statements): one run row with the verification results and the
+    // Pendiente step 9 struck through and marked done; the stale "omit the UPDATE" note is gone (the UPDATE guards itself).
     [Fact]
-    public void Bitacora_ListsTheScriptAsPending_WithoutARunRow()
+    public void Bitacora_RecordsTheRun_AndMarksThePendingStepDone()
     {
         var bitacora = Raw("BITACORA-BD.md");
         var pending = Section(bitacora, "## Pendiente").Split('\n');
 
         var step = Assert.Single(pending, line => line.StartsWith("9. ", StringComparison.Ordinal));
-        Assert.DoesNotContain("~~", step);
+        Assert.StartsWith("9. ~~", step);
         Assert.Contains(Script, step);
         Assert.Contains($"dbeaver/{DbeaverScript}", step);
         Assert.Contains("TARIFICADOR_ADMIN", step);
-        Assert.Contains("pendiente de ejecutar", step);
+        Assert.Contains("Hecho el 2026-12-09", step);
+        Assert.DoesNotContain("pendiente de ejecutar", step);
+        Assert.DoesNotContain("omita el `UPDATE`", bitacora);
 
-        Assert.DoesNotContain(bitacora.Split('\n'), line => line.StartsWith("| 2026-", StringComparison.Ordinal) && line.Contains(Script, StringComparison.Ordinal));
+        var run = Assert.Single(bitacora.Split('\n'), line => line.StartsWith("| 2026-", StringComparison.Ordinal) && line.Contains(Script, StringComparison.Ordinal));
+        Assert.StartsWith("| 2026-12-09 | `192.168.13.35:1521` | TARIFICADOR_ADMIN |", run);
+        Assert.Contains($"dbeaver/{DbeaverScript}", run);
+        Assert.Contains("`1 \\| 15 \\| 3 \\| 3 \\| 3 \\| 1 \\| 1`", run);
+        Assert.Contains("8 restricciones CK_POCL_", run);
     }
 }

@@ -257,20 +257,33 @@ public sealed class SeguridadAccesosSisuBloqueoScriptTests
         Assert.Contains("audit", emergency);
     }
 
-    // Not run yet: a Pendiente step, no run row (rows are only real executions).
+    // Run on the test database on 2026-12-09 (DBeaver statements): one run row with the verification results, after the
+    // F9-T1 run, and the Pendiente step 10 struck through and marked done.
     [Fact]
-    public void Bitacora_ListsTheScriptAsPending_WithoutARunRow()
+    public void Bitacora_RecordsTheRun_AndMarksThePendingStepDone()
     {
         var bitacora = Raw("BITACORA-BD.md");
         var pending = Section(bitacora, "## Pendiente").Split('\n');
 
         var step = Assert.Single(pending, line => line.StartsWith("10. ", StringComparison.Ordinal));
-        Assert.DoesNotContain("~~", step);
+        Assert.StartsWith("10. ~~", step);
         Assert.Contains(Script, step);
         Assert.Contains($"dbeaver/{DbeaverScript}", step);
         Assert.Contains("TARIFICADOR_ADMIN", step);
-        Assert.Contains("pendiente de ejecutar", step);
+        Assert.Contains("Hecho el 2026-12-09", step);
+        Assert.DoesNotContain("pendiente de ejecutar", step);
 
-        Assert.DoesNotContain(bitacora.Split('\n'), line => line.StartsWith("| 2026-", StringComparison.Ordinal) && line.Contains(Script, StringComparison.Ordinal));
+        var rows = bitacora.Split('\n').Where(line => line.StartsWith("| 2026-", StringComparison.Ordinal)).ToList();
+        var run = Assert.Single(rows, line => line.Contains(Script, StringComparison.Ordinal));
+        Assert.StartsWith("| 2026-12-09 | `192.168.13.35:1521` | TARIFICADOR_ADMIN |", run);
+        Assert.Contains($"dbeaver/{DbeaverScript}", run);
+        foreach (var name in new[] { "SISU_INTENTOS_FALLIDOS", "SISU_BLOQUEADO", "SISU_FECHA_BLOQUEO", "CK_SISU_INTENTOS_FALLIDOS", "CK_SISU_BLOQUEADO", "ENABLED" })
+        {
+            Assert.Contains(name, run);
+        }
+
+        var politicaRun = rows.FindIndex(line => line.Contains("F9-T1-POLITICACLAVE_CANTIDADES.sql", StringComparison.Ordinal));
+        Assert.True(politicaRun >= 0, "F9-T1-POLITICACLAVE_CANTIDADES run row missing");
+        Assert.True(rows.IndexOf(run) > politicaRun, "F9-T2-SISU_BLOQUEO run row must come after the F9-T1 row");
     }
 }
