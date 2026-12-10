@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Veolia.Api.Infrastructure.Auth;
+using Veolia.Api.Infrastructure.Tiempo;
 using Veolia.Api.Modules.Auth.ApiKeys;
 using Veolia.Api.Modules.Auth.Asignaciones;
 using Veolia.Api.Modules.Auth.Auditoria;
@@ -64,8 +65,10 @@ public static class AuthModule
         // above this requires a single API instance (or sticky sessions plus a shared store); see PresenciaUsuarios.
         services.AddSingleton(sp => new PresenciaUsuarios(sp.GetRequiredService<TimeProvider>()));
         services.AddScoped<IPresenciaRepository, PresenciaRepository>();
-        // The panel's "today" (local wall clock, same time zone as the database timestamps).
-        services.TryAddSingleton(TimeProvider.System);
+        // The API's local wall clock (panel "today", second-factor dates) in the business time zone ZonaHoraria:Id
+        // (default America/Bogota, same zone as the database timestamps), never the server's OS zone
+        // (odd/tasks/zona-horaria-api.md T1). UTC time comes from the system clock unchanged.
+        services.TryAddSingleton<TimeProvider>(sp => ZonaHorariaNegocioTimeProvider.Crear(sp.GetRequiredService<IConfiguration>(), TimeProvider.System));
         services.AddScoped<AuthContractMapper>();
         return services;
     }
