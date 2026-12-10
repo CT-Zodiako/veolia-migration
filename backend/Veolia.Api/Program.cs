@@ -113,6 +113,8 @@ var app = builder.Build();
 AuthJwtSecret.EnsureConfigured(app.Configuration);
 // F3 (odd/tasks/doble-factor.md T3, S7): the TOTP secrets cannot be encrypted or read without the external key.
 Veolia.Api.Modules.Auth.SegundoFactor.SegundoFactorClave.EnsureConfigured(app.Configuration);
+// odd/tasks/zona-horaria-api.md T1 (S3): an unknown ZonaHoraria:Id stops the API here, not at the first request.
+Veolia.Api.Infrastructure.Tiempo.ZonaHorariaNegocioTimeProvider.EnsureConfigured(app.Configuration);
 
 // First, before anything reads the client IP (access log, audit): behind IIS ARR / nginx the remote
 // address is the proxy's; take the client from X-Forwarded-For, but only from a trusted proxy (loopback
